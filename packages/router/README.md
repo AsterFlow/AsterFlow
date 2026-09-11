@@ -43,20 +43,25 @@ export default new Method(Method.POST, {
 })
 ```
 
-Only reach for `Method.create(method, options?)` when you need a plugin's fully-typed extension - like multipart's `.multipart(schema)` - chained in before the handler. `create()` defers the handler so the extension can widen the request type first, and `options` is optional:
+Only reach for `Method.create(method, options?)` when you need to chain in a plugin's fully-typed extension - like multipart's `.multipart(schema)` - or middlewares/schema as typed calls instead of an options object, before the handler. `create()` defers the handler so each chained call can widen the route's type first, and `options` is optional:
 
 ```ts
 import { Method } from '@asterflow/router'
+import { z } from 'zod'
 
 export default Method.create(Method.POST)
+  .use([requireAuth])
+  .schema(z.object({ name: z.string() }))
   .multipart({
     avatar: { mimeTypes: ['image/png', 'image/jpeg'], maxSize: 5 * 1024 * 1024, required: true }
   })
-  .handler(({ request, response }) => {
+  .handler(({ request, response, middleware, schema }) => {
     const avatar = request.getFile('avatar')
     return response.success({ filename: avatar.filename })
   })
 ```
+
+`.use(...)`, `.schema(...)`, `.extend(...)` (the primitive plugins like multipart build their own chain method on) are only available on the pending route `Method.create(...)` returns - once `.handler(...)` finishes it, all of them fall out of the resulting type, so a finished route can't have its middlewares or schema swapped out from under a handler that already closed over their types.
 
 Both examples use `export default`: it's what `app.controller(route)` expects when you register a route by hand, and it's the export `@asterflow/fs`'s file-based routing looks for in every route file.
 

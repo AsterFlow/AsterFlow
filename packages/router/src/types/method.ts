@@ -122,11 +122,14 @@ export type MethodConstructorOptions<Props extends MethodProps> = Omit<MethodOpt
 
 /**
  * `Method.create(method, options?)`'s second argument: everything
- * `MethodConstructorOptions` has except `handler`, supplied later via the
- * terminal `.handler()` call instead. Every remaining field is optional, so
- * this argument can be omitted entirely, e.g. `Method.create(Method.POST)`.
+ * `MethodConstructorOptions` has except `handler` (supplied later via the
+ * terminal `.handler()` call) and `use`/`schema` (supplied later via the
+ * typed `.use(...)`/`.schema(...)` chain methods on `MethodClass` instead -
+ * `Method.create(...)` is the pending/builder path, so these read better as
+ * calls than as an options bag). Every remaining field is optional, so this
+ * argument can be omitted entirely, e.g. `Method.create(Method.POST)`.
  */
-export type MethodBuilderOptions<Props extends MethodProps> = Omit<MethodConstructorOptions<Props>, 'handler'>
+export type MethodBuilderOptions<Props extends MethodProps> = Omit<MethodConstructorOptions<Props>, 'handler' | 'use' | 'schema'>
 
 /**
  * `RequestExt`'s keys replace (not merely add to) the base request's -

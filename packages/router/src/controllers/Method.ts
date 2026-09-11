@@ -42,6 +42,12 @@ export interface MethodConstructor {
  * `handler`'s field type: a concrete `MethodHandler<...>` once finished, or
  * - while `Handler` is `undefined` (pending) - the terminal chain call
  * itself, `<H extends MethodHandler<...>>(fn: H) => Method<..., H>`.
+ *
+ * That terminal call is also the one place a pending route stops being a
+ * `MethodClass` (the wide, still-chainable builder type) and becomes a
+ * `Method` (the narrow, finished type, see below) - the moment `.use(...)`,
+ * `.schema(...)`, `.extend(...)` and any plugin-added builder method
+ * (`.multipart(...)`, ...) fall out of scope.
  */
 export type MethodHandlerSlot<Props extends MethodProps> = Props['handler'] extends undefined
   ? <H extends MethodHandler<Props['path'], Props['drive'], Props['responder'], Props['schema'], Props['middlewares'], Props['context'], Props['instance'], Props['requestExt']>>(
@@ -65,10 +71,47 @@ export class MethodClass<
   path: Props['path']
   param?: Props['path']
   method: Props['methodKey']
-  schema?: Props['schema']
 
   name?: string
-  use?: Props['middlewares']
+
+  /**
+   * Builder-only chain method for `Method.create(...)` - sets the route's
+   * validation schema and re-types `this` around it, e.g.
+   * `Method.create(Method.POST).schema(z.object({...})).handler(...)`.
+   *
+   * Implemented as a real prototype method rather than a plain field so
+   * `MethodClass` can offer it as a *call* while pending. Calling it assigns
+   * the schema straight onto `this.schema`, an own property that shadows
+   * this very method for the rest of this instance's life - from then on
+   * `route.schema` reads back as plain data again (what `core`'s request
+   * pipeline and `new Method(...)`'s direct `options.schema` both expect).
+   * A route that never calls it still has `route.schema` resolve to this
+   * function via the prototype chain - `core/controllers/Asterflow.ts`'s
+   * `runHandler` guards against that explicitly (`typeof === 'function'`)
+   * before treating it as data.
+   */
+  schema<const S extends AnySchema>(
+    schema: S
+  ): MethodClass<MergeProps<Props, { schema: S }>> {
+    (this as unknown as { schema: unknown }).schema = schema
+    return this as unknown as MethodClass<MergeProps<Props, { schema: S }>>
+  }
+
+  /**
+   * Builder-only chain method for `Method.create(...)` - sets the route's
+   * middleware chain and re-types `this` around its accumulated `context`,
+   * e.g. `Method.create(Method.GET).use([requireAuth]).handler(...)`.
+   *
+   * Same shadowing mechanics as `schema` above - see its doc for why a
+   * route that never calls `.use(...)` still needs the `typeof` guard in
+   * `Asterflow.runHandler`, and why this can't just be a plain field.
+   */
+  use<const M extends readonly Middleware<Props['responder'], Props['schema'], string, Record<string, unknown>>[]>(
+    middlewares: M
+  ): MethodClass<MergeProps<Props, { middlewares: M, context: MiddlewareOutput<M> }>> {
+    (this as unknown as { use: unknown }).use = middlewares
+    return this as unknown as MethodClass<MergeProps<Props, { middlewares: M, context: MiddlewareOutput<M> }>>
+  }
 
   /**
    * While pending (`Handler` is `undefined`), this field's runtime value is
@@ -85,8 +128,16 @@ export class MethodClass<
   constructor (method: Props['methodKey'], options: MethodConstructorOptions<Props>) {
     this.path = (options.path ?? options.param) as Props['path']
     this.method = method
-    this.schema = options.schema
-    this.use = options.use
+    this.name = options.name
+
+    // Only claim the `schema`/`use` own-property slot when a value was
+    // actually given - leaving it unset (rather than assigning `undefined`)
+    // is what keeps the `schema`/`use` prototype methods above reachable
+    // for `Method.create(...)`'s builder chain. `new Method(...)`'s direct,
+    // always-synchronous `options.schema`/`options.use` land here too, and
+    // immediately shadow them - there's no pending phase to chain into.
+    if (options.schema !== undefined) (this as unknown as { schema: unknown }).schema = options.schema
+    if (options.use !== undefined) (this as unknown as { use: unknown }).use = options.use
 
     // `options.handler` is `undefined` only from `Method.create(...)` below (cast past the type checker there).
     this.handler = (options.handler ?? ((fn: unknown) => {
@@ -106,7 +157,10 @@ export class MethodClass<
    *
    * `options` is optional - every one of its fields already is - so a route
    * with nothing but a method and a deferred handler can skip it entirely:
-   * `Method.create(Method.GET).handler(...)`.
+   * `Method.create(Method.GET).handler(...)`. `use`/`schema` are
+   * deliberately absent from `options` here (see `MethodBuilderOptions`) -
+   * set them through the `.use(...)`/`.schema(...)` chain methods instead,
+   * so they read back as typed calls rather than an options bag.
    *
    * Static, not folded into the constructor: a constructor shares one set
    * of type-parameter defaults, and the default that infers an eager inline
@@ -114,9 +168,15 @@ export class MethodClass<
    * route's `handler` field - verified empirically. Only a method can give
    * each its own.
    *
+   * Returns the wide `MethodClass<Props>` (not the narrow `Method<Props>`)
+   * so `.use(...)`, `.schema(...)`, `.extend(...)` and plugin-added builder
+   * methods stay chainable right up until `.handler(...)` finalizes the
+   * route.
+   *
    * Plugins add their own chain method via `declare module '@asterflow/router'
-   * { interface MethodClass<...> { theirMethod(...): Method<...> } }` plus a real
-   * `MethodClass.prototype.theirMethod = ...` implementation calling `extend`.
+   * { interface MethodClass<...> { theirMethod(...): MethodClass<...> } }` plus a
+   * real `MethodClass.prototype.theirMethod = ...` implementation calling
+   * `extend`.
    */
   static create<
     Responder extends Responders,
@@ -128,7 +188,7 @@ export class MethodClass<
   >(
     method: MethodKey,
     options: MethodBuilderOptions<MethodCallProps<Responder, Path, Drive, MethodKey, Schema, Middlewares, MiddlewareOutput<Middlewares>, AnyAsterflow, {}, undefined>> = {}
-  ): Method<MethodCallProps<Responder, Path, Drive, MethodKey, Schema, Middlewares, MiddlewareOutput<Middlewares>, AnyAsterflow, {}, undefined>> {
+  ): MethodClass<MethodCallProps<Responder, Path, Drive, MethodKey, Schema, Middlewares, MiddlewareOutput<Middlewares>, AnyAsterflow, {}, undefined>> {
     return new MethodClass(method, {
       ...options,
       handler: undefined
@@ -138,18 +198,45 @@ export class MethodClass<
   /**
    * Primitive every plugin's chain method calls. `typeFragment` only drives
    * inference of `E`, never read at runtime; `runtimeData` merges into
-   * `this.extensions`. Meaningful only pre-`.handler(fn)` - calling it after
-   * loses precise `Handler` typing (`any`) rather than fighting the bound.
+   * `this.extensions`. Returns the wide `MethodClass<Props>` so further
+   * builder methods (another plugin, `.use(...)`, `.schema(...)`, the
+   * terminal `.handler(...)`) stay reachable - once `.handler(...)` has run,
+   * `.extend(...)` (and anything plugins built on it) is out of scope on
+   * the resulting `Method<Props>`, same as `.use(...)`/`.schema(...)`.
    */
   extend<E extends Record<string, unknown>>(
     _typeFragment: E,
     runtimeData?: Record<string, unknown>
-  ): Method<MergeProps<Props, { requestExt: Props['requestExt'] & E, handler: Props['handler'] extends undefined ? undefined : any }>> {
+  ): MethodClass<MergeProps<Props, { requestExt: Props['requestExt'] & E }>> {
     if (runtimeData) Object.assign(this.extensions, runtimeData)
-    return this as unknown as Method<MergeProps<Props, { requestExt: Props['requestExt'] & E, handler: Props['handler'] extends undefined ? undefined : any }>>
+    return this as unknown as MethodClass<MergeProps<Props, { requestExt: Props['requestExt'] & E }>>
   }
 }
 
-export type Method<Props extends MethodProps = DefaultMethodProps> = MethodClass<Props>
+/**
+ * The finished, "shipped" view of a route - what `.handler(...)` and
+ * `new Method(...)` (which never has a pending phase) return. Deliberately
+ * narrower than `MethodClass<Props>`: it drops `.use(...)`, `.schema(...)`,
+ * `.extend(...)` and any plugin-declared builder method (e.g. multipart's
+ * `.multipart(...)`) so a finished route can't have its schema or
+ * middlewares swapped out from under a handler whose `middleware`/`schema`
+ * argument types were already resolved against the old ones.
+ *
+ * The underlying object is still a real `MethodClass` instance at runtime -
+ * `instanceof Method` still holds, `route.schema`/`route.use` are still
+ * read directly by `core`'s request pipeline - this is a compile-time-only
+ * restriction, the same soft-enforcement spirit as `handler`'s
+ * self-replacing pending slot above.
+ */
+export type Method<Props extends MethodProps = DefaultMethodProps> = {
+  path: Props['path']
+  param?: Props['path']
+  method: Props['methodKey']
+  name?: string
+  schema?: Props['schema']
+  use?: Props['middlewares']
+  handler: Props['handler']
+  readonly extensions: Record<string, unknown>
+}
 
 export const Method: MethodConstructor = MethodClass as unknown as MethodConstructor

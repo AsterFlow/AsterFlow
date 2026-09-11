@@ -10,6 +10,16 @@ import type { AnyMiddleware, MiddlewareOutput } from './mindleware'
 import type { AnySchema, InferredData, SchemaDynamic } from './schema'
 import type { Prettify } from './utils'
 
+/**
+ * `Method<any>` (the narrow, finished-route view), not `MethodClass<any>` -
+ * this is what public APIs actually hand around (route files' `export
+ * default`, `@asterflow/fs`'s loader, `app.controller(...)`), so it needs
+ * to accept what `.handler(...)`/`new Method(...)` actually return. `core`'s
+ * `route instanceof Method` narrowing can't rely on structurally excluding
+ * this member (see the explicit `MethodClass` casts in
+ * `Asterflow.ts`) - it's still a real `MethodClass` instance at runtime,
+ * just not provably one from this narrower static type.
+ */
 export type AnyRouter =
   Router<any> | Method<any>
 

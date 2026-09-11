@@ -318,7 +318,12 @@ export class AsterFlowInstance<
    * Normalizes the route path and registers it for each supported method.
    */
   private addEntry(entry: AnyRouter, path: string): void {
-    const methods = entry instanceof Method ? [entry.method] : Object.keys(entry.methods)
+    // `entry`'s `Method<any>` union member is the narrow, finished-route
+    // view (see `AnyRouter`'s doc in `@asterflow/router`) - it isn't
+    // structurally a subtype of `MethodClass`, so TS can't exclude it here
+    // on its own; the cast is safe because `instanceof Method` already
+    // proved it false.
+    const methods = entry instanceof Method ? [entry.method] : Object.keys((entry as Router<any>).methods)
     const routeEntry: RouteEntry<string, AnyRouter> = { path, route: entry, methods, url: new Analyze(path) }
 
     for (const method of methods) {
@@ -419,13 +424,26 @@ export class AsterFlowInstance<
    */
   private async runHandler({ route }: RouteEntry<string, AnyRouter>, request: Request<any>, response: AsterResponse) {
     const method = request.getMethod().toLowerCase() as MethodType
-    const handler = route instanceof Method ? route.handler : route.methods[method]
-    const schema = route instanceof Method ? route.schema : route.schema?.[method]
+    // See `addEntry`'s comment: `route`'s `Method<any>` member isn't
+    // structurally excludable by `instanceof Method` alone, hence the casts
+    // in each `Router`-only branch below.
+    const handler = route instanceof Method ? route.handler : (route as Router<any>).methods[method]
+    const rawSchema = route instanceof Method ? route.schema : (route as Router<any>).schema?.[method]
+    const rawUse = route.use
 
     if (!handler) return null
     const body = await request.getBody()
 
-    const { context: middlewareContext, response: middlewareResponse } = await this.runMiddlewares(route.use, request, response, body)
+    // `MethodClass`'s `.schema(...)`/`.use(...)` builder methods live on the
+    // very same `schema`/`use` property their data ends up on (see
+    // `packages/router/src/controllers/Method.ts`) - a route that never
+    // called them still resolves that property to the prototype method
+    // itself via the normal lookup, not `undefined`, so it has to be
+    // filtered out here before being trusted as data.
+    const schema = typeof rawSchema === 'function' ? undefined : rawSchema
+    const use = typeof rawUse === 'function' ? undefined : rawUse
+
+    const { context: middlewareContext, response: middlewareResponse } = await this.runMiddlewares(use, request, response, body)
     if (middlewareResponse) return middlewareResponse
 
     if (schema) {

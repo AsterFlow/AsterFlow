@@ -1,8 +1,8 @@
 import type {
   DefaultMethodProps,
   DefaultRouteMethodBuilderProps,
-  Method,
   MergeProps,
+  MethodClass,
   MethodProps,
   RouteMethodBuilderProps
 } from '@asterflow/router'
@@ -42,6 +42,12 @@ declare module '@asterflow/request' {
  * transpiler can't parse `const` type parameters inside a merged interface,
  * even though `tsc` accepts it. Runtime implementation lives in
  * `controllers/multipartExtension.ts`.
+ *
+ * Returns `MethodClass<...>` (the wide, still-chainable builder type), not
+ * `Method<...>` (the narrow, finished type `.handler(...)` produces) - that
+ * keeps `.multipart(...)` chainable into `.use(...)`, `.schema(...)`,
+ * another plugin, or the terminal `.handler(...)`, and out of scope once
+ * the route is actually finished, same as `.extend(...)` itself.
  */
 declare module '@asterflow/router' {
   interface MethodClass<
@@ -49,7 +55,7 @@ declare module '@asterflow/router' {
   > {
     multipart<Fields extends MultipartFields>(
       schema: Fields
-    ): Method<MergeProps<Props, { requestExt: Props['requestExt'] & InferMultipartRequestFragment<Fields>, handler: Props['handler'] extends undefined ? undefined : any }>>
+    ): MethodClass<MergeProps<Props, { requestExt: Props['requestExt'] & InferMultipartRequestFragment<Fields> }>>
   }
 
   interface RouteMethodBuilder<
