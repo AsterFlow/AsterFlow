@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // Membros `@internal` (plumbing do SessionManager) ficam fora do d.ts publicado.
+    "stripInternal": true
+  }
+}

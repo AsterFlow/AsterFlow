@@ -1,0 +1,47 @@
+{
+  "name": "@asterflow/cors",
+  "version": "2.2.0",
+  "description": "Spec-compliant CORS for AsterFlow: origin allowlist, credentials, preflight handling and Vary on every response.",
+  "keywords": [
+    "asterflow",
+    "plugin",
+    "cors"
+  ],
+  "main": "dist/cjs/index.cjs",
+  "module": "dist/mjs/index.js",
+  "types": "dist/types/index.d.ts",
+  "type": "module",
+  "license": "MIT",
+  "author": "Ashu11-A",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AsterFlow/AsterFlow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AsterFlow/AsterFlow/issues"
+  },
+  "homepage": "https://github.com/AsterFlow/AsterFlow",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/mjs/index.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/cjs/index.cjs"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@asterflow/plugin": "workspace:../../packages/plugin",
+    "@asterflow/response": "workspace:../../packages/response",
+    "@asterflow/router": "workspace:../../packages/router"
+  },
+  "devDependencies": {
+    "asterflow": "workspace:../../core"
+  }
+}

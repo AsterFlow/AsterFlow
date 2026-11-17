@@ -4,3 +4,8 @@ export * from './adapters/node'
 export * from './adapters/bun'
 export * from './adapters/express'
 export * from './adapters/fastify'
+export * from './utils/BodyLimit'
+export * from './utils/IncomingBody'
+export * from './utils/DisconnectSignal'
+/** `Runtime` de `@asterflow/adapter` (só tipo: o pacote não depende do adapter em runtime). */
+export type { Runtime } from '@asterflow/adapter'

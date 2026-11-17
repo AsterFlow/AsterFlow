@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import { glob } from 'glob'
-import { join } from 'path'
+import { join, relative } from 'path'
+import { isInternal, readPublishedPackages, repoRoot, type PackageManifest } from './utils'
 
 const CLI = '\x1b[34mCLI\x1b[0m'
 
@@ -17,35 +18,26 @@ async function checkWorkspaces(): Promise<void> {
   const results: CheckResult[] = []
 
   for (const pkgPath of packagePaths) {
-    const pkgJsonPath = join(pkgPath, 'package.json')
     let content: string
     try {
-      content = await readFile(pkgJsonPath, 'utf-8')
+      content = await readFile(join(pkgPath, 'package.json'), 'utf-8')
     } catch {
       continue
     }
 
-    const pkg = JSON.parse(content)
+    const pkg: PackageManifest = JSON.parse(content)
     const issues: string[] = []
 
-    // Collect all deps
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
-      const deps = pkg[field] as Record<string, string> | undefined
-      if (!deps) continue
-      for (const [depName, depVersion] of Object.entries(deps)) {
-        if (depName.startsWith('@asterflow/') || depName === 'asterflow') {
-          // Internal packages should use workspace:
-          if (typeof depVersion === 'string' && !depVersion.startsWith('workspace:')) {
-            // Allow url-parser which is external npm package
-            if (depName === '@asterflow/url-parser') continue
-            issues.push(`${field}.${depName}: "${depVersion}" should be "workspace:<relative path>"`)
-          }
-          // Check relative path format: should be workspace:../ or workspace:../../
-          if (typeof depVersion === 'string' && depVersion.startsWith('workspace:') && !depVersion.startsWith('workspace:../') && !depVersion.startsWith('workspace:../../')) {
-            issues.push(`${field}.${depName}: "${depVersion}" unexpected workspace path (expected ../ relative)`)
-          }
-        } else if (typeof depVersion === 'string' && depVersion.startsWith('workspace:')) {
-          issues.push(`${field}.${depName}: external package "${depName}" should not use workspace:`)
+      for (const [depName, depVersion] of Object.entries(pkg[field] ?? {})) {
+        const usesWorkspace = depVersion.startsWith('workspace:')
+        if (!isInternal(depName)) {
+          if (usesWorkspace) issues.push(`${field}.${depName}: external package "${depName}" should not use workspace:`)
+        } else if (!usesWorkspace) {
+          // @asterflow/url-parser é publicado à parte no npm, fora do monorepo
+          if (depName !== '@asterflow/url-parser') issues.push(`${field}.${depName}: "${depVersion}" should be "workspace:<relative path>"`)
+        } else if (!depVersion.startsWith('workspace:../')) {
+          issues.push(`${field}.${depName}: "${depVersion}" unexpected workspace path (expected ../ relative)`)
         }
       }
     }
@@ -71,21 +63,16 @@ async function checkWorkspaces(): Promise<void> {
     console.log(`\n${CLI} ✅ All workspaces use correct workspace: protocol`)
   }
 
-  // Also check that no publish dir still contains workspace: (if publish exists)
-  const publishPkgs = await glob('publish/*/package.json')
-  let leaked = false
-  for (const pubPath of publishPkgs) {
-    const content = await readFile(pubPath, 'utf-8')
-    if (content.includes('workspace:')) {
-      console.error(`\x1b[31mPublish leak:\x1b[0m ${pubPath} still contains workspace:`)
-      leaked = true
-    }
+  const published = readPublishedPackages()
+  const leaks = published.filter(({ manifest }) => JSON.stringify(manifest).includes('workspace:'))
+  for (const { path } of leaks) {
+    console.error(`\x1b[31mPublish leak:\x1b[0m ${relative(repoRoot, path)}/package.json still contains workspace:`)
   }
-  if (leaked) {
+  if (leaks.length > 0) {
     console.error('\x1b[31mBuild output still contains workspace: - run build to fix\x1b[0m')
     process.exit(1)
-  } else if (publishPkgs.length > 0) {
-    console.log(`${CLI} ✅ No workspace: leaks in publish/ (${publishPkgs.length} packages)`)
+  } else if (published.length > 0) {
+    console.log(`${CLI} ✅ No workspace: leaks in publish/ (${published.length} packages)`)
   }
 }
 

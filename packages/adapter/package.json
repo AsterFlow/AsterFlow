@@ -14,7 +14,6 @@
   "main": "dist/cjs/index.cjs",
   "module": "dist/mjs/index.js",
   "types": "dist/types/index.d.ts",
-  "typings": "dist/types/index.d.ts",
   "type": "module",
   "license": "MIT",
   "author": "Ashu11-A",
@@ -28,9 +27,14 @@
   "homepage": "https://github.com/AsterFlow/AsterFlow",
   "exports": {
     ".": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./dist/mjs/index.js",
-      "require": "./dist/cjs/index.cjs"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/mjs/index.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/cjs/index.cjs"
+      }
     }
   },
   "engines": {
@@ -38,15 +42,15 @@
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@asterflow/router": "workspace:../router"
+    "@asterflow/router": "workspace:../router",
+    "asterflow": "workspace:../../core"
   },
   "peerDependencies": {
     "fastify": "^5.12.1",
-    "express": "^5.1.0",
-    "typescript": "^5.8.3"
+    "express": "^5.1.0"
   },
   "dependencies": {
-    "@asterflow/response": "workspace:../response",
-    "@asterflow/request": "workspace:../request"
+    "@asterflow/request": "workspace:../request",
+    "@asterflow/response": "workspace:../response"
   }
 }

@@ -128,7 +128,6 @@ class Publisher {
       console.log(`${this.CLI} Running build...`)
       if (packageName) {
         const folderName = packageName.includes('/') ? packageName.split('/').pop() : packageName
-        // Pass folder name to build for correct filtering
         await execAsync(`bun run build --package ${folderName}`)
       } else {
         await execAsync('bun run build')

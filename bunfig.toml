@@ -1,0 +1,27 @@
+[test]
+coverageSkipTestFiles = true
+coverageReporter = ["text"]
+coveragePathIgnorePatterns = [
+  "**/*.d.ts",
+  "**/*.test-d.ts",
+  "test/**",
+  "test-d/**",
+  "benchmark/**",
+  "example/**",
+  "packages/cli/templates/**",
+  "scripts/**",
+  "packages/cli/src/index.ts",
+  "publish/**",
+  "**/dist/**",
+  "**/asterflow-fs-*/**",
+  "**/asterflow-multipart-*/**",
+  "build.ts",
+  "publish.ts",
+  "update.ts",
+  "core/src/types/**",
+  "packages/router/src/types/**",
+  "packages/plugin/src/types/**",
+  "packages/request/src/types/**",
+  "plugins/multipart/src/types/mime.ts",
+  "plugins/multipart/src/types/inferRequest.ts"
+]

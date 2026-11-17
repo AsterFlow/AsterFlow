@@ -2,62 +2,47 @@ import type { Runtime } from '@asterflow/adapter'
 import type { Request } from '@asterflow/request'
 import type { Responders, AsterResponse } from '@asterflow/response'
 import type { Middleware } from '../controllers/Middleware'
-import type { AnySchema, InferSchema } from './schema'
 
-export type AnyMiddleware = Middleware<any, any, any, any>
-export type AnyMiddlewares = readonly AnyMiddleware[]
+export type AnyMiddleware = Middleware<Responders, string, Record<string, unknown>>
 
-/**
- * Accumulate the output types (`P`) from an array of middlewares into a single object
- */
+/** Acumula os contextos (`P`) devolvidos pelos middlewares em um único objeto. */
 export type MiddlewareOutput<Ms extends readonly AnyMiddleware[]> =
-  Ms extends readonly [infer First, ...infer Rest]
-    ? First extends Middleware<any, any, any, infer P>
-      ? Rest extends readonly AnyMiddleware[]
-        ? P & MiddlewareOutput<Rest>
-        : P
-      : unknown
+  Ms extends readonly [Middleware<Responders, string, infer P>, ...infer Rest extends readonly AnyMiddleware[]]
+    ? P & MiddlewareOutput<Rest>
     : unknown
 
+/** Continua a cadeia: `params` é fundido no contexto que o handler recebe espalhado. */
+export type MiddlewareNext = <Parameter extends Record<string, unknown>>(params: Parameter) => Parameter
+
 /**
- * What a middleware's `onRun` may return: either `next(params)`'s result -
- * continue the chain, merging `params` into the accumulated `middleware`
- * context - or an `AsterResponse` (e.g. `response.unauthorized({...})`) to
- * short-circuit the chain and send that response immediately, without
- * running the remaining middlewares or the route handler.
+ * Retorno de `onRun`: `next(params)` continua a cadeia; um `AsterResponse`
+ * (ex.: `response.unauthorized(...)`) encerra na hora, sem rodar o handler.
  */
 export type MiddlewareResult<
   Responder extends Responders = Responders,
-  Schema extends AnySchema = AnySchema,
-  Name extends string = string,
   Parameters extends Record<string, unknown> = Record<string, unknown>,
-> = MiddlewareOptions<Responder, Schema, Name, Parameters> | AsterResponse<Responder>
+> = Parameters | AsterResponse<Responder>
 
 export type MiddlewareOptions<
   Responder extends Responders = Responders,
-  Schema extends AnySchema = AnySchema,
   Name extends string = string,
   Parameters extends Record<string, unknown> = Record<string, unknown>,
 > = {
-  name: Name,
-  onRun <RequestType extends Runtime> (args: {
-    response: AsterResponse<Responder>;
-    request: Request<RequestType>
-    schema: InferSchema<Schema>
-    next:<Parameter extends Record<string, unknown>>(params: Parameter) => MiddlewareOptions<Responder, Schema, Name, Parameter>
-  }): MiddlewareResult<Responder, Schema, Name, Parameters> | Promise<MiddlewareResult<Responder, Schema, Name, Parameters>>
-  /*
-  onSuccess?: (args: {
-    response: Response<Responder>;
-    request: AsterRequest<AsterRequestTypes>
-    schema: InferSchema<Schema>
-    next:<Parameter extends Record<string, unknown>>(params: Parameter) => MiddlewareOptions<Responder, Schema, Name, Parameter>
-  }) => MiddlewareOptions<Responder, Schema, Name, Parameters>
-  onFailure?: (args: {
-    response: Response<Responder>;
-    request: AsterRequest<AsterRequestTypes>
-    schema: InferSchema<Schema>
-    next:<Parameter extends Record<string, unknown>>(params: Parameter) => MiddlewareOptions<Responder, Schema, Name, Parameter>
-  }) => MiddlewareOptions<Responder, Schema, Name, Parameters>
-   */
+  name: Name
+  onRun (args: {
+    response: AsterResponse<Responder>
+    request: Request<Runtime>
+    /** Body ainda NÃO validado: o schema da rota roda depois dos middlewares. */
+    schema: unknown
+    /**
+     * Contexto acumulado pela cadeia até este middleware - o que os
+     * middlewares anteriores devolveram em `next(params)`.
+     *
+     * Permite que um middleware reaproveite o trabalho do anterior (ex.: o
+     * usuário já autenticado por um `requireAuth` do `Router`) em vez de
+     * repetir a validação.
+     */
+    context: Record<string, unknown>
+    next: MiddlewareNext
+  }): MiddlewareResult<Responder, Parameters> | Promise<MiddlewareResult<Responder, Parameters>>
 }

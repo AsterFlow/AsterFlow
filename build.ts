@@ -1,13 +1,14 @@
 import { exec } from 'child_process'
 import * as esbuild from 'esbuild'
 import { existsSync } from 'fs'
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'fs/promises'
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises'
 import { glob } from 'glob'
 import JSON5 from 'json5'
 import { dirname, join, relative } from 'path'
 import { promisify } from 'util'
 import yargs from 'yargs'
 import { hideBin } from 'yargs/helpers'
+import type { PackageManifest } from './scripts/utils'
 
 const execAsync = promisify(exec)
 
@@ -34,8 +35,7 @@ class PackageRegistry {
       const pkgJsonPath = join(packagePath, 'package.json')
       if (!existsSync(pkgJsonPath)) continue
       
-      const content = await readFile(pkgJsonPath, 'utf-8')
-      const pkg = JSON.parse(content)
+      const pkg: PackageManifest = JSON.parse(await readFile(pkgJsonPath, 'utf-8'))
       
       const packageName = packagePath.split('/').pop() || packagePath
       const publishPath = `publish/${packageName}`
@@ -56,7 +56,6 @@ class PackageRegistry {
         (p) => p.name === filter || p.publishPath === `publish/${filter}` || p.path.endsWith(`/${filter}`) || p.path.endsWith(`/${filter}/`)
       )
       if (!found) {
-        // Check if filter matches folder under packages/* or plugins/*
         const candidatePaths = [`packages/${filter}/`, `plugins/${filter}/`]
         const matched = candidatePaths.find(cp => existsSync(join(cp, 'package.json')))
         if (matched) {
@@ -85,18 +84,13 @@ class PackageRegistry {
   }
   
   private async extractWorkspaceDeps(packagePath: string): Promise<WorkspaceDependency[]> {
-    const pkgJsonPath = join(packagePath, 'package.json')
-    const content = await readFile(pkgJsonPath, 'utf-8')
-    const pkg = JSON.parse(content)
+    const pkg: PackageManifest = JSON.parse(await readFile(join(packagePath, 'package.json'), 'utf-8'))
     
     const workspaceDeps: WorkspaceDependency[] = []
     
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
-      const deps = pkg[field] as Record<string, string>
-      if (!deps) continue
-      
-      for (const [depName, depVersion] of Object.entries(deps)) {
-        if (typeof depVersion === 'string' && depVersion.startsWith('workspace:')) {
+      for (const [depName, depVersion] of Object.entries(pkg[field] ?? {})) {
+        if (depVersion.startsWith('workspace:')) {
           const targetPackage = this.getPackageByName(depName)
           if (targetPackage) {
             workspaceDeps.push({
@@ -140,15 +134,8 @@ class TypeScriptBuilder {
     console.log(`${this.TYPES} Copying type definitions to publish directory...`)
 
     if (existsSync('core/dist/types/core/src')) {
-      await mkdir('publish/core/dist/types', { recursive: true })
-      const coreFiles = await glob('core/dist/types/core/src/**/*.ts')
-      
-      for (const file of coreFiles) {
-        const relativePath = file.replace('core/dist/types/core/src/', '')
-        const targetPath = join('publish/core/dist/types', relativePath)
-        await mkdir(dirname(targetPath), { recursive: true })
-        await cp(file, targetPath)
-      }
+      await this.copyDeclarations('core/dist/types/core/src', 'publish/core/dist/types')
+      await this.copyCjsDeclaration('publish/core/dist/types')
     }
 
     const packageGroups = await glob(['core/dist/types/packages/*', 'core/dist/types/plugins/*'])
@@ -156,34 +143,54 @@ class TypeScriptBuilder {
       const packageName = packagePath.split('/').pop()
       if (!packageName) continue
 
-      const sourceFiles = await glob(`${packagePath}/src/**/*.ts`)
       const targetBase = `publish/${packageName}/dist/types`
-      
-      for (const file of sourceFiles) {
-        const relativePath = file.replace(`${packagePath}/src/`, '')
-        const targetPath = join(targetBase, relativePath)
-        await mkdir(dirname(targetPath), { recursive: true })
-        await cp(file, targetPath)
-      }
+      await this.copyDeclarations(`${packagePath}/src`, targetBase)
 
-      // Also copy source .d.ts files that are not emitted (e.g., augmentation files)
-      const possibleSrcs = [`packages/${packageName}`, `plugins/${packageName}`]
-      for (const packageSrc of possibleSrcs) {
-        if (!existsSync(packageSrc)) continue
-        const dtsSources = await glob(`${packageSrc}/src/**/*.d.ts`)
-        for (const dtsFile of dtsSources) {
-          const relativePath = dtsFile.replace(`${packageSrc}/src/`, '')
-          const targetPath = join(targetBase, relativePath)
-          // Skip if already copied via emitted types (avoid overwrite with same content)
+      // `.d.ts` escritos à mão (ex.: augmentations) não são emitidos pelo tsc
+      for (const packageSrc of [`packages/${packageName}/src`, `plugins/${packageName}/src`]) {
+        for (const dtsFile of await glob(`${packageSrc}/**/*.d.ts`)) {
+          const targetPath = join(targetBase, relative(packageSrc, dtsFile))
           if (existsSync(targetPath)) continue
-          await mkdir(dirname(targetPath), { recursive: true })
-          await cp(dtsFile, targetPath)
+          await this.copyDeclaration(dtsFile, targetPath)
           console.log(`${this.TYPES} Copied augmentation d.ts ${dtsFile} -> ${targetPath}`)
         }
       }
+
+      await this.copyCjsDeclaration(targetBase)
     }
 
     console.log(`${this.TYPES} Type definitions copied to publish directory`)
+  }
+
+  private async copyDeclarations(sourceRoot: string, targetBase: string): Promise<void> {
+    for (const file of await glob(`${sourceRoot}/**/*.ts`)) {
+      await this.copyDeclaration(file, join(targetBase, relative(sourceRoot, file)))
+    }
+  }
+
+  private async copyDeclaration(source: string, target: string): Promise<void> {
+    await mkdir(dirname(target), { recursive: true })
+    await cp(source, target)
+    await this.rewriteDeclarationSpecifiers(target)
+  }
+
+  private async copyCjsDeclaration(typesDir: string): Promise<void> {
+    const indexDts = join(typesDir, 'index.d.ts')
+    if (!existsSync(indexDts)) return
+    await this.copyDeclaration(indexDts, join(typesDir, 'index.d.cts'))
+    console.log(`${this.TYPES} Copied CJS declarations to ${typesDir}/index.d.cts`)
+  }
+
+  /** Node16 ESM exige extensão explícita em imports relativos (`from`, `import()` e side-effect). */
+  private async rewriteDeclarationSpecifiers(filePath: string): Promise<void> {
+    const content = await readFile(filePath, 'utf-8')
+    const rewritten = content.replace(
+      /(\bfrom\s+['"]|\bimport\s*\(?\s*['"])(\.\.?\/[^'"]+)(['"])/g,
+      (_match, prefix: string, specifier: string, suffix: string) =>
+        `${prefix}${/\.[^/]+$/.test(specifier) ? specifier : `${specifier}.js`}${suffix}`
+    )
+
+    if (rewritten !== content) await writeFile(filePath, rewritten, 'utf-8')
   }
 
   async mergeTsConfig(packageInfo: PackageInfo): Promise<void> {
@@ -328,7 +335,6 @@ class ESBuildBuilder {
 
     content = this.stripComments(content)
 
-    // Remove linhas em branco extras que podem ter sido deixadas para trás
     content = content.replace(/^\s*[\r\n]/gm, '')
 
     await writeFile(filePath, content, 'utf-8')
@@ -435,17 +441,16 @@ class DependencyManager {
     console.log(`${this.CLI} Replacing workspace dependencies in ${name}`)
     
     const manifestPath = join(publishPath, 'package.json')
-    const content = await readFile(manifestPath, 'utf-8')
-    const pkg = JSON.parse(content)
+    const pkg: PackageManifest = JSON.parse(await readFile(manifestPath, 'utf-8'))
 
     let hasChanges = false
 
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
-      const deps = pkg[field] as Record<string, string>
+      const deps = pkg[field]
       if (!deps) continue
 
       for (const [depName, depVersion] of Object.entries(deps)) {
-        if (typeof depVersion === 'string' && depVersion.startsWith('workspace:')) {
+        if (depVersion.startsWith('workspace:')) {
           console.log(`${this.CLI} Found workspace dependency ${depName}: ${depVersion}`)
           
           const targetPackage = this.registry.getPackageByName(depName)
@@ -484,8 +489,6 @@ class DependencyManager {
 }
 
 class LocalPacker {
-  private readonly CLI = '\x1b[34mCLI\x1b[0m'
-
   async packPackage(packageInfo: PackageInfo): Promise<void> {
     console.log(`  🥡 Packing ${packageInfo.name} for local installation...`)
     const publishPath = join(process.cwd(), packageInfo.publishPath)
@@ -535,11 +538,15 @@ class Builder {
           await rm(pkg.publishPath, { recursive: true })
         }
       }
-      // Ensure we still clean core/dist/types for filtered builds to avoid stale
       return
     }
     console.log(`${this.CLI} Cleaning up old publish directory...`)
-    if (existsSync('publish')) await rm('publish', { recursive: true })
+    // `publish/node_modules` guarda os symlinks do link local (scripts/link-local.ts)
+    // e precisa sobreviver ao rebuild, senão o consumidor linkado para de resolver.
+    const entries = existsSync('publish') ? await readdir('publish') : []
+    for (const entry of entries.filter((entry) => entry !== 'node_modules')) {
+      await rm(join('publish', entry), { recursive: true })
+    }
     console.log(`${this.CLI} Cleaned publish directory`)
   }
 
@@ -603,7 +610,6 @@ class Builder {
   }
 }
 
-// CLI
 async function main() {
   const argv = await yargs(hideBin(process.argv))
     .options({
@@ -624,7 +630,7 @@ async function main() {
     .parse()
 
   const builder = new Builder()
-  await builder.build({ packageFilter: argv.package as string | undefined, isLocal: argv.local as boolean })
+  await builder.build({ packageFilter: argv.package, isLocal: argv.local })
 }
 
 main().catch((error) => {

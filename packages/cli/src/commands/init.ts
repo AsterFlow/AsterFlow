@@ -16,7 +16,7 @@ import { ADAPTER_IDS, ADAPTER_REGISTRY } from '../registry/adapters'
 import { PLUGIN_REGISTRY } from '../registry/plugins'
 import { availableTemplates, TEMPLATE_IDS } from '../registry/templates'
 import type { PackageManager } from '../utils/packageManager'
-import { detectPackageManager, installCommand, resolvePackageManager } from '../utils/packageManager'
+import { installCommand, resolvePackageManager } from '../utils/packageManager'
 
 const execAsync = promisify(exec)
 
@@ -45,6 +45,13 @@ const DEFAULTS = {
   git: true
 }
 
+function fail(message?: string): void {
+  if (message) p.cancel(message)
+  process.exitCode = 1
+}
+
+const parseIds = (value: string): string[] => value.split(',').map((id) => id.trim()).filter(Boolean)
+
 export async function runInit(options: InitOptions): Promise<void> {
   p.intro('Create a new AsterFlow project')
 
@@ -52,16 +59,11 @@ export async function runInit(options: InitOptions): Promise<void> {
   const defaultName = basename(targetDir) === '.' ? 'my-asterflow-app' : basename(targetDir)
 
   if (!(await isWriteable(dirname(targetDir)))) {
-    p.cancel(`The path ${targetDir} is not writable. Check folder permissions and try again.`)
-    process.exitCode = 1
-    return
+    return fail(`The path ${targetDir} is not writable. Check folder permissions and try again.`)
   }
 
   await mkdir(targetDir, { recursive: true })
-  if (!isFolderEmpty(targetDir, basename(targetDir))) {
-    process.exitCode = 1
-    return
-  }
+  if (!isFolderEmpty(targetDir, basename(targetDir))) return fail()
 
   // Mirrors create-next-app: any `--flag` on the command line means "don't
   // interrupt with prompts" - fill in documented defaults for whatever
@@ -76,132 +78,77 @@ export async function runInit(options: InitOptions): Promise<void> {
   if (options.name) {
     const validation = validateProjectName(options.name)
     if (!validation.valid) {
-      p.cancel(`Invalid project name "${options.name}":\n${validation.problems.map((problem) => `  - ${problem}`).join('\n')}`)
-      process.exitCode = 1
-      return
+      return fail(`Invalid project name "${options.name}":\n${validation.problems.map((problem) => `  - ${problem}`).join('\n')}`)
     }
   }
 
-  let name = options.name
-  if (name === undefined) {
-    if (skipPrompts) {
-      name = defaultName
-    } else {
-      const res = await p.text({
-        message: 'Project name',
-        placeholder: defaultName,
-        defaultValue: defaultName,
-        validate: (value) => {
-          const validation = validateProjectName(value || defaultName)
-          return validation.valid ? undefined : `Invalid project name: ${validation.problems[0]}`
-        }
-      })
-      if (p.isCancel(res)) return p.cancel('Cancelled.')
-      name = res
+  const name = options.name ?? (skipPrompts ? defaultName : await p.text({
+    message: 'Project name',
+    placeholder: defaultName,
+    defaultValue: defaultName,
+    validate: (value) => {
+      const validation = validateProjectName(value || defaultName)
+      return validation.valid ? undefined : `Invalid project name: ${validation.problems[0]}`
     }
-  }
+  }))
+  if (p.isCancel(name)) return p.cancel('Cancelled.')
 
   if (options.adapter && !ADAPTER_REGISTRY[options.adapter]) {
-    p.cancel(`Unknown adapter "${options.adapter}". Available: ${ADAPTER_IDS.join(', ')}`)
-    process.exitCode = 1
-    return
+    return fail(`Unknown adapter "${options.adapter}". Available: ${ADAPTER_IDS.join(', ')}`)
   }
 
-  let adapterId = options.adapter
-  if (!adapterId) {
-    if (skipPrompts) {
-      adapterId = DEFAULTS.adapter
-    } else {
-      const res = await p.select({
-        message: 'Which adapter do you want to use?',
-        options: Object.values(ADAPTER_REGISTRY).map((adapter) => ({ value: adapter.id, label: adapter.label })),
-        initialValue: DEFAULTS.adapter
-      })
-      if (p.isCancel(res)) return p.cancel('Cancelled.')
-      adapterId = res
-    }
-  }
+  const adapterId = options.adapter || (skipPrompts ? DEFAULTS.adapter : await p.select({
+    message: 'Which adapter do you want to use?',
+    options: Object.values(ADAPTER_REGISTRY).map((adapter) => ({ value: adapter.id, label: adapter.label })),
+    initialValue: DEFAULTS.adapter
+  }))
+  if (p.isCancel(adapterId)) return p.cancel('Cancelled.')
 
-  let pluginIds: string[]
-  if (options.plugins !== undefined) {
-    pluginIds = options.plugins.split(',').map((id) => id.trim()).filter(Boolean)
-    const unknown = pluginIds.filter((id) => !PLUGIN_REGISTRY[id])
-    if (unknown.length > 0) {
-      p.cancel(`Unknown plugin${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Available: ${Object.keys(PLUGIN_REGISTRY).join(', ')}`)
-      process.exitCode = 1
-      return
-    }
-  } else if (skipPrompts) {
-    pluginIds = DEFAULTS.plugins
-  } else {
-    const res = await p.multiselect({
-      message: 'Which plugins do you want to install? (space to select, enter to confirm)',
-      options: Object.values(PLUGIN_REGISTRY).map((plugin) => ({ value: plugin.id, label: plugin.packageName, hint: plugin.description })),
-      initialValues: DEFAULTS.plugins,
-      required: false
-    })
-    if (p.isCancel(res)) return p.cancel('Cancelled.')
-    pluginIds = res
+  const selectedPlugins = options.plugins !== undefined ? parseIds(options.plugins) : skipPrompts ? DEFAULTS.plugins : await p.multiselect({
+    message: 'Which plugins do you want to install? (space to select, enter to confirm)',
+    options: Object.values(PLUGIN_REGISTRY).map((plugin) => ({ value: plugin.id, label: plugin.packageName, hint: plugin.description })),
+    initialValues: DEFAULTS.plugins,
+    required: false
+  })
+  if (p.isCancel(selectedPlugins)) return p.cancel('Cancelled.')
+  const unknownPlugins = selectedPlugins.filter((id) => !PLUGIN_REGISTRY[id])
+  if (unknownPlugins.length > 0) {
+    return fail(`Unknown plugin${unknownPlugins.length > 1 ? 's' : ''}: ${unknownPlugins.join(', ')}. Available: ${Object.keys(PLUGIN_REGISTRY).join(', ')}`)
   }
   // Deselecting everything (or `--plugins ''`) falls back to the defaults
   // rather than scaffolding a project with no routing story at all.
-  if (pluginIds.length === 0) pluginIds = DEFAULTS.plugins
+  const pluginIds = selectedPlugins.length > 0 ? selectedPlugins : DEFAULTS.plugins
 
   const usableTemplates = availableTemplates(pluginIds)
+  const usableTemplateIds = usableTemplates.map((template) => template.id)
 
-  let templateIds: string[]
-  if (options.routes !== undefined) {
-    const requested = options.routes.split(',').map((id) => id.trim()).filter(Boolean)
-    templateIds = requested.includes('none') ? [] : requested
-    const unknown = templateIds.filter((id) => !usableTemplates.some((template) => template.id === id))
-    if (unknown.length > 0) {
-      p.cancel(`Unknown route template${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Available: ${usableTemplates.map((template) => template.id).join(', ')}`)
-      process.exitCode = 1
-      return
-    }
-  } else if (skipPrompts) {
-    templateIds = usableTemplates.map((template) => template.id)
-  } else {
-    const res = await p.multiselect({
-      message: 'Which example routes do you want to scaffold? (space to select, enter to confirm)',
-      options: usableTemplates.map((template) => ({ value: template.id, label: template.path, hint: template.summary })),
-      initialValues: usableTemplates.map((template) => template.id),
-      required: false
-    })
-    if (p.isCancel(res)) return p.cancel('Cancelled.')
-    templateIds = res
+  const selectedRoutes = options.routes !== undefined ? parseIds(options.routes) : skipPrompts ? usableTemplateIds : await p.multiselect({
+    message: 'Which example routes do you want to scaffold? (space to select, enter to confirm)',
+    options: usableTemplates.map((template) => ({ value: template.id, label: template.path, hint: template.summary })),
+    initialValues: usableTemplateIds,
+    required: false
+  })
+  if (p.isCancel(selectedRoutes)) return p.cancel('Cancelled.')
+  const templateIds = selectedRoutes.includes('none') ? [] : selectedRoutes
+  const unknownRoutes = templateIds.filter((id) => !usableTemplateIds.includes(id))
+  if (unknownRoutes.length > 0) {
+    return fail(`Unknown route template${unknownRoutes.length > 1 ? 's' : ''}: ${unknownRoutes.join(', ')}. Available: ${usableTemplateIds.join(', ')}`)
   }
 
-  let install = options.install
-  if (install === undefined) {
-    if (skipPrompts) {
-      install = DEFAULTS.install
-    } else {
-      const res = await p.confirm({ message: 'Install dependencies now?', initialValue: DEFAULTS.install })
-      if (p.isCancel(res)) return p.cancel('Cancelled.')
-      install = res
-    }
-  }
+  const install = options.install ?? (skipPrompts ? DEFAULTS.install : await p.confirm({ message: 'Install dependencies now?', initialValue: DEFAULTS.install }))
+  if (p.isCancel(install)) return p.cancel('Cancelled.')
 
-  let git = options.git
-  if (git === undefined) {
-    if (skipPrompts) {
-      git = DEFAULTS.git
-    } else {
-      const res = await p.confirm({ message: 'Initialize a git repository?', initialValue: DEFAULTS.git })
-      if (p.isCancel(res)) return p.cancel('Cancelled.')
-      git = res
-    }
-  }
+  const git = options.git ?? (skipPrompts ? DEFAULTS.git : await p.confirm({ message: 'Initialize a git repository?', initialValue: DEFAULTS.git }))
+  if (p.isCancel(git)) return p.cancel('Cancelled.')
 
   if (explainDefaults) {
-    printDefaults({
-      adapter: options.adapter === undefined,
-      plugins: options.plugins === undefined,
-      routes: options.routes === undefined,
-      install: options.install === undefined,
-      git: options.git === undefined
-    }, { adapterId, pluginIds, templateIds, install, git })
+    const lines: string[] = []
+    if (options.adapter === undefined) lines.push(`  --adapter <id>   ${adapterId}  (available: ${ADAPTER_IDS.join(', ')})`)
+    if (options.plugins === undefined) lines.push(`  --plugins <ids>  ${pluginIds.join(',')}  (available: ${Object.keys(PLUGIN_REGISTRY).join(', ')})`)
+    if (options.routes === undefined) lines.push(`  --routes <ids>   ${templateIds.length > 0 ? templateIds.join(',') : 'none'}  (available: ${TEMPLATE_IDS.join(', ')})`)
+    if (options.install === undefined) lines.push(`  --no-install     skip installing dependencies  (default: ${install ? 'installs' : 'skips'})`)
+    if (options.git === undefined) lines.push(`  --no-git         skip git init  (default: ${git ? 'inits' : 'skips'})`)
+    if (lines.length > 0) p.note(lines.join('\n'), 'Using defaults for unprovided options')
   }
 
   const adapter = ADAPTER_REGISTRY[adapterId]!
@@ -219,18 +166,12 @@ export async function runInit(options: InitOptions): Promise<void> {
   await writeFile(join(srcDir, 'index.ts'), generateEntry({ adapter, plugins, stub: templateIds.length > 0 }))
 
   await copyTemplate('gitignore', join(targetDir, '.gitignore'))
-  const usesFs = plugins.some((plugin) => plugin.id === 'fs')
-  if (usesFs) await appendFile(join(targetDir, '.gitignore'), 'src/routes.gen.ts\n')
+  if (plugins.some((plugin) => plugin.id === 'fs')) await appendFile(join(targetDir, '.gitignore'), 'src/routes.gen.ts\n')
 
-  const routeFiles = await generateRoutes({ pluginIds, templateIds })
-  if (routeFiles.length > 0) {
-    const routesDir = join(srcDir, 'routes')
-    await mkdir(routesDir, { recursive: true })
-    for (const file of routeFiles) {
-      const filePath = join(routesDir, file.fileName)
-      await mkdir(dirname(filePath), { recursive: true })
-      await writeFile(filePath, file.content)
-    }
+  for (const file of await generateRoutes({ pluginIds, templateIds })) {
+    const filePath = join(srcDir, 'routes', file.fileName)
+    await mkdir(dirname(filePath), { recursive: true })
+    await writeFile(filePath, file.content)
   }
 
   spinner.stop('Project scaffolded')
@@ -250,36 +191,13 @@ export async function runInit(options: InitOptions): Promise<void> {
     }
   }
 
-  if (git) {
-    if (tryGitInit(targetDir)) {
-      p.log.success('Initialized a git repository.')
-    }
-  }
+  if (git && tryGitInit(targetDir)) p.log.success('Initialized a git repository.')
 
   for (const plugin of plugins) {
     p.log.info(`${plugin.packageName}: ${plugin.usageNote}`)
   }
 
-  printSuccess({ name, targetDir, packageManager, useYarn: packageManager === 'yarn' })
-}
-
-function printDefaults(
-  assumed: { adapter: boolean, plugins: boolean, routes: boolean, install: boolean, git: boolean },
-  values: { adapterId: string, pluginIds: string[], templateIds: string[], install: boolean, git: boolean }
-): void {
-  const lines: string[] = []
-  if (assumed.adapter) lines.push(`  --adapter <id>   ${values.adapterId}  (available: ${ADAPTER_IDS.join(', ')})`)
-  if (assumed.plugins) lines.push(`  --plugins <ids>  ${values.pluginIds.length > 0 ? values.pluginIds.join(',') : 'none'}  (available: ${Object.keys(PLUGIN_REGISTRY).join(', ')})`)
-  if (assumed.routes) lines.push(`  --routes <ids>   ${values.templateIds.length > 0 ? values.templateIds.join(',') : 'none'}  (available: ${TEMPLATE_IDS.join(', ')})`)
-  if (assumed.install) lines.push(`  --no-install     skip installing dependencies  (default: ${values.install ? 'installs' : 'skips'})`)
-  if (assumed.git) lines.push(`  --no-git         skip git init  (default: ${values.git ? 'inits' : 'skips'})`)
-
-  if (lines.length === 0) return
-  p.note(lines.join('\n'), 'Using defaults for unprovided options')
-}
-
-function printSuccess({ name, targetDir, packageManager, useYarn }: { name: string, targetDir: string, packageManager: PackageManager, useYarn: boolean }): void {
-  const runDev = `${packageManager} ${useYarn ? '' : 'run '}dev`
+  const runDev = `${packageManager} ${packageManager === 'yarn' ? '' : 'run '}dev`
   p.note(`cd ${targetDir}\n${runDev}`, 'Next steps')
   p.outro(`Success! Created ${name} at ${targetDir}`)
 }

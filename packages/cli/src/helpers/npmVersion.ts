@@ -3,27 +3,23 @@ import pkg from '../../package.json'
 const REGISTRY_URL = 'https://registry.npmjs.org'
 const FETCH_TIMEOUT_MS = 5000
 
-const [CLI_MAJOR, CLI_MINOR] = pkg.version.split('.').map(Number) as [number, number]
+const [CLI_MAJOR = 0, CLI_MINOR = 0] = pkg.version.split('.').map(Number)
 
-async function fetchPublishedVersions(packageName: string): Promise<string[]> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+interface PackageMeta {
+  versions?: Record<string, unknown>
+  'dist-tags'?: { latest?: string }
+}
 
+/** Abbreviated metadata (what npm/corepack request internally) - dist-tags/versions only, no readme. `undefined` when offline or on any registry error. */
+async function fetchMeta(packageName: string): Promise<PackageMeta | undefined> {
   try {
     const response = await fetch(`${REGISTRY_URL}/${encodeURIComponent(packageName)}`, {
-      signal: controller.signal,
-      // Abbreviated metadata (what npm/corepack request internally) - just
-      // dist-tags/versions/engines, no readme - smaller and faster than the full packument.
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { Accept: 'application/vnd.npm.install-v1+json' }
     })
-    if (!response.ok) return []
-
-    const data = await response.json() as { versions?: Record<string, unknown> }
-    return Object.keys(data.versions ?? {})
+    if (response.ok) return JSON.parse(await response.text())
   } catch {
-    return []
-  } finally {
-    clearTimeout(timer)
+    // offline: quem chama cai no fallback
   }
 }
 
@@ -39,7 +35,7 @@ async function fetchPublishedVersions(packageName: string): Promise<string[]> {
  * still works offline - just without picking up any patch released since this CLI build.
  */
 export async function resolveAsterflowVersion(packageName: string): Promise<string> {
-  const versions = await fetchPublishedVersions(packageName)
+  const versions = Object.keys((await fetchMeta(packageName))?.versions ?? {})
 
   let latestPatch = -1
   for (const version of versions) {
@@ -50,8 +46,7 @@ export async function resolveAsterflowVersion(packageName: string): Promise<stri
     latestPatch = Math.max(latestPatch, Number(patchStr))
   }
 
-  const resolvedVersion = latestPatch >= 0 ? `${CLI_MAJOR}.${CLI_MINOR}.${latestPatch}` : pkg.version
-  return `^${resolvedVersion}`
+  return `^${latestPatch >= 0 ? `${CLI_MAJOR}.${CLI_MINOR}.${latestPatch}` : pkg.version}`
 }
 
 /**
@@ -61,22 +56,5 @@ export async function resolveAsterflowVersion(packageName: string): Promise<stri
  * dist-tag. Falls back to `fallbackVersion` when the registry can't be reached.
  */
 export async function resolveLatestVersion(packageName: string, fallbackVersion: string): Promise<string> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-
-  try {
-    const response = await fetch(`${REGISTRY_URL}/${encodeURIComponent(packageName)}`, {
-      signal: controller.signal,
-      headers: { Accept: 'application/vnd.npm.install-v1+json' }
-    })
-    if (!response.ok) return `^${fallbackVersion}`
-
-    const data = await response.json() as { 'dist-tags'?: { latest?: string } }
-    const latest = data['dist-tags']?.latest
-    return latest ? `^${latest}` : `^${fallbackVersion}`
-  } catch {
-    return `^${fallbackVersion}`
-  } finally {
-    clearTimeout(timer)
-  }
+  return `^${(await fetchMeta(packageName))?.['dist-tags']?.latest || fallbackVersion}`
 }

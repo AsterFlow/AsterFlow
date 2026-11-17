@@ -3,139 +3,117 @@ import type { AnyAsterflow } from 'asterflow'
 import type { AsterRequest } from '@asterflow/request'
 import type { Responders, AsterResponse } from '@asterflow/response'
 import type { Analyze } from '@asterflow/url-parser'
-import type { Method } from '../controllers/Method'
-import type { Middleware } from '../controllers/Middleware'
 import type { AnyMiddleware, MiddlewareOutput } from './mindleware'
+import type { StripRouteGroups } from './router'
 import type { AnySchema, InferSchema } from './schema'
-import type { Prettify } from './utils'
+import type { MergeProps } from './utils'
 
-/*
- * Enum for HTTP method types.
- */
-export enum MethodType {
-  all = 'all',
-  get = 'get',
-  post = 'post',
-  put = 'put',
-  delete = 'delete',
-  options = 'options',
-  head = 'head',
-  patch = 'patch'
+export const METHODS = ['all', 'get', 'post', 'put', 'delete', 'options', 'head', 'patch'] as const
+
+export type MethodKeys = typeof METHODS[number]
+
+/** Normaliza `type()` para tupla: `'post'` vira `readonly ['post']`. */
+export type NormalizeMethods<K extends MethodKeys | readonly MethodKeys[]> =
+  K extends readonly MethodKeys[] ? K : readonly [K]
+
+/** Entrada aceita por `.use()` e pelas opções `use`: item único ou array. */
+export type UseInput = AnyMiddleware | readonly AnyMiddleware[]
+
+/** Achata os argumentos variádicos de `.use(a, [b, c])` para tupla única. */
+export type FlattenUse<Args extends readonly unknown[]> =
+  Args extends readonly [infer Head, ...infer Tail]
+    ? Head extends readonly AnyMiddleware[]
+      ? [...Head, ...FlattenUse<Tail>]
+      : Head extends AnyMiddleware ? [Head, ...FlattenUse<Tail>] : never
+    : []
+
+/** Dados de plugins por rota (`route.extensions`); plugins tipam a própria chave via augmentation. */
+export interface RouteExtensions {
+  [key: string]: unknown
+  /**
+   * `true`: o core não lê o corpo antes da rota (nada é bufferizado). O
+   * handler e os middlewares recebem `schema: undefined`, `.schema()` não é
+   * aplicado e o corpo fica em `request.getBodyStream()` (proxy, upload).
+   */
+  rawBody?: boolean
 }
 
-export type MethodKeys = keyof typeof MethodType
-
-/** `Method`'s single generic parameter - the fields it needs to type a single route. */
+/** Definição única que tipa uma rota; cada elo do builder troca só o campo que muda. */
 export interface MethodProps {
   responder: Responders
   path: string
   drive: Runtime
-  methodKey: MethodKeys
+  methods: readonly MethodKeys[]
   schema: AnySchema
   middlewares: readonly AnyMiddleware[]
-  context: unknown
-  instance: AnyAsterflow
   requestExt: Record<string, unknown>
-  // Loose on purpose: `handler` sits in a contravariant (function parameter)
-  // position, so pinning this to a fully-resolved `MethodHandler<...>` would
-  // make the constraint unsatisfiable by any handler typed with a narrower
-  // `Instance` than `AnyAsterflow` (e.g. `AsterFlowInstance<Drive, ...>`).
-  handler: ((args: any) => any) | undefined
+  // Supertipo de todo handler: preserva o `H` capturado em `.handler(fn)`.
+  handler: ((...args: never[]) => unknown) | undefined
 }
 
-export type AnyMethod = Method<any>
-
-/**
- * Assembles `MethodProps`'s fields from independently-inferred generics into
- * one named object type - same rationale as `RouterCallProps` in
- * `types/router.ts`: `Method.create()`/`AsterFlow.method()` keep their own
- * independent generics (needed for contextual typing of the handler
- * callback), this alias just replaces the repeated object-literal with a name.
- *
- * Wrapped in `Prettify` so a resolved `Method<MethodCallProps<...>>` shows as
- * a labeled `{ responder: ..., path: "...", ... }` object on hover instead of
- * `MethodCallProps<Responders, "...", Runtime.Node, "post", ...>` - a
- * positional arg list you'd otherwise have to cross-reference against this
- * declaration to read.
- */
-export type MethodCallProps<
-  Responder extends Responders,
-  Path extends string,
-  Drive extends Runtime,
-  MethodKey extends MethodKeys,
-  Schema extends AnySchema,
-  Middlewares extends readonly AnyMiddleware[],
-  Context,
-  Instance extends AnyAsterflow,
-  RequestExt extends Record<string, unknown>,
-  Handler
-> = Prettify<{ responder: Responder, path: Path, drive: Drive, methodKey: MethodKey, schema: Schema, middlewares: Middlewares, context: Context, instance: Instance, requestExt: RequestExt, handler: Handler }>
-
-export type DefaultMethodProps = {
-  responder: Responders
-  path: string
-  drive: Runtime
-  methodKey: MethodKeys
-  schema: AnySchema
+export interface DefaultMethodProps extends MethodProps {
+  methods: readonly ['get']
   middlewares: []
-  context: MiddlewareOutput<[]>
-  instance: AnyAsterflow
   requestExt: {}
-  handler: MethodHandler<string, Runtime, Responders, AnySchema, [], MiddlewareOutput<[]>, AnyAsterflow, {}>
+  handler: undefined
 }
 
-export type MethodHandler<
-  Path extends string,
-  Drive extends Runtime,
-  Responder extends Responders,
-  Schema extends AnySchema,
-  Middlewares extends readonly Middleware<Responder, Schema, string, Record<string, unknown>>[],
-  Context,
-  Instance extends AnyAsterflow,
-  RequestExt extends Record<string, unknown> = {}
-> = (args: {
-  instance: Instance
-  request: ExtendedRequest<Drive, RequestExt>
-  response: AsterResponse<Responder>
-  url: Analyze<string, Analyze<Path>>
-  schema: InferSchema<Schema>
-  middleware: Context,
-}) => Promise<AsterResponse<Responder>> | AsterResponse<Responder>
+/** Props de rota a partir de um patch parcial sobre `DefaultMethodProps`. */
+export type Route<Patch extends object = {}> = MergeProps<DefaultMethodProps, Patch>
 
-export type MethodOptions<Props extends MethodProps> = {
-  path?: Props['path'],
-  param?: Props['path'],
-  name?: string,
-  description?: string,
-  use?: Props['middlewares']
-  method: Props['methodKey'],
-  schema?: Props['schema']
-  handler: MethodHandler<Props['path'], Props['drive'], Props['responder'], Props['schema'], Props['middlewares'], Props['context'], Props['instance']>
+/** Opções de `new Method(options)`; o handler entra só por `.handler(fn)`. */
+export type MethodOptions = {
+  path?: string
+  name?: string
+  methods?: readonly MethodKeys[]
+  use?: UseInput
+  schema?: AnySchema
 }
 
-/**
- * `new Method(method, options)`'s second argument - everything
- * `MethodOptions` has except `method` itself, which is passed positionally
- * instead of repeated inside the options object.
- */
-export type MethodConstructorOptions<Props extends MethodProps> = Omit<MethodOptions<Props>, 'method'>
+/** Props inferidas das opções literais de `new Method({...})`. */
+export type OptionsProps<O extends MethodOptions> = Route<{
+  path: O extends { path: infer P extends string } ? StripRouteGroups<P> : string
+  methods: O extends { methods: infer M extends readonly MethodKeys[] } ? M : readonly ['get']
+  middlewares: O extends { use: infer U extends UseInput } ? FlattenUse<[U]> : []
+  schema: O extends { schema: infer S extends AnySchema } ? S : AnySchema
+}>
 
 /**
- * `Method.create(method, options?)`'s second argument: everything
- * `MethodConstructorOptions` has except `handler` (supplied later via the
- * terminal `.handler()` call) and `use`/`schema` (supplied later via the
- * typed `.use(...)`/`.schema(...)` chain methods on `MethodClass` instead -
- * `Method.create(...)` is the pending/builder path, so these read better as
- * calls than as an options bag). Every remaining field is optional, so this
- * argument can be omitted entirely, e.g. `Method.create(Method.POST)`.
+ * Espalha o contexto dos middlewares direto nos args do handler. As chaves
+ * base são omitidas: um middleware não sobrescreve `response` via `next()`.
  */
-export type MethodBuilderOptions<Props extends MethodProps> = Omit<MethodConstructorOptions<Props>, 'handler' | 'use' | 'schema'>
+export type SpreadMiddlewareContext<Context> =
+  Context extends Record<string, unknown>
+    ? Omit<Context, 'instance' | 'request' | 'response' | 'url' | 'schema' | 'plugins'>
+    : unknown
 
 /**
- * `RequestExt`'s keys replace (not merely add to) the base request's -
- * `Omit` then intersect, so a plugin's narrowed method (e.g. multipart's
- * `getFile`) is the only signature available, not an extra overload.
+ * Contextos dos plugins vistos no argumento `plugins` dos handlers. As rotas
+ * são criadas antes do app (e podem ir para vários apps), então os plugins
+ * do app não são inferíveis pelo `Method`: cada plugin (ou o app) tipa a sua
+ * chave por augmentation, ex.:
+ * `declare module '@asterflow/router' { interface PluginContexts { secret: string } }`.
+ * Sem augmentation, o argumento segue `Record<string, unknown>`; com ela, só
+ * as chaves declaradas (uma chave com erro de digitação não compila).
  */
+export interface PluginContexts {}
+
+export type MethodHandler<Props extends MethodProps> = (args: {
+  instance: AnyAsterflow
+  request: ExtendedRequest<Props['drive'], Props['requestExt']>
+  response: AsterResponse<Props['responder']>
+  url: Analyze<string, Analyze<Props['path']>>
+  schema: InferSchema<Props['schema']>
+  /**
+   * Contextos dos plugins achatados num objeto (chaves iguais: o último
+   * `use()` vence). Para o contexto de um plugin sem colisão: `instance.plugin(plugin)`.
+   */
+  plugins: [keyof PluginContexts] extends [never] ? Record<string, unknown> : PluginContexts
+} & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>>) =>
+  | Promise<AsterResponse<Props['responder']>>
+  | AsterResponse<Props['responder']>
+
+/** `RequestExt` substitui (não apenas adiciona) as chaves do request base. */
 export type ExtendedRequest<
   Drive extends Runtime,
   RequestExt extends Record<string, unknown>

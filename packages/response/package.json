@@ -10,7 +10,6 @@
   "main": "dist/cjs/index.cjs",
   "module": "dist/mjs/index.js",
   "types": "dist/types/index.d.ts",
-  "typings": "dist/types/index.d.ts",
   "type": "module",
   "license": "MIT",
   "author": "Ashu11-A",
@@ -24,15 +23,17 @@
   "homepage": "https://github.com/AsterFlow/AsterFlow",
   "exports": {
     ".": {
-      "types": "./dist/types/index.d.ts",
-      "import": "./dist/mjs/index.js",
-      "require": "./dist/cjs/index.cjs"
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/mjs/index.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/cjs/index.cjs"
+      }
     }
   },
   "engines": {
     "node": ">=20"
-  },
-  "peerDependencies": {
-    "typescript": "^5.8.3"
   }
 }

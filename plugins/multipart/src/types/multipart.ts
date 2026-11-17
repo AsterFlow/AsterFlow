@@ -1,3 +1,4 @@
+import { errorBody, type AsterResponse, type ErrorDetails } from '@asterflow/response'
 import type { MimeType } from './mime'
 
 /** Per-field upload criteria declared on a route's `multipart` option. */
@@ -197,13 +198,36 @@ export const ErrorCodes = {
 export type ErrorCode = typeof ErrorCodes[keyof typeof ErrorCodes]
 
 export class MultipartError extends Error {
-  code: ErrorCode
-  details?: unknown
+  /** Status HTTP de cada código de erro do multipart. */
+  static readonly STATUS: Record<ErrorCode, number> = {
+    LIMIT_FILE_SIZE: 413,
+    LIMIT_FILE_COUNT: 413,
+    LIMIT_FIELD_SIZE: 413,
+    LIMIT_FIELD_COUNT: 413,
+    LIMIT_PARTS: 413,
+    INVALID_MIME_TYPE: 415,
+    INVALID_EXTENSION: 415,
+    VALIDATION_FAILED: 422,
+    FIELD_REQUIRED: 422,
+    FIELD_TOO_MANY_FILES: 422,
+    PARSE_ERROR: 400
+  }
 
-  constructor(message: string, code: ErrorCode, details?: unknown) {
+  override readonly name = 'MultipartError'
+
+  constructor(message: string, readonly code: ErrorCode, readonly details?: ErrorDetails) {
     super(message)
-    this.name = 'MultipartError'
-    this.code = code
-    this.details = details
+  }
+
+  get status(): number {
+    return MultipartError.STATUS[this.code]
+  }
+
+  /**
+   * Resposta padronizada `{ error, code, message, details? }`: `error` é o rótulo
+   * canônico do status (415 → `UNSUPPORTED_MEDIA_TYPE`) e `code` o código do multipart.
+   */
+  toResponse(response: AsterResponse): AsterResponse {
+    return response.status(this.status).json(errorBody(this.status, this.code, this.message, this.details))
   }
 }

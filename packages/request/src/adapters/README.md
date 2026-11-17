@@ -1,78 +1,79 @@
-# Adaptadores de Request - AsterFlow
+# Request Adapters - AsterFlow
 
-Este diretório contém adaptadores padronizados para diferentes runtimes de servidor web, seguindo o padrão Adapter Pattern para garantir compatibilidade e consistência entre plataformas.
+This directory holds standardized adapters for different web server runtimes, following the Adapter Pattern to guarantee compatibility and consistency across platforms.
 
-## Padrão Implementado
+## Implemented Pattern
 
-Todos os adaptadores seguem o mesmo padrão estrutural:
+Every adapter follows the same structural pattern:
 
-### 1. **Interface Consistente**
-- Todos implementam `RequestAbstract`
-- Retornam instância de `AsterRequest<Runtime>`
-- Seguem nomenclatura padronizada: `create{Runtime}Request`
+### 1. **Consistent Interface**
+- All implement `RequestAbstract`
+- Return an `AsterRequest<Runtime>` instance
+- Follow the standardized naming: `create{Runtime}Request`
 
-### 2. **Validação de Entrada**
+### 2. **Input Validation**
 ```typescript
 if (!request) {
   throw new Error('[{Runtime}Adapter] Request object is required')
 }
 ```
 
-### 3. **Tratamento de Headers Padronizado**
-- Sempre converte chaves para lowercase
-- Junta arrays de valores com `', '`
-- Trata valores indefinidos adequadamente
+### 3. **Standardized Header Handling**
+- Always lowercases keys
+- Joins value arrays with `', '`
+- Handles undefined values properly
 
-### 4. **Método `getBody()` Assíncrono**
-- Sempre retorna `Promise<unknown>`
-- Implementa tratamento de erro consistente
-- Utiliza cache quando aplicável (Node.js)
+### 4. **Asynchronous `getBody()` Method**
+- Always returns `Promise<unknown>`
+- Implements consistent error handling
+- Uses a cache where applicable (Node.js)
 
-### 5. **Método `getPathname()` Padronizado**
-- Para Bun: extrai pathname + search da URL
-- Para Express: usa `originalUrl` ou `url`
-- Para Fastify: usa `url`
-- Para Node.js: usa `url`
-- Fallback para `'/'` em caso de erro
+### 5. **Standardized `getPathname()` Method**
+- For Bun: extracts pathname + search from the URL
+- For Express: uses `originalUrl` or `url`
+- For Fastify: uses `url`
+- For Node.js: uses `url`
+- Falls back to `'/'` on error
 
-### 6. **Método `getMethod()` Padronizado**
-- Sempre retorna em UPPERCASE
-- Fallback para `'GET'`
+### 6. **Standardized `getMethod()` Method**
+- Always returns UPPERCASE
+- Falls back to `'GET'`
 
-### 7. **Tratamento de Erros Padronizado**
-- Prefixo `[{Runtime}Adapter]` em mensagens de erro
-- Try-catch em operações que podem falhar
-- Mensagens de erro descritivas
+### 7. **Standardized Error Handling**
+- `[{Runtime}Adapter]` prefix in error messages
+- Try-catch around operations that can fail
+- Descriptive error messages
 
-### 8. **Documentação JSDoc**
-- Descrição da função
-- Parâmetros documentados
-- Valor de retorno especificado
-- Exceções documentadas
+### 8. **JSDoc Documentation**
+- Function description
+- Documented parameters
+- Specified return value
+- Documented exceptions
 
-## Adaptadores Disponíveis
+## Available Adapters
 
 ### Bun (`bun.ts`)
 - **Runtime**: `Runtime.Bun`
-- **Entrada**: `Request` (Bun native)
-- **Características**: Clona request para leitura de body
+- **Input**: `Request` (Bun native)
+- **Characteristics**: Clones the request to read the body
 
 ### Express (`express.ts`)
 - **Runtime**: `Runtime.Express`
-- **Entrada**: `Request` (Express)
-- **Características**: Body já parseado por middleware
+- **Input**: `Request` (Express)
+- **Characteristics**: Body already parsed by middleware
 
 ### Fastify (`fastify.ts`)
 - **Runtime**: `Runtime.Fastify`
-- **Entrada**: `FastifyRequest`
-- **Características**: Body já parseado pelo framework
+- **Input**: `FastifyRequest`
+- **Characteristics**: Body already parsed by the framework
+- **Body limit**: with `request.raw` (a real Fastify request) the declared `Content-Length` is checked against `maxBodyBytes`, as in Express. Structural requests without `raw` skip that check for already-parsed bodies (enabling it breaks the csrf plugin fixture `test/csrf.test.ts`, tracked in `.handoff/core-fixes-queue.md`); `getBody({ maxBytes })` still checks `Content-Length` and the size of `string`/`Buffer` bodies.
 
 ### Node.js (`node.ts`)
 - **Runtime**: `Runtime.Node`
-- **Entrada**: `IncomingMessage`
-- **Características**: Implementa parsing manual com cache
+- **Input**: `IncomingMessage`
+- **Characteristics**: Implements manual parsing with a cache
 
-## Exemplo de Uso
+## Usage Example
 
 ```typescript
 import { createBunRequest } from './adapters/bun'
@@ -93,26 +94,26 @@ const fastifyRequest = createFastifyRequest(request)
 const nodeRequest = createNodeRequest(req)
 ```
 
-## Vantagens do Padrão
+## Advantages of the Pattern
 
-1. **Consistência**: Todos os adaptadores seguem a mesma estrutura
-2. **Manutenibilidade**: Código padronizado é mais fácil de manter
-3. **Extensibilidade**: Novos adaptadores podem seguir o mesmo padrão
-4. **Reliability**: Tratamento de erro consistente
-5. **Documentação**: JSDoc padronizado facilita entendimento
-6. **Interoperabilidade**: Compatível com outros projetos que seguem padrões similares
+1. **Consistency**: Every adapter follows the same structure
+2. **Maintainability**: Standardized code is easier to maintain
+3. **Extensibility**: New adapters can follow the same pattern
+4. **Reliability**: Consistent error handling
+5. **Documentation**: Standardized JSDoc makes the code easier to understand
+6. **Interoperability**: Compatible with other projects following similar patterns
 
-## Adicionando Novo Adaptador
+## Adding a New Adapter
 
-Para adicionar suporte a um novo runtime:
+To support a new runtime:
 
-1. Crie arquivo `{runtime}.ts`
-2. Implemente função `create{Runtime}Request`
-3. Siga o padrão de validação, erro e JSDoc
-4. Implemente `RequestAbstract` adequadamente
-5. Adicione testes apropriados
-6. Atualize documentação
+1. Create a `{runtime}.ts` file
+2. Implement a `create{Runtime}Request` function
+3. Follow the validation, error handling and JSDoc pattern
+4. Implement `RequestAbstract` properly
+5. Add appropriate tests
+6. Update the documentation
 
 ---
 
-*Este padrão segue as melhores práticas do Adapter Pattern e princípios SOLID para garantir código robusto e manutenível.*
+*This pattern follows the Adapter Pattern best practices and SOLID principles to keep the code robust and maintainable.*

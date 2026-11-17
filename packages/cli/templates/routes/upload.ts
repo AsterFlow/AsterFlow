@@ -1,6 +1,6 @@
 import { Method } from '@asterflow/router'
 
-export default Method.create(Method.POST)
+export default Method.type(Method.POST)
   .multipart({
     avatar: { mimeTypes: ['image/png', 'image/jpeg'], maxSize: 5 * 1024 * 1024, required: true }
   })
@@ -8,8 +8,11 @@ export default Method.create(Method.POST)
     const avatar = request.getFile('avatar')
 
     return response.success({
-      filename: avatar.filename,
-      mimeType: avatar.mimeType,
-      size: avatar.size
+      message: 'Upload concluído com sucesso',
+      data: {
+        filename: avatar.filename,
+        mimeType: avatar.mimeType,
+        size: avatar.size
+      }
     })
   })

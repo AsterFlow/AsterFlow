@@ -2,18 +2,13 @@ import { execSync } from 'child_process'
 import { rmSync } from 'fs'
 import { join } from 'path'
 
-function isInGitRepository(cwd: string): boolean {
-  try {
-    execSync('git rev-parse --is-inside-work-tree', { cwd, stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+const run = (command: string, cwd?: string): void => {
+  execSync(command, { cwd, stdio: 'ignore' })
 }
 
-function isDefaultBranchSet(cwd: string): boolean {
+const ok = (command: string, cwd?: string): boolean => {
   try {
-    execSync('git config init.defaultBranch', { cwd, stdio: 'ignore' })
+    run(command, cwd)
     return true
   } catch {
     return false
@@ -22,28 +17,19 @@ function isDefaultBranchSet(cwd: string): boolean {
 
 /** Initializes a git repo at `root` with an initial commit. No-op (returns false) if git is missing or `root` is already inside a repo. */
 export function tryGitInit(root: string): boolean {
-  let didInit = false
+  if (!ok('git --version') || ok('git rev-parse --is-inside-work-tree', root) || !ok('git init', root)) return false
+
   try {
-    execSync('git --version', { stdio: 'ignore' })
-    if (isInGitRepository(root)) return false
-
-    execSync('git init', { cwd: root, stdio: 'ignore' })
-    didInit = true
-
-    if (!isDefaultBranchSet(root)) {
-      execSync('git checkout -b main', { cwd: root, stdio: 'ignore' })
-    }
-
-    execSync('git add -A', { cwd: root, stdio: 'ignore' })
-    execSync('git commit -m "Initial commit from create-asterflow-app"', { cwd: root, stdio: 'ignore' })
+    if (!ok('git config init.defaultBranch', root)) run('git checkout -b main', root)
+    run('git add -A', root)
+    run('git commit -m "Initial commit from create-asterflow-app"', root)
     return true
   } catch {
-    if (didInit) {
-      try {
-        rmSync(join(root, '.git'), { recursive: true, force: true })
-      } catch {
-        // ignore
-      }
+    // desfaz o `git init` pela metade (best-effort)
+    try {
+      rmSync(join(root, '.git'), { recursive: true, force: true })
+    } catch {
+      // ignora
     }
     return false
   }

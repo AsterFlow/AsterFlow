@@ -1,0 +1,63 @@
+/* eslint-disable @typescript-eslint/no-unused-vars -- valores usados apenas pelo tstyche */
+
+import { Adapter, Runtime } from '@asterflow/adapter'
+import { Method } from '@asterflow/router'
+import {
+  AsterFlow,
+  type AnyAsterflow,
+  type AsterFlowOptions,
+  type BuildRoutesContext,
+  type CombinePaths,
+  type DefaultReminist,
+  type ExtendedAsterflow,
+  type InferPath,
+  type InferReministContext,
+  type RouteEntry
+} from 'asterflow'
+import { describe, expect, test } from 'tstyche'
+
+const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+const route = new Method({
+  path: '/users',
+  methods: ['get', 'post']
+}).handler(({ response }) => response.success({ ok: true }))
+
+describe('AsterFlow types', () => {
+  test('constructor accepts AsterFlowOptions', () => {
+    const options: AsterFlowOptions<typeof driver> = { driver }
+    const app = new AsterFlow(options)
+
+    expect(options.driver).type.toBe<typeof driver | undefined>()
+    expect(app).type.toBeAssignableTo<AnyAsterflow>()
+    expect(app).type.toBeAssignableTo<ExtendedAsterflow<typeof app>>()
+  })
+
+  test('path helpers normalize paths', () => {
+    expect<CombinePaths<'/api', '/users'>>().type.toBe<'/api/users'>()
+    expect<InferPath<typeof route>>().type.toBe<'/users'>()
+  })
+
+  test('BuildRoutesContext keeps paths and methods', () => {
+    type Context = BuildRoutesContext<'/v1', [typeof route]>
+    type Entry = Context['/v1/users']
+
+    expect<Entry['path']>().type.toBe<'/v1/users'>()
+    expect<Entry['methods']>().type.toBe<readonly ['get', 'post']>()
+  })
+
+  test('RouteEntry keeps route, methods and url', () => {
+    type Entry = RouteEntry<'/users', typeof route>
+
+    expect<Entry['path']>().type.toBe<'/users'>()
+    expect<Entry['methods']>().type.toBe<readonly ['get', 'post']>()
+    expect<Entry['url']['input']>().type.toBe<'/users'>()
+    expect<Entry['route']>().type.toBe<typeof route>()
+  })
+})
+
+
+describe('Reminist and plugin context types', () => {
+  test('default Reminist has an empty context', () => {
+    expect<InferReministContext<DefaultReminist>>().type.toBe<{}>()
+  })
+})

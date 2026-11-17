@@ -1,84 +1,48 @@
 import { Plugin } from '@asterflow/plugin'
-import { getRouteExtensions, Method, type MethodKeys } from '@asterflow/router'
-import { unlink } from 'fs/promises'
-import { tmpdir } from 'os'
 import * as pkg from '../package.json'
-import { installExtension } from './controllers/multipartExtension'
-import { validateFields } from './controllers/validateMultipartFields'
-import { parseMultipart } from './controllers/MultipartParser'
+import './controllers/multipartExtension'
+import { MultipartParser } from './controllers/MultipartParser'
+import { MultipartRequest } from './controllers/MultipartRequest'
 import './types/asterflow.d.ts'
 import {
   DEFAULT_CONFIG,
   MultipartError,
   ErrorCodes,
-  resolveConfig,
   type MultipartConfig,
-  type MultipartFields,
-  type MultipartFile,
-  type MultipartResult
+  type MultipartFields
 } from './types/multipart'
-import { errorResponse } from './utils/errors'
-import { debug, logError } from './utils/log'
 
 export * from './controllers/MultipartParser'
-export * from './controllers/validateMultipartFields'
+export * from './controllers/MultipartRequest'
 export * from './types/inferRequest'
 export * from './types/mime'
 export * from './types/multipart'
-export * from './utils/errors'
 
-function buildExtras(result: MultipartResult) {
-  return {
-    body: result.fields,
-    files: result.files,
-    multipartMetadata: result.metadata,
+/**
+ * Um parser por (config do plugin, schema da rota), criado na primeira requisição
+ * e reutilizado: allow-lists e regras de campo são compiladas uma única vez.
+ * `Parser` é a classe efetiva do app (`instance.classes`), que pode ter mixins.
+ */
+const parsers = new WeakMap<object, WeakMap<object, MultipartParser>>()
+const NO_SCHEMA: MultipartFields = {}
 
-    getFile(fieldName: string): MultipartFile | undefined {
-      return result.files.find((file) => file.fieldName === fieldName)
-    },
-    getFiles(fieldName?: string): MultipartFile[] {
-      return fieldName ? result.files.filter((file) => file.fieldName === fieldName) : result.files
-    },
-    hasFiles(): boolean {
-      return result.files.length > 0
-    },
-    getFilesByType(mimeType: string): MultipartFile[] {
-      return result.files.filter((file) => file.mimeType === mimeType)
-    },
-    async saveAll(directory: string): Promise<string[]> {
-      const paths: string[] = []
-      for (const file of result.files) {
-        const path = `${directory}/${file.filename}`
-        await file.save(path)
-        paths.push(path)
-      }
-      return paths
-    },
-    async cleanupMultipart(): Promise<void> {
-      await Promise.all(result.files.map(async (file) => {
-        if (!file.tempPath) return
-        try {
-          await unlink(file.tempPath)
-        } catch {}
-      }))
-    }
-  }
+function parserFor(Parser: typeof MultipartParser, config: MultipartConfig, schema: MultipartFields = NO_SCHEMA): MultipartParser {
+  let byRoute = parsers.get(config)
+  if (!byRoute) parsers.set(config, byRoute = new WeakMap())
+  let parser = byRoute.get(schema)
+  if (!parser) byRoute.set(schema, parser = new Parser(config, {}, schema))
+  return parser
 }
 
 export const multipartPlugin = Plugin
   .create({ name: 'multipart' })
   .decorate('creator', 'Ashu11-A')
   .decorate('version', pkg.version)
-  .decorate('installed', installExtension())
-  // `.config()` doesn't actually flatten defaults into the plugin context at
-  // runtime - kept only for `InferConfigArgument` typing. Real default-filling
-  // happens in `resolveConfig` below.
   .config<MultipartConfig>(DEFAULT_CONFIG)
-  .on('onRequest', async ({ request, response, router, plugin }) => {
-    const method = request.getMethod().toLowerCase() as MethodKeys
-    const schema: MultipartFields | undefined = router.route instanceof Method
-      ? router.route.extensions.multipart as MultipartFields | undefined
-      : (getRouteExtensions(router.route) as Record<MethodKeys, Record<string, unknown> | undefined> | undefined)?.[method]?.multipart as MultipartFields | undefined
+  .mixin(MultipartRequest)
+  .on('onRequest', async ({ instance, request, response, router, context, logger }) => {
+    // Sem rota casada não há schema multipart a validar.
+    const schema = router?.route.extensions.multipart
 
     const contentType = request.getHeaders()['content-type']
     const isMultipart = !!contentType && contentType.toLowerCase().includes('multipart/form-data')
@@ -87,39 +51,37 @@ export const multipartPlugin = Plugin
       // A declared schema types getFile/getFiles as always-present, so reject
       // up front rather than let the handler run against a non-multipart body.
       if (schema) {
-        return errorResponse(response, new MultipartError(
+        return new MultipartError(
           'Expected a multipart/form-data request', ErrorCodes.PARSE_ERROR
-        ))
+        ).toResponse(response)
       }
       return
     }
 
     try {
-      const config = resolveConfig(plugin.context as MultipartConfig, tmpdir())
-      const result = await parseMultipart(request, config)
+      const result = await parserFor(instance.classes.get(MultipartParser), context, schema).parse(request)
 
-      if (schema) validateFields(result, schema)
-
-      debug('Multipart request parsed', {
-        Fields: String(result.metadata.fieldsCount),
-        Files: String(result.metadata.filesCount),
+      logger.debug('Multipart request parsed', {
+        Fields: result.metadata.fieldsCount,
+        Files: result.metadata.filesCount,
         'Total Size': `${result.metadata.totalSize} bytes`,
         'Processing Time': `${result.metadata.processingTime}ms`
       })
 
-      request.extend(buildExtras(result))
+      // Só os dados por requisição; os helpers (getFile, saveAll...) vêm do mixin `MultipartRequest`.
+      request.extend({ body: result.fields, files: result.files, multipartMetadata: result.metadata })
     } catch (error) {
       const multipartError = error instanceof MultipartError
         ? error
         : new MultipartError(error instanceof Error ? error.message : 'Unknown error', ErrorCodes.PARSE_ERROR)
 
-      logError('Failed to parse multipart request', multipartError)
+      logger.error('Failed to parse multipart request', multipartError)
 
-      return errorResponse(response, multipartError)
+      return multipartError.toResponse(response)
     }
   })
   .on('onResponse', async ({ request }) => {
-    await (request as unknown as { cleanupMultipart?: () => Promise<void> }).cleanupMultipart?.()
+    await request.cleanupMultipart?.()
   })
 
 export default multipartPlugin

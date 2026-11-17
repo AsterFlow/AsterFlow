@@ -1,24 +1,8 @@
-import type { IncomingMessage } from 'http'
 import { Readable } from 'stream'
 import { MultipartError, ErrorCodes } from '../types/multipart'
 
-type Pipeable = IncomingMessage
-
-function isPipeable(value: unknown): value is Pipeable {
-  return (
-    typeof value === 'object'
-    && value !== null
-    && typeof (value as { pipe?: unknown }).pipe === 'function'
-  )
-}
-
-function isWebRequest(value: unknown): value is Request {
-  return (
-    typeof value === 'object'
-    && value !== null
-    && typeof (value as { headers?: { forEach?: unknown } }).headers?.forEach === 'function'
-    && 'body' in value
-  )
+function isReadable(value: unknown): value is Readable {
+  return typeof value === 'object' && value !== null && 'pipe' in value && typeof value.pipe === 'function'
 }
 
 /**
@@ -29,18 +13,13 @@ function isWebRequest(value: unknown): value is Request {
  */
 export function resolveStream(raw: unknown): Readable | null {
   // Node & Express: `raw` is (or extends) http.IncomingMessage
-  if (isPipeable(raw)) return raw as unknown as Readable
+  if (isReadable(raw)) return raw
 
   // Fastify: `raw` is a FastifyRequest, whose real IncomingMessage lives at `.raw`
-  const nested = (raw as { raw?: unknown } | null)?.raw
-  if (isPipeable(nested)) return nested as unknown as Readable
+  if (typeof raw === 'object' && raw !== null && 'raw' in raw && isReadable(raw.raw)) return raw.raw
 
   // Bun: `raw` is a Web API Request, whose body is a ReadableStream<Uint8Array> | null
-  if (isWebRequest(raw)) {
-    const body = (raw as Request).body
-    if (!body) return null
-    return Readable.fromWeb(body as any)
-  }
+  if (raw instanceof Request) return raw.body && Readable.fromWeb(raw.body)
 
   throw new MultipartError(
     'Unsupported request type for multipart parsing',

@@ -1,45 +1,41 @@
-import { AsterResponse } from '@asterflow/response'
+import {
+  AsterResponse,
+  HttpErrorBody,
+  isAsterResponse
+} from '@asterflow/response'
+import type { Logger } from 'asterflow'
 
-interface ErrorPayload {
-  statusCode: number;
-  error: string;
-  message: string;
-  details?: unknown;
-}
+/** Respostas e erros padronizados dos adapters (uso interno do pacote). */
+export class AdapterErrors {
+  /**
+   * Converte qualquer valor lançado numa resposta 500 no formato oficial
+   * (`HttpErrorBody.internal`: mensagem fixa, motivo só fora de produção). Uma
+   * `AsterResponse` lançada passa adiante como está. `Response`: a classe
+   * efetiva do app (`classes.get(AsterResponse)`, com mixins).
+   */
+  static toResponse(err: unknown, logger?: Logger, Response: typeof AsterResponse = AsterResponse): AsterResponse {
+    if (isAsterResponse(err)) return err
 
-/**
- * Turn any thrown value into a Response.
- */
-export function toErrorResponse(err: unknown): AsterResponse {
-  let payload: ErrorPayload
-
-  if (err instanceof AsterResponse) {
-    // If someone threw an already-built Response, bubble it through.
-    return err
-  } else if (err instanceof Error) {
-    payload = {
-      statusCode: 500,
-      error: err.name,
-      message: err.message,
-      // Optionally attach stack in non-prod
-      details: process.env.NODE_ENV !== 'production' ? err.stack : undefined
-    }
-  } else {
-    // Non-Error (string, number, object, etc.)
-    payload = {
-      statusCode: 500,
-      error: 'InternalServerError',
-      message: typeof err === 'string' ? err : 'An unexpected error occurred.',
-      details: err
-    }
+    if (logger) logger.error('Unhandled exception in adapter', err)
+    else console.error('Unhandled exception in adapter:', err)
+    return new Response().status(500).json(HttpErrorBody.internal(err))
   }
 
-  // Always log the full err for diagnostics
-  console.error('Unhandled exception in adapter:', err)
+  /**
+   * Resposta para o adapter sem `onRequest` definido (erro de configuração do
+   * app, não do pedido).
+   */
+  static missingHandler(Response: typeof AsterResponse = AsterResponse): AsterResponse {
+    return new Response().status(500).json(HttpErrorBody.create(500, 'INTERNAL_ERROR', 'The onRequest() function must be defined before the listen() function.'))
+  }
 
-  return new AsterResponse().status(payload.statusCode).json({
-    error: payload.error,
-    message: payload.message,
-    ...(payload.details ? { details: payload.details } : {})
-  })
+  /** Qualquer valor lançado como `Error` (o original fica em `cause`). */
+  static toError(err: unknown): Error {
+    return err instanceof Error ? err : new Error(String(err), { cause: err })
+  }
+
+  /** Último recurso quando nem o 500 padronizado pôde ser enviado. */
+  static bare(): Response {
+    return new Response(null, { status: 500 })
+  }
 }

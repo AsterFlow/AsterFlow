@@ -9,28 +9,24 @@ export interface AppEntryOptions {
 
 export function generateEntry({ adapter, plugins, stub }: AppEntryOptions): string {
   const usesFs = plugins.some((plugin) => plugin.id === 'fs')
+  const helloRoute = !usesFs && stub
 
   const imports = [
     'import { AsterFlow } from \'asterflow\'',
     'import { adapters } from \'@asterflow/adapter\'',
     ...adapter.imports,
     ...plugins.map((plugin) => `import { ${plugin.importName} } from '${plugin.packageName}'`),
-    // Imported last, deliberately: plugins like @asterflow/multipart patch
-    // `Method`/`RouteMethodBuilder`'s prototype with chain methods (e.g.
-    // `.multipart(...)`) as a side effect of being imported. Route files
-    // pulled in transitively by `./routes.gen` call those chain methods at
-    // module-evaluation time, so the plugin imports above must run first.
-    ...(usesFs ? ['import routes from \'./routes.gen\''] : [])
+    ...(helloRoute ? ['import { Method } from \'@asterflow/router\''] : []),
+    // Importado por último, de propósito: plugins como `@asterflow/multipart`
+    // instalam chain methods (ex. `.multipart(...)`) como efeito colateral.
+    // `./routes.gen` registra `globalThis.__ASTERFLOW_ROUTES__`, então o
+    // import é por side-effect para o bundler incluir as rotas.
+    ...(usesFs ? ['import \'./routes.gen\''] : [])
   ]
 
   const chain = [
     ...plugins.map((plugin) => plugin.useSnippet.replace(/^\./, '')),
-    ...(!usesFs && stub ? [`method('get', {
-    path: '/',
-    handler({ response }) {
-      return response.success({ message: 'Hello from AsterFlow!' })
-    }
-  })`] : []),
+    ...(helloRoute ? ['controller(Method.type(Method.GET).handler(({ response }) => response.success({ message: \'Hello from AsterFlow!\', data: {} })))'] : []),
     `listen${adapter.listenCall}`
   ]
 

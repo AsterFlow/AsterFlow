@@ -5,7 +5,14 @@
     "emitDeclarationOnly": true,
     "declarationDir": "dist/types",
     "noEmit": false,
+    // A saída espelha a raiz do monorepo (dist/types/{core,packages,plugins}/...),
+    // que é o que o build.ts copia para publish/*/dist/types. No TS 5 isso vinha
+    // do diretório comum inferido; no TS 6 o default passou a ser o diretório
+    // deste tsconfig (core/), então fixamos explicitamente.
+    "rootDir": "..",
   },
   "include": ["src/**/*.ts", "../packages/**/*.ts", "../plugins/**/*.ts"],
-  "exclude": ["node_modules", "dist", "src/example.ts"]
+  // `packages/cli/templates` são arquivos copiados para o projeto do usuário
+  // (têm tsconfig próprio) e não fazem parte de nenhum pacote publicado.
+  "exclude": ["node_modules", "dist", "src/example.ts", "../packages/cli/templates"]
 }

@@ -16,8 +16,8 @@ export const PLUGIN_REGISTRY: Record<string, PluginDefinition> = {
     packageName: '@asterflow/fs',
     description: 'File system-based routing - routes are discovered from a routes/ directory.',
     importName: 'fsRoutingPlugin',
-    useSnippet: '.use(fsRoutingPlugin, { routes })',
-    usageNote: 'Run `asterflow generate` (or `asterflow generate --watch`) after adding/removing files under src/routes/ - it writes src/routes.gen.ts, which the app entry imports as `routes`.'
+    useSnippet: '.use(fsRoutingPlugin)',
+    usageNote: 'Run `asterflow generate` (or `asterflow generate --watch`) after adding/removing files under src/routes/ - it writes src/routes.gen.ts, which registers `globalThis.__ASTERFLOW_ROUTES__` via side-effect import.'
   },
   multipart: {
     id: 'multipart',
@@ -25,8 +25,6 @@ export const PLUGIN_REGISTRY: Record<string, PluginDefinition> = {
     description: 'multipart/form-data parsing (file uploads), with per-route type-safe field criteria.',
     importName: 'multipartPlugin',
     useSnippet: '.use(multipartPlugin, { limits: { fileSize: 10 * 1024 * 1024 } })',
-    usageNote: 'Build upload routes with Method.create(Method.POST).multipart({...}).handler(...) - see src/routes/upload.ts for a working example.'
+    usageNote: 'Build upload routes with Method.type(Method.POST).multipart({...}).handler(...) - see src/routes/upload.ts for a working example.'
   }
 }
-
-export const PLUGIN_IDS = Object.keys(PLUGIN_REGISTRY)

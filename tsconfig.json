@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     /* Environment setup & latest features */
-    "lib": ["esnext"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
@@ -14,22 +13,14 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
 
-    // Required by TypeORM's `@Entity()`/`@Column()` decorators (example/src/entities)
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
-    "useDefineForClassFields": false,
+    // Decorators stage 3 (padrão TS 5+) com `Symbol.metadata`, usados pelos mixins
+    // de `@asterflow/plugin`. O `example/` (TypeORM, decorators legacy) tem tsconfig próprio.
+    "lib": ["esnext", "esnext.decorators"],
 
-    "baseUrl": ".",
     "paths": {
-      "asterflow": ["core/src/index.ts"],
-      "@asterflow/adapter": ["packages/adapter/src/index.ts"],
-      "@asterflow/request": ["packages/request/src/index.ts"],
-      "@asterflow/response": ["packages/response/src/index.ts"],
-      "@asterflow/router": ["packages/router/src/index.ts"],
-      "@asterflow/plugin": ["packages/plugin/src/index.ts"],
-      "@asterflow/fs": ["plugins/fs/src/index.ts"],
-      "@asterflow/multipart": ["plugins/multipart/src/index.ts"],
-      "@asterflow/*": ["packages/*/src/index.ts", "plugins/*/src/index.ts"]
+      "zod": ["./node_modules/zod"],
+      "asterflow": ["./core/src/index.ts"],
+      "@asterflow/*": ["./packages/*/src/index.ts", "./plugins/*/src/index.ts"]
     },
 
     // Best practices
@@ -42,5 +33,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false,
-  }
+  },
+
+  "exclude": ["node_modules", "**/node_modules", "**/dist", "publish", "local-packages", "example"]
 }

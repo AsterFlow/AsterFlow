@@ -42,16 +42,15 @@ export async function runAdd({ names, directory }: AddOptions): Promise<void> {
 
   const plugins = requested.map((id) => PLUGIN_REGISTRY[id]!)
 
-  const pkgRaw = await readFile(pkgPath, 'utf-8')
-  const pkg = JSON.parse(pkgRaw) as { dependencies?: Record<string, string> }
-  pkg.dependencies ??= {}
+  const pkg: { dependencies?: Record<string, string> } = JSON.parse(await readFile(pkgPath, 'utf-8'))
+  const deps = pkg.dependencies ?? {}
 
-  const alreadyPresent = plugins.filter((plugin) => pkg.dependencies![plugin.packageName])
-  const toAdd = plugins.filter((plugin) => !pkg.dependencies![plugin.packageName])
+  const alreadyPresent = plugins.filter((plugin) => deps[plugin.packageName])
+  const toAdd = plugins.filter((plugin) => !deps[plugin.packageName])
 
   const resolvedVersions = await Promise.all(toAdd.map((plugin) => resolveAsterflowVersion(plugin.packageName)))
-  toAdd.forEach((plugin, index) => { pkg.dependencies![plugin.packageName] = resolvedVersions[index]! })
-  pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies!).sort(([a], [b]) => a.localeCompare(b)))
+  toAdd.forEach((plugin, index) => { deps[plugin.packageName] = resolvedVersions[index]! })
+  pkg.dependencies = Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b)))
 
   if (toAdd.length > 0) {
     await writeFile(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)

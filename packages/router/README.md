@@ -20,50 +20,57 @@ bun install @asterflow/router
 
 ### ✨ Features
 
-- **`Method`** - defines a single route bound to one HTTP verb, passed as the first argument (`new Method('post', {...})` or `Method.POST`). `Method.create(method)` defers the handler so plugins can chain in request extensions (e.g. `.multipart({...})`) before the terminal `.handler(fn)` call.
-- **`Router`** - groups handlers for several HTTP verbs under one path. `Router.builder()` gives an extensible, per-method builder (`.method('post', b => ...)`) so each verb can carry its own request extensions independently.
-- **`Middleware`** - typed middleware chain. `onRun` either calls `next(params)` to continue (merging `params` into the typed `middleware` context) or returns an `AsterResponse` to short-circuit the chain.
-- **Schema validation** - route schemas accept a Zod schema or a `@caeljs/tsh` shape; the parsed result is inferred straight into the handler's `schema` argument.
-- **Extension registry** - a `WeakMap`-based store (`extensionRegistry.ts`) that plugins use to attach per-router, per-method data, read back at request time.
+- **`Method`** - `Method.type(Method.POST).use(...).schema(...).handler(...)`. Without `.type()` the verb defaults to `GET`; with `.type()` the argument is required (a single verb or an array).
+- **`Router`** - a group: `new Router({ path: '/users', use: [...] })`. `group.type(Method.GET)` returns a route builder with the group's middlewares already applied - the same chain a `Method` has (`.type()`, `.use()`, `.schema()`, `.handler()`) plus any plugin method. `group.path('update')` builds a route at an explicit sub-path.
+- **`Middleware`** - `new Middleware({ name, onRun })`. `onRun` calls `next(params)` to continue (merging into the handler args) or returns an `AsterResponse` to short-circuit. Middlewares also receive the accumulated `context`, so one can reuse what a previous middleware resolved.
+- **Schema validation** - Zod or `@caeljs/tsh`; the inferred result lands in the handler's `schema`.
+- **Plugin-friendly** - `.multipart()`, `.role()`, `.permission()` and `extend()` keep the chain typed until `.handler(...)`.
+- **Route groups** - a path segment wrapped in parentheses (`(protected)`) is organizational only and never reaches the URL, in file-derived and explicit paths alike.
 
 ## ❓ How to Use
 
-For a normal route, use `new Method(method, options)` - the HTTP method comes first, either as a plain string or as one of `Method`'s own constants (`Method.GET`, `Method.POST`, ...) - and validate the body with Zod:
+A simple route (explicit or implicit GET):
 
 ```ts
 import { Method } from '@asterflow/router'
 import { z } from 'zod'
 
-export default new Method(Method.POST, {
-  path: '/users',
-  schema: z.object({ name: z.string(), email: z.string().email() }),
-  handler({ schema, response }) {
-    return response.created({ user: schema })
-  }
-})
+export default Method.type(Method.POST)
+  .schema(z.object({ name: z.string(), email: z.string().email() }))
+  .handler(({ schema, response }) => {
+    return response.created({ message: 'User created', data: { user: schema } })
+  })
 ```
 
-Only reach for `Method.create(method, options?)` when you need to chain in a plugin's fully-typed extension - like multipart's `.multipart(schema)` - or middlewares/schema as typed calls instead of an options object, before the handler. `create()` defers the handler so each chained call can widen the route's type first, and `options` is optional:
+With middlewares (single, array, variadic or several chained `.use()` calls):
 
 ```ts
-import { Method } from '@asterflow/router'
-import { z } from 'zod'
-
-export default Method.create(Method.POST)
+export default Method.type(Method.GET)
   .use([requireAuth])
-  .schema(z.object({ name: z.string() }))
-  .multipart({
-    avatar: { mimeTypes: ['image/png', 'image/jpeg'], maxSize: 5 * 1024 * 1024, required: true }
-  })
-  .handler(({ request, response, middleware, schema }) => {
-    const avatar = request.getFile('avatar')
-    return response.success({ filename: avatar.filename })
+  .use(roleGuard)
+  .handler(({ user, response }) => {
+    return response.success({ message: 'Profile loaded', data: { id: user.id } })
   })
 ```
 
-`.use(...)`, `.schema(...)`, `.extend(...)` (the primitive plugins like multipart build their own chain method on) are only available on the pending route `Method.create(...)` returns - once `.handler(...)` finishes it, all of them fall out of the resulting type, so a finished route can't have its middlewares or schema swapped out from under a handler that already closed over their types.
+A group with `Router` - every route inherits the group's middlewares:
 
-Both examples use `export default`: it's what `app.controller(route)` expects when you register a route by hand, and it's the export `@asterflow/fs`'s file-based routing looks for in every route file.
+```ts
+import { Router, Method } from '@asterflow/router'
+
+export const users = new Router({ path: '/users', use: [requireAuth] })
+
+export default users.type(Method.GET)
+  .handler(({ user, response }) => {
+    return response.success({ message: 'Profile loaded', data: { id: user.id } })
+  })
+```
+
+`group.type(...)` leaves the route's path empty: with `@asterflow/fs` it is filled from the file's location, and without it the route is refused at startup (a warning is logged and the route is not registered). Use `group.path('update')` when the path must be explicit.
+
+`.use(...)`, `.schema(...)`, `.extend(...)` and plugin methods only exist before `.handler(...)` finalizes the route.
+
+Both examples use `export default`: that is what `app.controller(route)` expects and what `@asterflow/fs` looks for in every route file.
 
 ## 🔗 Related Packages
 

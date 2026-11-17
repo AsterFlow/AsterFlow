@@ -1,0 +1,7 @@
+{
+  "testFileMatch": ["test-d/**/*.test-d.ts"],
+  "tsconfig": "./tsconfig.json",
+  "checkSuppressedErrors": false,
+  "rejectAnyType": true,
+  "rejectNeverType": true
+}

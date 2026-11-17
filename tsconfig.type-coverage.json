@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "core/src/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "plugins/*/src/**/*.ts"
+  ],
+  "exclude": [
+    "**/*.d.ts",
+    "**/*.test.ts",
+    "**/test/**",
+    "packages/cli/templates/**"
+  ]
+}

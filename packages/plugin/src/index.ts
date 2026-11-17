@@ -1,2 +1,6 @@
 export * from './controllers/Plugin'
+export * from './controllers/PluginState'
+export * from './mixin/CallbackInfo'
+export * from './mixin/ClassRegistry'
+export * from './mixin/Mixin'
 export * from './types/plugin'

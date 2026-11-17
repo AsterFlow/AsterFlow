@@ -1,12 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["bun-types"],
-    "paths": {
-      "asterflow": ["../core/src/index.ts"],
-      "@asterflow/fs": ["../plugins/fs/src/index.ts"],
-      "@asterflow/*": ["./*/src/index.ts"]
-    }
+    "types": ["bun-types"]
+    // "paths" herdado de ../tsconfig.base.json (cobre packages/* e plugins/*,
+    // incluindo @asterflow/fs) e resolvido relativo àquele arquivo.
   },
   // `templates/` isn't part of this package's own program - its content
   // (assets read via `fs` at scaffold time, never `import`ed) is meant to be

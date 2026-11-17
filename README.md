@@ -40,17 +40,15 @@ A minimal app with a validated route:
 
 ```ts
 import { AsterFlow } from 'asterflow'
+import { Method } from '@asterflow/router'
 import { z } from 'zod'
 
 const app = new AsterFlow() // defaults to the Node adapter
 
-app.method('post', {
-  path: '/users',
-  schema: z.object({ name: z.string() }),
-  handler({ schema, response }) {
-    return response.created({ name: schema.name })
-  }
-})
+app.controller(
+  new Method({ path: '/users', methods: ['post'], schema: z.object({ name: z.string() }) })
+    .handler(({ schema, response }) => response.created({ message: 'User created', data: { name: schema.name } }))
+)
 
 app.listen({ port: 3000 })
 ```
@@ -61,10 +59,10 @@ Swap the runtime and add a plugin without touching the routes:
 import { AsterFlow } from 'asterflow'
 import { adapters } from '@asterflow/adapter'
 import { fsRoutingPlugin } from '@asterflow/fs'
-import routes from './routes.gen'
+import './routes.gen'
 
 const app = new AsterFlow({ driver: adapters.bun })
-  .use(fsRoutingPlugin, { routes })
+  .use(fsRoutingPlugin)
 
 app.listen({ port: 3000 })
 ```

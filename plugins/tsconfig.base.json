@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     // Environment setup & latest features
-    "lib": ["ESNext"],
+    "lib": ["ESNext", "ESNext.Decorators"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
@@ -25,7 +25,12 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false,
 
-    "baseUrl": ".",
+    // Globals do runtime (Bun + node:*). TS 6 passou o default de "types"
+    // para [] (antes: todos os @types/* visíveis), então declaramos explicitamente.
+    "types": ["bun"],
+
+    // Sem "baseUrl" (deprecado no TS 6): os alvos são relativos a ESTE arquivo,
+    // inclusive para quem herda via "extends".
     "paths": {
       "@asterflow/*": ["../packages/*/src/index.ts", "./*/src/index.ts"],
       "asterflow": ["../core/src/index.ts"]

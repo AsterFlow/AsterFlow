@@ -1,10 +1,5 @@
 {
-  "extends": "../../../tsconfig.base.json",
-  "compilerOptions": {
-    "paths": {
-      "asterflow": ["../core/src/index.ts"],
-      "@asterflow/multipart": ["../plugins/multipart/src/index.ts"],
-      "@asterflow/*": ["./*/src/index.ts"]
-    }
-  }
+  "extends": "../../../tsconfig.base.json"
+  // "paths" herdado de packages/tsconfig.base.json (cobre packages/* e
+  // plugins/*, incluindo @asterflow/multipart), resolvido relativo àquele arquivo.
 }

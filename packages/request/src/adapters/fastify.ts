@@ -1,45 +1,58 @@
+import { BodyLimit } from '../utils/BodyLimit'
 import type { Runtime } from '@asterflow/adapter'
 import type { FastifyRequest } from 'fastify'
+import type { ServerResponse } from 'http'
+import type { TLSSocket } from 'tls'
 import { Request as AsterRequest } from '../controllers/Request'
-import type { RequestAbstract } from '../types/request'
+import { DisconnectSignal } from '../utils/DisconnectSignal'
+import { HeaderMap } from '../utils/headers'
+import { ParsedBody } from '../utils/ParsedBody'
 
 /**
- * Creates an AsterFlow request adapter for Fastify runtime
- * @param request - Native Fastify Request object
- * @returns AsterRequest instance adapted for Fastify
- * @throws Error if request is null or undefined
+ * `AsterRequest` sobre o request do Fastify (o body já vem parseado).
+ *
+ * `getBodyStream()` lê `request.raw` e é `null` quando o content-type parser
+ * do Fastify já consumiu o corpo. Para streaming (proxy), troque os parsers
+ * por um que não lê o payload: `removeAllContentTypeParsers()` e
+ * `addContentTypeParser('*', (req, payload, done) => done(null))`.
+ * `getIp()` é o endereço do socket (`request.raw.socket.remoteAddress`), como
+ * nos outros adapters; o `request.ip` do Fastify (que segue o `trustProxy`)
+ * continua em `asterRequest.raw.ip` para quem quiser essa política.
  */
-export function createFastifyRequest(request: FastifyRequest): AsterRequest<Runtime.Fastify> {
-  if (!request) {
-    throw new Error('[FastifyAdapter] Request object is required')
-  }
+/**
+ * `Ctor`: classe efetiva de `Request` no app (mixins); padrão `Request`.
+ * `output`: o `reply.raw`; com ele `request.signal` aborta quando o cliente desconecta.
+ */
+export function createFastifyRequest(request: FastifyRequest, Ctor: typeof AsterRequest = AsterRequest, output?: ServerResponse): AsterRequest<Runtime.Fastify> {
+  if (!request) throw new Error('[FastifyAdapter] Request object is required')
 
-  const functions: RequestAbstract = {
-    async getBody(): Promise<unknown> {
-      try {
-        // Fastify already parses body
-        return request.body ?? {}
-      } catch (error) {
-        throw new Error(`[FastifyAdapter] Failed to read request body: ${(error as Error).message}`)
-      }
+  // `maxBodyBytes`: ver `ParsedBody.framework`. O adapter também passa o
+  // limite como `bodyLimit` da rota, para o parser do Fastify recusar antes.
+  const body = request.raw
+    ? ParsedBody.framework(request.raw, 'FastifyAdapter', () => ({ body: request.body ?? undefined, limit: instance.maxBodyBytes, drain: instance.getDrainOptions() }))
+    : undefined
+  const instance: AsterRequest<Runtime.Fastify> = new Ctor<Runtime.Fastify>(request, {
+    // Com `request.raw` (Fastify real), `ParsedBody.framework` confere o
+    // `Content-Length` declarado contra `maxBodyBytes` também para corpos que
+    // o Fastify já parseou, como no Express.
+    getBody: async (options): Promise<unknown> => {
+      if (body) return body.getBody(options)
+      // Estrutural: confere o `Content-Length` declarado contra o limite.
+      BodyLimit.checkDeclared(HeaderMap.flatten(request.headers)['content-length'], options?.limit ?? instance.maxBodyBytes, { perCall: options?.limit !== undefined })
+      return request.body ?? {}
     },
-
-    getHeaders(): Record<string, string> {
-      return Object.entries(request.headers).reduce((acc, [key, value]) => {
-        if (value === undefined) return acc
-        acc[key.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value)
-        return acc
-      }, {} as Record<string, string>)
-    },
-
-    getPathname(): string {
-      return request.url || '/'
-    },
-
-    getMethod(): string {
-      return (request.method || 'GET').toUpperCase()
-    }
-  }
-
-  return new AsterRequest<Runtime.Fastify>(request, functions)
+    getBodyStream: () => body ? body.getBodyStream() : null,
+    // Sem `raw` (request estrutural): só o tamanho de um corpo `string`/`Buffer`.
+    // O `Content-Length` declarado é conferido em `getBody()`.
+    getBodySize: () => body ? body.getBodySize() : ParsedBody.sizeOf(request.body),
+    getIp: () => request.raw?.socket?.remoteAddress,
+    getProtocol: () => (request.raw?.socket as TLSSocket | undefined)?.encrypted ? 'https' : 'http',
+    ...(output ? { getSignal: () => DisconnectSignal.from(output, request.raw) } : {}),
+    getHeaders: () => HeaderMap.flatten(request.headers),
+    // Sem `rawHeaders` (request estrutural/mock): `AsterRequest` cai em `getHeaders()`.
+    ...(request.raw?.rawHeaders ? { getRawHeaders: () => HeaderMap.pairs(request.raw.rawHeaders) } : {}),
+    getPathname: () => request.url || '/',
+    getMethod: () => (request.method || 'GET').toUpperCase()
+  })
+  return instance
 }

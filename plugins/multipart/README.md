@@ -31,8 +31,9 @@ const app = new AsterFlow()
 ### ✨ Features
 
 - **Automatic parsing** - any `multipart/form-data` request is parsed with `busboy` before it reaches your route.
-- **Per-route criteria** - calling `.multipart({...})` on `Method.create(...)` (or inside a `Router.builder(...).method(...)` chain) validates fields at runtime and narrows `getFile`/`getFiles` in that handler's types - a `required` field types as always-present, a declared `mimeTypes` list narrows `.mimeType`.
+- **Per-route criteria** - calling `.multipart({...})` on `Method.type(...)` validates fields at runtime and narrows `getFile`/`getFiles` in that handler's types - a `required` field types as always-present, a declared `mimeTypes` list narrows `.mimeType`.
 - **Request extensions** - `request.body`, `request.files`, `request.getFile()`, `request.getFiles()`, `request.hasFiles()`, `request.getFilesByType()`, `request.saveAll()` and `request.cleanupMultipart()` are attached directly onto `request`, no wrapper object.
+- **Body ownership** - the plugin consumes the raw body (the stream) while parsing, so the core never re-reads it: the parsed fields are what the route's `schema` receives. A multipart request does not need `getBody()` to work.
 - **Streaming storage** - files stream into memory or to disk (`fileHandling.keepInMemory`), never buffered twice.
 - **Automatic cleanup** - temp files written to disk are removed after the response is sent.
 - **Standardized errors** - limit, MIME/extension and required-field failures all reject with the same `{ error, code, message }` shape before your handler runs.
@@ -44,29 +45,53 @@ Declare a route's fields with `.multipart(schema)` - the handler only runs once 
 ```ts
 import { Method } from '@asterflow/router'
 
-export default Method.create(Method.POST, { path: '/avatar' })
+export default Method.type(Method.POST)
   .multipart({
     avatar: { mimeTypes: ['image/png', 'image/jpeg'], maxSize: 5 * 1024 * 1024, required: true }
   })
   .handler(({ request, response }) => {
     const avatar = request.getFile('avatar') // always present, mimeType narrowed
-    return response.success({ filename: avatar.filename, size: avatar.size })
+    return response.success({
+      message: 'Upload done',
+      data: { filename: avatar.filename, size: avatar.size }
+    })
   })
 ```
 
 Without a declared schema, the same methods are still there on `request`, just optional and unnarrowed:
 
 ```ts
-export default Method.create(Method.POST, { path: '/upload' }).handler(({ request, response }) => {
-  if (!request.hasFiles?.()) return response.badRequest({ error: 'NO_FILES' })
-  return response.success({ files: request.files, fields: request.body })
+export default Method.type(Method.POST).handler(({ request, response }) => {
+  if (!request.hasFiles?.()) {
+    return response.badRequest({
+      error: 'BAD_REQUEST',
+      code: 'NO_FILES',
+      message: 'No file was sent'
+    })
+  }
+  return response.success({
+    message: 'Upload done',
+    data: { files: request.files, fields: request.body }
+  })
 })
+```
+
+A rejected file answers with the standard error body - `error` is the canonical
+label of the status and `code` says what went wrong:
+
+```json
+{
+  "error": "UNSUPPORTED_MEDIA_TYPE",
+  "code": "INVALID_MIME_TYPE",
+  "message": "Field \"avatar\" has unsupported MIME type: text/plain",
+  "details": { "field": "avatar", "mimeType": "text/plain" }
+}
 ```
 
 ## 🔗 Related Packages
 
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - built as a plugin with `Plugin.create()`
-- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.multipart(...)` to `Method` and `RouteMethodBuilder` via declaration merging
+- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.multipart(...)` to `Method` via declaration merging
 - [@asterflow/request](https://www.npmjs.com/package/@asterflow/request) - extends `AsterRequest` via `.extend()` to attach parsed multipart data
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - returns `AsterResponse` errors for malformed or rejected multipart requests
 

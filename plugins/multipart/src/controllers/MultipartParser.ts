@@ -1,7 +1,7 @@
 import * as busboyNS from 'busboy'
 import { randomUUID } from 'crypto'
 import { createReadStream, createWriteStream } from 'fs'
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { dirname, extname, join } from 'path'
 import { Readable } from 'stream'
@@ -11,6 +11,8 @@ import {
   ErrorCodes,
   resolveConfig,
   type MultipartConfig,
+  type MultipartFieldCriteria,
+  type MultipartFields,
   type MultipartFile,
   type MultipartFileInfo,
   type MultipartResult,
@@ -86,13 +88,62 @@ class ParsedFile implements MultipartFile {
   }
 }
 
+/** Regra pré-computada de um campo (allow-lists já em `Set` minúsculo). */
+interface FieldRule {
+  mimeTypes?: ReadonlySet<string>
+  extensions?: ReadonlySet<string>
+  maxSize?: number
+  multiple: boolean
+  required: boolean
+}
+
+/** Estado de uma chamada de `parse()`. */
+interface ParseState {
+  settled: boolean
+  failed: boolean
+  readonly fileCounts: Map<string, number>
+  readonly tempPaths: Set<string>
+  readonly fail: (error: unknown) => void
+  readonly onChunk: (chunk: Buffer) => void
+}
+
+const toSet = (values: readonly string[] | undefined): ReadonlySet<string> | undefined =>
+  values && values.length > 0 ? new Set(values.map((value) => value.toLowerCase())) : undefined
+
+/**
+ * Parser multipart com validação única em streaming: limites globais e regras
+ * por campo (`.multipart({ ... })` da rota) são checados uma vez por arquivo,
+ * antes de gravar (MIME, extensão, `multiple`) ou enquanto os bytes chegam
+ * (`maxSize`). Qualquer falha aborta o parse e apaga os temporários.
+ *
+ * A instância é sem estado entre chamadas: crie uma por config/rota e reutilize.
+ */
 export class MultipartParser {
   private readonly config: ResolvedMultipartConfig
   private readonly events: ParserEvents
+  private readonly mimeTypes?: ReadonlySet<string>
+  private readonly extensions?: ReadonlySet<string>
+  private readonly fields = new Map<string, FieldRule>()
+  private readonly requiredFields: readonly string[]
 
-  constructor(config: MultipartConfig = {}, events: ParserEvents = {}) {
+  constructor(config: MultipartConfig = {}, events: ParserEvents = {}, fields: MultipartFields = {}) {
     this.config = resolveConfig(config, config.fileHandling?.tempDir ?? tmpdir())
     this.events = events
+    this.mimeTypes = toSet(this.config.validation.allowedMimeTypes)
+    this.extensions = toSet(this.config.validation.allowedExtensions)
+
+    for (const [name, criteria] of Object.entries(fields)) this.fields.set(name, MultipartParser.compileRule(criteria))
+    this.requiredFields = [...this.fields].filter(([, rule]) => rule.required).map(([name]) => name)
+  }
+
+  private static compileRule(criteria: MultipartFieldCriteria): FieldRule {
+    return {
+      mimeTypes: toSet(criteria.mimeTypes),
+      extensions: toSet(criteria.extensions),
+      maxSize: criteria.maxSize,
+      multiple: criteria.multiple ?? false,
+      required: criteria.required ?? false
+    }
   }
 
   async parse(request: MultipartRequestLike): Promise<MultipartResult> {
@@ -100,6 +151,7 @@ export class MultipartParser {
     const stream = resolveStream(request.raw)
 
     if (!stream) {
+      this.checkRequired(new Map())
       return {
         fields: {},
         files: [],
@@ -108,7 +160,6 @@ export class MultipartParser {
     }
 
     return new Promise<MultipartResult>((resolve, reject) => {
-      let settled = false
       let bytesReceived = 0
       let fieldsCount = 0
       const fields: Record<string, string | string[]> = {}
@@ -126,87 +177,94 @@ export class MultipartParser {
         return
       }
 
-      const fail = (error: unknown) => {
-        if (settled) return
-        settled = true
+      const state: ParseState = {
+        settled: false,
+        failed: false,
+        fileCounts: new Map(),
+        tempPaths: new Set(),
+        onChunk: (chunk) => {
+          bytesReceived += chunk.length
+          this.events.onProgress?.(bytesReceived)
+        },
+        fail: (error) => {
+          if (state.settled) return
+          state.settled = true
+          state.failed = true
 
-        const err = error instanceof MultipartError
-          ? error
-          : new MultipartError(
-            error instanceof Error ? error.message : 'Unknown multipart parsing error',
-            ErrorCodes.PARSE_ERROR
-          )
+          const err = error instanceof MultipartError
+            ? error
+            : new MultipartError(
+              error instanceof Error ? error.message : 'Unknown multipart parsing error',
+              ErrorCodes.PARSE_ERROR
+            )
 
-        this.events.onError?.(err)
-        // Stop our own parsing, but deliberately leave `stream` (the raw
-        // request) alone: it shares its socket with the eventual HTTP
-        // response on Node/Express, and destroying it here would tear down
-        // the connection before that response can be written, surfacing as
-        // an ECONNRESET on the client instead of the intended error status.
-        stream.unpipe(bb)
-        // Deferred: `fail` can be invoked from inside busboy's own internal
-        // event-emission stack (e.g. a file's 'limit' event, fired while
-        // busboy is mid-parse). Destroying `bb` synchronously there is
-        // reentrant and busboy's own cleanup throws as a result; yielding a
-        // tick first lets that stack unwind before we tear it down.
-        queueMicrotask(() => bb.destroy())
-        reject(err)
+          this.events.onError?.(err)
+          // Não destruímos `stream` (o request): no Node/Express ele divide o
+          // socket com a resposta, e destruí-lo vira ECONNRESET no cliente.
+          stream.unpipe(bb)
+          // Adiado: `fail` pode rodar dentro da pilha de eventos do busboy, e
+          // destruí-lo ali é reentrante.
+          queueMicrotask(() => bb.destroy())
+          // Temporários já finalizados; os em escrita se apagam ao terminar (consumeFile).
+          for (const path of state.tempPaths) unlink(path).catch(() => {})
+          state.tempPaths.clear()
+          reject(err)
+        }
       }
 
       bb.on('field', (name, value, info) => {
-        if (settled) return
+        if (state.settled) return
 
         if (info.valueTruncated) {
-          fail(new MultipartError(`Field "${name}" exceeds the configured size limit`, ErrorCodes.LIMIT_FIELD_SIZE))
+          state.fail(new MultipartError(`Field "${name}" exceeds the configured size limit`, ErrorCodes.LIMIT_FIELD_SIZE))
           return
         }
 
         this.events.onField?.(name, value)
 
         const existing = fields[name]
-        fields[name] = existing === undefined
-          ? value
-          : Array.isArray(existing) ? [...existing, value] : [existing, value]
+        if (existing === undefined) fields[name] = value
+        else if (Array.isArray(existing)) existing.push(value)
+        else fields[name] = [existing, value]
 
         fieldsCount++
       })
 
       bb.on('file', (name, fileStream, info) => {
-        if (settled) {
+        if (state.settled) {
           fileStream.resume()
           return
         }
 
-        const task = this.consumeFile(name, fileStream, info, fail, (chunk) => {
-          bytesReceived += chunk.length
-          this.events.onProgress?.(bytesReceived)
-        })
+        const task = this.consumeFile(name, fileStream, info, state)
           .then((file) => {
-            if (settled || !file) return
+            if (state.settled || !file) return
             files.push(file)
             this.events.onFileEnd?.(file)
           })
-          .catch((error) => fail(error))
+          .catch((error) => state.fail(error))
 
         fileTasks.push(task)
       })
 
-      bb.on('partsLimit', () => fail(new MultipartError('Parts limit exceeded', ErrorCodes.LIMIT_PARTS)))
-      bb.on('filesLimit', () => fail(new MultipartError('Files limit exceeded', ErrorCodes.LIMIT_FILE_COUNT)))
-      bb.on('fieldsLimit', () => fail(new MultipartError('Fields limit exceeded', ErrorCodes.LIMIT_FIELD_COUNT)))
-      bb.on('error', (error) => fail(error))
-      stream.on('error', (error) => fail(error))
+      bb.on('partsLimit', () => state.fail(new MultipartError('Parts limit exceeded', ErrorCodes.LIMIT_PARTS)))
+      bb.on('filesLimit', () => state.fail(new MultipartError('Files limit exceeded', ErrorCodes.LIMIT_FILE_COUNT)))
+      bb.on('fieldsLimit', () => state.fail(new MultipartError('Fields limit exceeded', ErrorCodes.LIMIT_FIELD_COUNT)))
+      bb.on('error', (error) => state.fail(error))
+      stream.on('error', (error) => state.fail(error))
 
       bb.on('close', async () => {
+        await Promise.all(fileTasks)
+        if (state.settled) return
+
         try {
-          await Promise.all(fileTasks)
-        } catch {
-          return // fail() already rejected the outer promise
+          this.checkRequired(state.fileCounts)
+        } catch (error) {
+          state.fail(error)
+          return
         }
 
-        if (settled) return
-        settled = true
-
+        state.settled = true
         resolve({
           fields,
           files,
@@ -223,12 +281,56 @@ export class MultipartParser {
     })
   }
 
+  /** Única checagem que só pode rodar no fim: campos obrigatórios ausentes. */
+  private checkRequired(fileCounts: ReadonlyMap<string, number>): void {
+    for (const field of this.requiredFields) {
+      if (!fileCounts.get(field)) {
+        throw new MultipartError(`Field "${field}" is required`, ErrorCodes.FIELD_REQUIRED, { field })
+      }
+    }
+  }
+
+  /**
+   * Validação síncrona por arquivo, antes de ler o conteúdo: limites globais
+   * e regras do campo numa única passada (lookups O(1) em `Set`).
+   */
+  private checkFile(file: MultipartFileInfo, extension: string, rule: FieldRule | undefined, count: number): MultipartError | undefined {
+    const field = file.fieldName
+    const mimeType = file.mimeType.toLowerCase()
+    const ext = extension.toLowerCase()
+
+    if (rule && !rule.multiple && count > 1) {
+      return new MultipartError(`Field "${field}" accepts only a single file`, ErrorCodes.FIELD_TOO_MANY_FILES, { field, count })
+    }
+    if ((this.mimeTypes && !this.mimeTypes.has(mimeType)) || (rule?.mimeTypes && !rule.mimeTypes.has(mimeType))) {
+      return new MultipartError(`MIME type "${file.mimeType}" is not allowed`, ErrorCodes.INVALID_MIME_TYPE, { field, mimeType: file.mimeType })
+    }
+    if ((this.extensions && !this.extensions.has(ext)) || (rule?.extensions && !rule.extensions.has(ext))) {
+      return new MultipartError(`Extension "${extension}" is not allowed`, ErrorCodes.INVALID_EXTENSION, { field, extension })
+    }
+    return undefined
+  }
+
+  private async runValidator(file: MultipartFileInfo): Promise<MultipartError | undefined> {
+    const { validator } = this.config.validation
+    if (!validator) return undefined
+    try {
+      if (await validator(file)) return undefined
+      return new MultipartError(`File "${file.filename}" failed custom validation`, ErrorCodes.VALIDATION_FAILED, { field: file.fieldName })
+    } catch (error) {
+      return new MultipartError(
+        `Validator threw an error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        ErrorCodes.VALIDATION_FAILED,
+        { field: file.fieldName }
+      )
+    }
+  }
+
   private async consumeFile(
     fieldName: string,
     fileStream: NodeJS.ReadableStream & { truncated?: boolean },
     info: { filename: string; encoding: string; mimeType: string },
-    fail: (error: unknown) => void,
-    onChunk: (chunk: Buffer) => void
+    state: ParseState
   ): Promise<MultipartFile | null> {
     const fileInfo: MultipartFileInfo = {
       fieldName,
@@ -236,121 +338,89 @@ export class MultipartParser {
       encoding: info.encoding,
       mimeType: info.mimeType
     }
+    const extension = extname(fileInfo.filename)
+    const rule = this.fields.get(fieldName)
+    const count = (state.fileCounts.get(fieldName) ?? 0) + 1
+    state.fileCounts.set(fieldName, count)
 
-    // Busboy tracks the fileSize limit internally as bytes arrive and can
-    // emit 'limit' independently of whether/when we've attached a consumer.
-    // `validateFile` below is `async` and therefore always yields at least
-    // one microtask turn - attaching this listener before that await is
-    // what guarantees we never miss an early 'limit' event for a small file
-    // that busboy finishes flushing during that yield.
-    let limitExceeded = false
-    fileStream.once('limit', () => {
-      limitExceeded = true
-      fail(new MultipartError(`File "${fileInfo.filename}" exceeds the configured size limit`, ErrorCodes.LIMIT_FILE_SIZE))
-    })
-    // Busboy destroys the file stream with an error as part of truncating it
-    // on 'limit' (and on other internal parse failures); without a listener
-    // here that destroy's 'error' event has nowhere to go and crashes the
-    // process instead of being handled by `fail`.
-    fileStream.on('error', (error) => fail(error))
+    // O busboy pode emitir 'limit' (e 'error' ao truncar) antes de anexarmos o
+    // consumidor; os listeners entram antes de qualquer `await`.
+    let aborted = false
+    const abort = (error: MultipartError) => {
+      aborted = true
+      state.fail(error)
+    }
+    fileStream.once('limit', () => abort(new MultipartError(
+      `File "${fileInfo.filename}" exceeds the configured size limit`, ErrorCodes.LIMIT_FILE_SIZE, { field: fieldName }
+    )))
+    fileStream.on('error', (error) => state.fail(error))
 
-    const validation = await this.validateFile(fileInfo)
-    if (!validation.valid) {
+    const invalid = this.checkFile(fileInfo, extension, rule, count) ?? await this.runValidator(fileInfo)
+    if (invalid || state.settled) {
       fileStream.resume()
-      fail(validation.error)
+      if (invalid) state.fail(invalid)
       return null
     }
 
     this.events.onFileStart?.(fileInfo)
 
+    // `maxSize` do campo é cortado em streaming, não depois de receber tudo.
+    const maxSize = rule?.maxSize
     let size = 0
-    const extension = extname(fileInfo.filename)
     const countBytes = (chunk: Buffer) => {
       size += chunk.length
-      onChunk(chunk)
+      if (maxSize !== undefined && size > maxSize && !aborted) {
+        abort(new MultipartError(
+          `Field "${fieldName}" exceeds max size of ${maxSize} bytes`, ErrorCodes.LIMIT_FILE_SIZE, { field: fieldName, maxSize }
+        ))
+        ;(fileStream as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.()
+        return
+      }
+      state.onChunk(chunk)
       this.events.onFileData?.(fileInfo, chunk)
     }
 
-    try {
-      if (this.config.fileHandling.keepInMemory) {
-        const chunks: Buffer[] = []
-        fileStream.on('data', (chunk: Buffer) => {
-          countBytes(chunk)
-          chunks.push(chunk)
-        })
+    if (this.config.fileHandling.keepInMemory) {
+      const chunks: Buffer[] = []
+      fileStream.on('data', (chunk: Buffer) => {
+        countBytes(chunk)
+        if (!aborted) chunks.push(chunk)
+      })
+      try {
         await finished(fileStream)
-
-        if (limitExceeded) return null
-        return new ParsedFile({ ...fileInfo, size, extension, buffer: Buffer.concat(chunks) })
+      } catch (error) {
+        if (!aborted) state.fail(error)
+        return null
       }
+      return aborted ? null : new ParsedFile({ ...fileInfo, size, extension, buffer: Buffer.concat(chunks, size) })
+    }
 
-      await mkdir(this.config.fileHandling.tempDir, { recursive: true })
-      const tempPath = join(this.config.fileHandling.tempDir, `multipart-${randomUUID()}${extension}`)
+    await mkdir(this.config.fileHandling.tempDir, { recursive: true })
+    const tempPath = join(this.config.fileHandling.tempDir, `multipart-${randomUUID()}${extension}`)
 
-      // The `data` listener and `pipeline()` are wired up back-to-back with
-      // no `await` between them (the `mkdir` above already happened) so the
-      // stream can't drain to a lone byte-counting listener before the real
-      // write destination is attached - that race previously produced
-      // empty files on disk.
-      fileStream.on('data', countBytes)
+    // `data` e `pipeline()` anexados sem `await` entre eles: senão o stream
+    // drena para o contador antes do destino real (arquivos vazios).
+    fileStream.on('data', countBytes)
+    try {
       await pipeline(fileStream as NodeJS.ReadableStream, createWriteStream(tempPath))
-
-      if (limitExceeded) return null
-      return new ParsedFile({ ...fileInfo, size, extension, tempPath })
     } catch (error) {
-      if (!limitExceeded) fail(error)
+      if (!aborted) state.fail(error)
+    }
+
+    if (aborted || state.failed) {
+      await unlink(tempPath).catch(() => {})
       return null
     }
-  }
-
-  private async validateFile(file: MultipartFileInfo): Promise<{ valid: true } | { valid: false; error: MultipartError }> {
-    const { validation } = this.config
-
-    if (validation.allowedMimeTypes && validation.allowedMimeTypes.length > 0 && !validation.allowedMimeTypes.includes(file.mimeType)) {
-      return {
-        valid: false,
-        error: new MultipartError(`MIME type "${file.mimeType}" is not allowed`, ErrorCodes.INVALID_MIME_TYPE)
-      }
-    }
-
-    if (validation.allowedExtensions && validation.allowedExtensions.length > 0) {
-      const ext = extname(file.filename).toLowerCase()
-      if (!validation.allowedExtensions.some((allowed) => allowed.toLowerCase() === ext)) {
-        return {
-          valid: false,
-          error: new MultipartError(`Extension "${ext}" is not allowed`, ErrorCodes.INVALID_EXTENSION)
-        }
-      }
-    }
-
-    if (validation.validator) {
-      try {
-        const isValid = await validation.validator(file)
-        if (!isValid) {
-          return {
-            valid: false,
-            error: new MultipartError(`File "${file.filename}" failed custom validation`, ErrorCodes.VALIDATION_FAILED)
-          }
-        }
-      } catch (error) {
-        return {
-          valid: false,
-          error: new MultipartError(
-            `Validator threw an error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-            ErrorCodes.VALIDATION_FAILED
-          )
-        }
-      }
-    }
-
-    return { valid: true }
+    state.tempPaths.add(tempPath)
+    return new ParsedFile({ ...fileInfo, size, extension, tempPath })
   }
 }
 
 export async function parseMultipart(
   request: MultipartRequestLike,
   config?: MultipartConfig,
-  events?: ParserEvents
+  events?: ParserEvents,
+  fields?: MultipartFields
 ): Promise<MultipartResult> {
-  return new MultipartParser(config, events).parse(request)
+  return new MultipartParser(config, events, fields).parse(request)
 }

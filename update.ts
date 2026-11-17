@@ -18,7 +18,6 @@ const exec = async (command: string, directory: string): Promise<void> => {
   })
 }
 
-// Unified workspace list: root + all publishable packages + examples
 const patterns = ['./', 'packages/*', 'plugins/*', 'core', 'example', 'benchmark']
 const packages = await glob(patterns)
 
