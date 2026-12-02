@@ -25,11 +25,11 @@ export function tryGitInit(root: string): boolean {
     run('git commit -m "Initial commit from create-asterflow-app"', root)
     return true
   } catch {
-    // desfaz o `git init` pela metade (best-effort)
+    // undo the half-finished `git init` (best-effort)
     try {
       rmSync(join(root, '.git'), { recursive: true, force: true })
     } catch {
-      // ignora
+      // ignore
     }
     return false
   }

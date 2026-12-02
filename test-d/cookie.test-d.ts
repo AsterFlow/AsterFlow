@@ -1,22 +1,17 @@
-import { t } from '@caeljs/tsh'
+import { c } from 'kfg'
 import { AsterFlow } from 'asterflow'
 import { Adapter, Runtime } from '@asterflow/adapter'
-import { Method } from '@asterflow/router'
+import { Method, type PluginContexts } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 import {
   CookieError,
   CookieParser,
-  CookieRequest,
-  CookieResponse,
   CookieSerializer,
   CookieSigner,
   CookieState,
-  CookieValidation,
   cookiePlugin,
-  DEFAULT_COOKIE_CONFIG,
   type CookieConfig,
   type CookieErrorCode,
-  type CookieIssue,
   type CookieOptions,
   type CookiePriority,
   type CookieSameSite,
@@ -26,7 +21,12 @@ import {
   type ResolvedCookieState,
   type UnsignResult
 } from '@asterflow/cookie'
+import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
+import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
+import { DEFAULT_COOKIE_CONFIG } from '../plugins/cookie/src/controllers/cookieDefaults'
 import { z } from 'zod'
+import { sessionPlugin } from '@asterflow/session'
+import { csrfPlugin } from '@asterflow/csrf'
 import { describe, expect, test } from 'tstyche'
 
 describe('cookie classes', () => {
@@ -52,7 +52,6 @@ describe('cookie classes', () => {
     expect(CookieParser.parse(['a=1'])).type.toBe<Readonly<Record<string, string>>>()
     expect(CookieSerializer.mergeOptions({ path: '/' }, undefined)).type.toBe<CookieOptions>()
     expect(CookieSerializer.lifetime({ maxAge: 1 })).type.toBe<number | undefined>()
-    expect(CookieValidation.issues(new Error('x'))).type.toBe<CookieIssue[]>()
   })
 
   test('mixin method signatures used by other plugins', () => {
@@ -92,12 +91,19 @@ describe('plugin config', () => {
 
 describe('route extension', () => {
   test('.cookies(schema) types request.cookies', () => {
-    new Method({ path: '/me' })
+    const route = new Method()
       .cookies(z.object({ a: z.string(), n: z.number().optional() }), { signed: ['a'] })
-      .handler(({ request, response }) => {
-        expect(request.cookies).type.toBe<{ a: string; n?: number | undefined }>()
-        return response.success({ ok: true })
-      })
+    expect(route).type.toHaveProperty('handler')
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('methods')
+    expect(route).type.not.toHaveProperty('middlewares')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('getHandler')
+    expect(route).type.not.toHaveProperty('getSchema')
+    route.handler(({ request, response }) => {
+      expect(request.cookies).type.toBe<{ a: string; n?: number | undefined }>()
+      return response.success({ ok: true })
+    })
   })
 
   test('signed only accepts schema keys', () => {
@@ -107,22 +113,22 @@ describe('route extension', () => {
     expect(route.cookies).type.toBeCallableWith(z.object({ a: z.string() }), { signed: ['a'] as const })
   })
 
-  test('.cookies(tshSchema) types request.cookies', () => {
-    new Method({ path: '/tsh' })
-      .cookies(t.object({ a: t.string() }))
+  test('.cookies(kfgSchema) types request.cookies', () => {
+    new Method({ path: '/kfg' })
+      .cookies(c.object({ a: c.string() }))
       .handler(({ request, response }) => {
         expect(request.cookies.a).type.toBe<string>()
         return response.success({ ok: true })
       })
   })
 
-  test('without .cookies the ambient members are optional', () => {
+  test('the cookie helpers are always present once the package is imported', () => {
     new Method({ path: '/x' }).handler(({ request, response }) => {
-      expect(request.cookies).type.toBe<Readonly<Record<string, string>> | undefined>()
-      expect(request.getSignedCookie).type.toBe<((name: string) => string | undefined) | undefined>()
-      expect(request.getCookie).type.toBe<((name: string) => string | undefined) | undefined>()
-      expect(request.unsignCookie).type.toBe<((name: string) => UnsignResult | undefined) | undefined>()
-      expect(request.isCookieRotated).type.toBe<((name: string) => boolean) | undefined>()
+      expect(request.cookies).type.toBe<Readonly<Record<string, string>>>()
+      expect(request.getSignedCookie).type.toBe<(name: string) => string | undefined>()
+      expect(request.getCookie).type.toBe<(name: string) => string | undefined>()
+      expect(request.unsignCookie).type.toBe<(name: string) => UnsignResult | undefined>()
+      expect(request.isCookieRotated).type.toBe<(name: string) => boolean>()
       return response.success({ ok: true })
     })
   })
@@ -143,15 +149,27 @@ describe('route extension', () => {
 })
 
 describe('response helpers', () => {
-  test('return the same response type', () => {
+  test('are always present once @asterflow/cookie is imported and return the same response type', () => {
     const response = new AsterResponse()
-    expect(response.cookie?.('a', 'b', { secure: true })).type.toBe<AsterResponse | undefined>()
-    expect(response.clearCookie!).type.not.toBeCallableWith('a', { maxAge: 1 })
-    expect(response.signedCookie?.('a', 'b')).type.toBe<AsterResponse | undefined>()
-    expect(response.clearCookie?.('a', { path: '/' })).type.toBe<AsterResponse | undefined>()
-    expect(response.getSetCookies?.()).type.toBe<string[] | undefined>()
-    expect(response.resignCookie?.('a', { value: 'v', rotated: true })).type.toBe<AsterResponse | undefined>()
-    expect(response.resignCookie!).type.not.toBeCallableWith('a', { value: 'v', rotated: true }, { maxAge: 1 })
+    expect(response.cookie('a', 'b', { secure: true })).type.toBe<AsterResponse>()
+    expect(response.clearCookie).type.not.toBeCallableWith('a', { maxAge: 1 })
+    expect(response.signedCookie('a', 'b')).type.toBe<AsterResponse>()
+    expect(response.clearCookie('a', { path: '/' })).type.toBe<AsterResponse>()
+    expect(response.getSetCookies()).type.toBe<string[]>()
+    expect(response.resignCookie('a', { value: 'v', rotated: true })).type.toBe<AsterResponse>()
+    expect(response.resignCookie).type.not.toBeCallableWith('a', { value: 'v', rotated: true }, { maxAge: 1 })
     expect<CookieResponse['resignCookie']>().type.toBe<(name: string, result: UnsignResult, options?: Omit<CookieOptions, 'maxAge' | 'expires'>) => CookieResponse>()
+  })
+})
+
+describe('cookie + session + csrf (flatten: false)', () => {
+  test('config keys stay out of the handler plugins type, but app.plugin(x) is typed', () => {
+    expect<PluginContexts>().type.not.toHaveProperty('secrets')
+    expect<PluginContexts>().type.not.toHaveProperty('cookie')
+    const app = new AsterFlow().use(cookiePlugin, { secrets: 's' }).use(sessionPlugin, { secrets: 's' }).use(csrfPlugin, { secrets: 's' })
+    expect(app.plugin(cookiePlugin)!).type.toHaveProperty('secrets')
+    expect(app.plugin(sessionPlugin)!).type.toHaveProperty('cookie')
+    expect(app.plugin(csrfPlugin)!).type.toHaveProperty('cookie')
+    expect(app.plugin(csrfPlugin)!).type.toHaveProperty('secrets')
   })
 })

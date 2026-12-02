@@ -2,30 +2,30 @@ import type { WebSocketHandler } from 'bun'
 import type { Runtime, UpgradeContext, UpgradeHandler } from '../types/adapter'
 
 /**
- * Handlers de upgrade (WebSocket) de um app, guardados em `adapter.upgrades`.
+ * Upgrade (WebSocket) handlers of an app, stored in `adapter.upgrades`.
  *
- * O core cria um por app; os adapters o consultam no evento `'upgrade'` do
- * Node (anexado só quando existe handler) ou no `fetch` do Bun. No Bun, os
- * handlers de socket (`open`/`message`/...) vão no `Bun.serve({ websocket })`:
- * registre-os com `setBunWebSocket()` antes do `listen()` (ex.: no
- * `beforeInitialize` do plugin).
+ * The core creates one per app; the adapters consult it on Node's `'upgrade'`
+ * event (attached only when a handler exists) or in Bun's `fetch`. On Bun, the
+ * socket handlers (`open`/`message`/...) go into `Bun.serve({ websocket })`:
+ * register them with `setBunWebSocket()` before `listen()` (e.g. in the
+ * plugin's `beforeInitialize` hook).
  */
 export class UpgradeRegistry<Type extends Runtime = Runtime> {
   readonly #handlers = new Set<UpgradeHandler<Type>>()
   readonly #listeners = new Set<() => void>()
   #bunWebSocket: WebSocketHandler<unknown> | undefined = undefined
 
-  /** Quantidade de handlers registrados. */
+  /** Number of registered handlers. */
   get size(): number {
     return this.#handlers.size
   }
 
-  /** Handlers de socket do Bun registrados por `setBunWebSocket()`. */
+  /** Bun socket handlers registered by `setBunWebSocket()`. */
   get bunWebSocket(): WebSocketHandler<unknown> | undefined {
     return this.#bunWebSocket
   }
 
-  /** Registra um handler; devolve a função que o remove. */
+  /** Registers a handler; returns the function that removes it. */
   add(handler: UpgradeHandler<Type>): () => void {
     this.#handlers.add(handler)
     this.#notify()
@@ -34,7 +34,7 @@ export class UpgradeRegistry<Type extends Runtime = Runtime> {
     }
   }
 
-  /** Roda os handlers em ordem de registro até um devolver `true`. */
+  /** Runs the handlers in registration order until one returns `true`. */
   async run(context: UpgradeContext<Type>): Promise<boolean> {
     for (const handler of [...this.#handlers]) {
       if (await handler(context)) return true
@@ -42,7 +42,7 @@ export class UpgradeRegistry<Type extends Runtime = Runtime> {
     return false
   }
 
-  /** Define o `websocket` do `Bun.serve`. Só um por app: um segundo registro lança. */
+  /** Sets the `websocket` of `Bun.serve`. Only one per app: a second registration throws. */
   setBunWebSocket<Data>(handler: WebSocketHandler<Data>): void {
     if (this.#bunWebSocket) throw new Error('A Bun websocket handler is already registered for this app; only one is supported')
     this.#bunWebSocket = handler as WebSocketHandler<unknown>
@@ -50,10 +50,10 @@ export class UpgradeRegistry<Type extends Runtime = Runtime> {
   }
 
   /**
-   * Troca (ou define) o `websocket` do `Bun.serve` deste app sem lançar. Com o
-   * servidor no ar, o adapter Bun faz `server.reload()`; o handler vale também
-   * para os próximos `listen()` (o registro sobrevive ao `close()`). O reload
-   * vale para conexões novas; sockets já abertos seguem com o handler anterior.
+   * Replaces (or sets) this app's `Bun.serve` `websocket` without throwing. With the
+   * server running, the Bun adapter calls `server.reload()`; the handler also applies
+   * to later `listen()` calls (the registration survives `close()`). The reload
+   * applies to new connections; sockets already open keep the previous handler.
    */
   replaceBunWebSocket<Data>(handler: WebSocketHandler<Data>): void {
     if (this.#bunWebSocket === handler) return
@@ -61,14 +61,14 @@ export class UpgradeRegistry<Type extends Runtime = Runtime> {
     this.#notify()
   }
 
-  /** Remove o `websocket` registrado: o próximo `listen()` sobe sem ele (com o servidor no ar, o Bun mantém o atual). */
+  /** Removes the registered `websocket`: the next `listen()` starts without it (with the server running, Bun keeps the current one). */
   clearBunWebSocket(): void {
     if (!this.#bunWebSocket) return
     this.#bunWebSocket = undefined
     this.#notify()
   }
 
-  /** Avisa quando handlers mudam (usado pelos adapters para anexar o listener depois do `listen()`). */
+  /** Notifies when handlers change (used by the adapters to attach the listener after `listen()`). */
   onChange(listener: () => void): () => void {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)

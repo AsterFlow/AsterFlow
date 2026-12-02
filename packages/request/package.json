@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/request",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Wraps the native request object of Bun, Node, Express, or Fastify into one typed AsterRequest, so the rest of AsterFlow reads requests the same way regardless of runtime.",
   "keywords": [
     "asterflow",
@@ -37,12 +37,22 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/url-parser": "^4.1.3"
+    "url-ast": "^5.0.0"
   },
-  "devDependencies": {
-    "@asterflow/adapter": "workspace:../adapter",
+  "peerDependencies": {
     "@types/express": "^5.0.6",
-    "fastify": "^5.12.1",
-    "undici-types": "^7.29.0"
+    "express": "^5.1.0",
+    "fastify": "^5.12.1"
+  },
+  "peerDependenciesMeta": {
+    "@types/express": {
+      "optional": true
+    },
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    }
   }
 }

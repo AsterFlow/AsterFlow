@@ -1,13 +1,10 @@
-export type RangeResult =
-  | { type: 'none' }
-  | { type: 'unsatisfiable' }
-  | { type: 'range', start: number, end: number }
+import type { ByteRange, RangeResult } from '../types/range'
 
-/** Cabeçalho `Range` (RFC 9110 §14): só um intervalo `bytes=`. */
+/** `Range` header (RFC 9110 §14): only a single `bytes=` range. */
 export class StaticRange {
   /**
-   * `none`: sem Range, sintaxe inválida, outra unidade ou vários intervalos
-   * (o servidor pode ignorar Range e responder 200). `unsatisfiable`: 416.
+   * `none`: no Range, invalid syntax, another unit or several ranges
+   * (the server may ignore Range and answer 200). `unsatisfiable`: 416.
    */
   static parse(header: string | undefined, size: number): RangeResult {
     const match = header === undefined ? null : /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header)
@@ -28,8 +25,8 @@ export class StaticRange {
     return { type: 'range', start, end }
   }
 
-  /** `Content-Range` de um 206 (`bytes s-e/len`) ou de um 416 (`bytes *\/len`). */
-  static contentRange(size: number, range?: { start: number, end: number }): string {
+  /** `Content-Range` of a 206 (`bytes s-e/len`) or of a 416 (`bytes *\/len`). */
+  static contentRange(size: number, range?: ByteRange): string {
     return range ? `bytes ${range.start}-${range.end}/${size}` : `bytes */${size}`
   }
 }

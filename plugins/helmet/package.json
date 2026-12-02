@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/helmet",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Security headers for AsterFlow (Helmet-style): CSP, HSTS, nosniff, frame-ancestors, Referrer-Policy and more, on every response.",
   "keywords": [
     "asterflow",
@@ -37,12 +37,14 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "@asterflow/adapter": "workspace:../../packages/adapter",
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

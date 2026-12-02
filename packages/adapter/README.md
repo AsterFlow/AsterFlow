@@ -15,8 +15,10 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/adapter
+bun add @asterflow/adapter@next
 ```
+
+`express` and `fastify` are optional peers: install one only to use its adapter. The package never imports them at runtime.
 
 ### ✨ Features
 
@@ -38,12 +40,12 @@ Pick an adapter and pass it as the `driver` when creating an AsterFlow app — e
 import { AsterFlow } from 'asterflow'
 import { adapters } from '@asterflow/adapter'
 
-const app = new AsterFlow({ driver: adapters.bun }) // or adapters.node, adapters.express, adapters.fastify
+const app = new AsterFlow({ driver: adapters.bun }) // or adapters.node
 
-app.listen({ port: 3000 })
+await app.listen({ port: 3000 })
 ```
 
-Express and Fastify need their own instance passed through `listen`, since AsterFlow mounts a catch-all route on it rather than starting its own server:
+Express and Fastify need their own instance passed through `listen`, since AsterFlow mounts itself on it rather than starting its own server:
 
 ```ts
 import { AsterFlow } from 'asterflow'
@@ -52,8 +54,20 @@ import express from 'express'
 
 const app = new AsterFlow({ driver: adapters.express })
 
-app.listen(express(), 3000)
+await app.listen(express(), 3000)
 ```
+
+```ts
+import { AsterFlow } from 'asterflow'
+import { adapters } from '@asterflow/adapter'
+import fastify from 'fastify'
+
+const app = new AsterFlow({ driver: adapters.fastify })
+
+await app.listen(fastify(), { port: 3000 })
+```
+
+`listen()` behaves the same on the four adapters: it resolves when the server accepts connections and rejects when it cannot start (port in use, second `listen()` without `close()`). The optional callback is called in both cases, before the promise settles.
 
 ## 🔌 Server, close and upgrades
 
@@ -68,42 +82,58 @@ await app.close() // plugin beforeClose -> driver.close() -> plugin onClose
 await app.close({ force: true }) // also drops in-flight requests, keep-alive and upgraded sockets
 ```
 
-`close()` without `force` waits for in-flight requests and open WebSockets, so a WebSocket plugin should close its sockets in `beforeClose`.
+`close()` without `force` waits for in-flight requests and open WebSockets, up to `graceMs`; a WebSocket plugin should close its sockets in `beforeClose`. On Node, Express and Fastify, responses sent while closing carry `Connection: close` and keep-alive connections are dropped as they become idle, so a client that reuses its connection does not hold the shutdown.
 
-- **Grace period** - `close({ graceMs })` bounds the graceful close on every adapter: after `graceMs` the remaining connections (in-flight requests, SSE, slow downloads, websockets) are force-closed as with `force`. **Defaults differ across adapters:** Bun defaults to **3000 ms** (Bun 1.4's graceful `server.stop()` sometimes never resolves after a request whose body was cancelled by `maxBodyBytes`; after the grace period `stop(true)` is awaited at most 1000 ms more, so the total of 4 s stays under bun:test's 5 s hook timeout). Node/Express/Fastify default to `Infinity` (unbounded wait, as before). Pass `graceMs: Infinity` on Bun for the old unbounded wait. **Behaviour change on Bun:** long requests and open websockets were waited on indefinitely before; now they are force-closed after 3 s unless you close them in `beforeClose` or pass `Infinity`. In test teardown (`afterEach`) prefer a small value, e.g. `app.close({ graceMs: 500 })`.
-
+- **Grace period** - `close({ graceMs })` bounds the graceful close: after it, the remaining connections (in-flight requests, SSE, slow downloads, WebSockets) are closed as with `force`. The default is **3000 ms** on every adapter (Bun waits at most 1000 ms more for handlers that never settle). Pass a larger value, or `Infinity` to wait without a limit, when your requests take longer.
 - `adapter.close()` clears `handle` only after the server stopped. If stopping fails, the promise rejects, `handle` stays set and `close()` can be retried. Concurrent calls share one promise (`adapter.closing`).
-- A second `listen()` while `handle` is set fails (the Node and Express adapters reject, Bun and Fastify report to the callback) instead of leaking the first server. `app.listen()` checks this too and also covers a `listen()` that is still starting; `app.close()` waits for a pending `listen()`.
-- Express: a trailing callback in the `listen` arguments is called once the server is listening, or with the error (port in use) — the promise rejects in that case too.
 
-### Streaming request bodies on Fastify
+### On Express and Fastify
 
-Fastify's content-type parsers consume JSON and text bodies before AsterFlow sees them, so `request.getBodyStream()` is `null` for those. For a proxy or upload app, replace the parsers on your instance before `app.listen()`:
+AsterFlow reads and parses the body itself, with the same parser as on Node and Bun, so `getBody()` and `getBodyStream()` need no configuration there.
 
-```ts
-const instance = fastify()
-instance.removeAllContentTypeParsers()
-instance.addContentTypeParser('*', (_request, _payload, done) => done(null))
-await app.listen(instance, { port: 3000 }, () => {})
-```
+- **Express** - mounted with `app.use()`, after the middlewares you added before `listen()`. If one of them parsed the body (`express.json()`), AsterFlow uses its result and `getBodyStream()` is `null`. An error raised by an earlier middleware that no error handler of yours took is answered in the AsterFlow format (a malformed body is 400 `INVALID_BODY`, above the parser's `limit` is 413 `PAYLOAD_TOO_LARGE`) and goes through `onSend` and `onFinal`. `X-Powered-By` is disabled.
+- **Fastify** - mounted as `'*'` in its own encapsulated scope: the content-type parsers and the error handler of your instance keep working for your Fastify routes and do not run for the AsterFlow ones. Your hooks (`onRequest`, `preHandler`...) still run; their errors go to your error handler. A URL that Fastify cannot decode (`GET /%`) is answered by Fastify (400 `FST_ERR_BAD_URL`) before any plugin runs: change that with the `frameworkErrors` option of `fastify()`. Fastify also answers 404 by itself to methods it does not know (`PROPFIND`...), even with an `'all'` route: add them before `listen()` with `instance.addHttpMethod('PROPFIND', { hasBody: true })`. A failing stream never reaches your error handler before the headers: AsterFlow answers it (see below).
 
-On Express, mount streaming routes without a body parser (`express.json()`); on Node and Bun the stream is available by default (see the `rawBody` route option in `asterflow`'s README).
+### Streams that fail
+
+The answer is the same on the four adapters. The headers are sent with the first chunk, except for `text/event-stream` and `stream(source, { immediate: true })` on Node, Express and Fastify (not on Bun, see `@asterflow/response`), which send them at once:
+
+- A source that fails before it (a missing file, a refused query, a chunk that is neither text nor bytes) is logged and answers the standard 500, through `onSend`.
+- A later failure is logged and cuts the connection, so the client does not take the body as complete.
+- A client that leaves releases the source, also while the first chunk is pending.
 
 ### Upgrade handlers
 
 `adapter.onUpgrade(handler)` registers a handler and returns a function that removes it. Handlers run in order and the first one that returns `true` owns the request.
 
-- **Node / Express / Fastify** - the context is `{ runtime, request, raw: IncomingMessage, socket, head, server }`. The `'upgrade'` listener is only attached to the `http.Server` when a handler exists (also when the first one is added after `listen()`), so apps without WebSockets keep Node's default behaviour. An upgrade no handler claims gets a raw `HTTP/1.1 426 Upgrade Required` with `Connection: close`; one whose handler throws has its socket destroyed. Difference from Bun: there an unclaimed upgrade falls through to normal routing. On Node versions with the `shouldUpgradeCallback` server option (24.9+), the Node adapter (not Express/Fastify, which create their own server) uses it so `Upgrade: h2c` (sent by `curl --http2` on plain HTTP) and any upgrade while no handler is registered go through normal routing as well.
-- **Bun** - the context is `{ runtime, request, raw: Request, server }`; the handler calls `server.upgrade(raw, { data })` and **must return its boolean result** (returning `true` when the upgrade did not happen leaves Bun without a response). If a handler returns `true` while no Bun websocket handler is registered, the upgrade cannot have happened: the adapter logs an error and routes the request normally. Bun needs the socket handlers in `Bun.serve({ websocket })`: register them with `adapter.upgrades.setBunWebSocket({ open, message, close })` before `listen()` (for example in the plugin's `beforeInitialize`). A registration after `listen()` reloads the server; passing `websocket` to `listen()` as well is a conflict reported to the listen callback. A declined upgrade falls through to normal routing, so a route can answer `426`.
+- **Node / Express / Fastify** - the context is `{ runtime, request, raw: IncomingMessage, socket, head, server }`. The `'upgrade'` listener is only attached to the `http.Server` when a handler exists (also when the first one is added after `listen()`), so apps without WebSockets keep Node's default behaviour. An upgrade no handler claims gets a raw `HTTP/1.1 426 Upgrade Required` with `Connection: close`; one whose handler throws has its socket destroyed. A client that drops the connection while a handler is still pending is logged at debug level; the handler should check `socket.destroyed` after it awaits. Difference from Bun: there an unclaimed upgrade falls through to normal routing. On Node versions with the `shouldUpgradeCallback` server option (24.9+), the Node adapter (not Express/Fastify, which create their own server) uses it so `Upgrade: h2c` (sent by `curl --http2` on plain HTTP) and any upgrade while no handler is registered go through normal routing as well.
+- **Bun** - the context is `{ runtime, request, raw: Request, server }`; the handler calls `server.upgrade(raw, { data })` and **must return its boolean result** (returning `true` when the upgrade did not happen leaves Bun without a response). If a handler returns `true` while no Bun websocket handler is registered, the upgrade cannot have happened: the adapter logs an error and routes the request normally. Bun needs the socket handlers in `Bun.serve({ websocket })`: register them with `adapter.upgrades.setBunWebSocket({ open, message, close })` before `listen()` (for example in the plugin's `beforeInitialize`). A registration after `listen()` reloads the server; passing `websocket` to `listen()` as well is a conflict and `listen()` rejects. A declined upgrade falls through to normal routing, so a route can answer `426`.
 
 ```ts
-Plugin.create({ name: 'ws' }).on('beforeInitialize', (app) => {
-  app.driver.upgrades.setBunWebSocket({ message: (ws, message) => ws.send(message) })
-  app.driver.onUpgrade(({ raw, server }) => server.upgrade(raw, { data: {} }))
+Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
+  instance.driver.upgrades.setBunWebSocket({ message: (ws, message) => ws.send(message) })
+  instance.driver.onUpgrade(({ raw, server }) => server.upgrade(raw, { data: {} }))
 })
 ```
 
 `request` is built with the app's effective `Request` class (mixins apply). `close`, `upgrade` and `dispatch` are prototype methods, so plugin mixins on `Adapter` can wrap them.
+
+## Writing an adapter
+
+`adapter.dispatch(request, send, refusal?)` is the whole request lifecycle: `onRequest`, `onSend`, your native `send` and `onFinal`. It never rejects.
+
+- `onSend(request, response)` is the last step before sending, for every response. The core wires it to the `onSend` hooks.
+- `onFinal(request, response, error?)` runs once per request, after sending, with the response that was sent. Its errors are logged.
+- `send(response, request)` gets the request too: pass it to `response.toResponse(options, request)`, which then waits for the first chunk of a stream.
+- `refusal` is a response already decided by the host framework: `onRequest` is skipped, `onSend` and `onFinal` still run.
+- `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` are copied to the request; `undefined` keeps the defaults of `@asterflow/request` (1 MiB for `maxBodyBytes`).
+- `HEAD`: after the `onSend` hooks the response is marked with `asHead()` and goes out without a body, with the headers and `Content-Length` of the `GET`.
+- A stream body that ends up not being sent (an `onSend` hook replaced it, or the headers could not be written) is destroyed.
+- `adapter.logger` takes any `AdapterLogger` (`debug`, `warn`, `error`); without one, errors go to the console.
+
+## Replacing Bun's `websocket`
+
+`upgrades.setBunWebSocket()` still accepts a single registration. To replace the handler, use `upgrades.replaceBunWebSocket(handler)`, which does not throw and can be called between `listen()`/`close()` cycles or with the server running (then the adapter calls `server.reload()`). `upgrades.clearBunWebSocket()` removes the handler starting with the next `listen()`; with the server running, Bun keeps the current handler (the adapter treats upgrades as accepted by it, without routing the request again). A `server.reload()` only applies to new connections: sockets already open keep the previous handler. If `reload()` fails, the error goes to the adapter logger and the previous handler stays active. The registration is per app. A `listen()` that received `params.websocket` ignores later replacements and logs an error. The ignored handler stays registered, so the next `listen()` with `params.websocket` throws the conflict error ("use only one"); call `upgrades.clearBunWebSocket()` before restarting the server.
 
 ## 🔗 Related Packages
 
@@ -114,21 +144,3 @@ Plugin.create({ name: 'ws' }).on('beforeInitialize', (app) => {
 ## 📄 License
 
 This project is licensed under the [MIT License](../../LICENSE).
-
-## `onFinal`, `maxBodyBytes` e Express
-
-- `adapter.onFinal(request, response, error?)`: chamado por `dispatch()` uma vez por pedido, depois do envio, com a resposta que realmente saiu (inclusive o 500 de fallback). Erros dele são logados e engolidos. O core o liga aos hooks `onFinal`.
-- `adapter.maxBodyBytes`: copiado para `request.maxBodyBytes` em `dispatch()`.
-- O adapter Express desliga `x-powered-by` no app passado ao `listen()`.
-- `HEAD`: depois dos `onSend`, `dispatch()` chama `response.asHead()`; `serialize()`/`getOutgoing()` saem com corpo `null` (cabeçalhos e `Content-Length` do `GET` mantidos, stream liberado) em qualquer transporte, inclusive adapters customizados.
-- Corpo acima do limite: os adapters Node/Express/Fastify ligam a mensagem à `ServerResponse` (`IncomingBody.link`); o resto do corpo é drenado e o socket só fecha depois que o 413 (com `Connection: close`) terminou de sair.
-- Adapter customizado (sobre `IncomingMessage`/`ServerResponse`): chame `IncomingBody.link(req, res)` antes do `dispatch`. Sem isso, o corpo descartado é destruído após `IncomingBody.drainGraceMs` (padrão 1000 ms) e um handler/`onSend` mais lento que isso perde o 413.
-- Limite x body parsers: Fastify recebe `bodyLimit: maxBodyBytes` nas rotas (o parser responde 413 antes de bufferizar). No Express, um corpo que `express.json()`/`urlencoded()` já transformou em objeto só é checado pelo `Content-Length`; um chunked desses fica limitado apenas pelo `limit` do próprio parser. Por isso o adapter avisa (`logger.warn`) quando há parser montado e `maxBodyBytes` definido: configure o `limit` do parser igual ou remova o parser e deixe o AsterFlow ler o corpo.
-
-## Trocar o `websocket` do Bun
-
-`upgrades.setBunWebSocket()` continua aceitando um único registro. Para trocar o handler, use `upgrades.replaceBunWebSocket(handler)`, que não lança e pode ser chamado entre ciclos `listen()`/`close()` ou com o servidor no ar (aí o adapter faz `server.reload()`). `upgrades.clearBunWebSocket()` remove o handler a partir do próximo `listen()`; com o servidor no ar, o Bun continua com o handler atual (o adapter trata os upgrades como aceitos por ele, sem rotear o pedido de novo). Um `server.reload()` só vale para conexões novas: sockets já abertos seguem com o handler anterior. Se o `reload()` falhar, o erro vai para o logger do adapter e o handler anterior continua ativo. O registro é por app. Um `listen()` que recebeu `params.websocket` ignora trocas posteriores e registra um erro no log. O handler ignorado continua no registro, então o próximo `listen()` com `params.websocket` lança o erro de conflito ("use only one"); chame `upgrades.clearBunWebSocket()` antes de reiniciar o servidor.
-
-## Changelog
-
-- **Unreleased** - Bun: `close()` without `graceMs` now waits at most 3000 ms for in-flight requests and open websockets, then force-closes (`stop(true)`, awaited at most 1000 ms more). Before, it waited indefinitely. Pass `close({ graceMs: Infinity })` for the old behaviour. Node/Express/Fastify still default to `Infinity`; aligning the defaults across adapters is planned for the next major version.

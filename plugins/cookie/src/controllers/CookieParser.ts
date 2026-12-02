@@ -1,25 +1,49 @@
 /**
- * Parser do header `Cookie` (RFC 6265 §5.4 / 6265bis §4.2.1).
+ * Parser for the `Cookie` header (RFC 6265 §5.4 / 6265bis §4.2.1).
  *
- * - Aceita string ou lista de headers (juntada com `; `).
- * - Separa só em `;`; cada par quebra no primeiro `=` (segmento sem `=` é ignorado).
- * - Remove SP/HTAB das pontas do nome e do valor; nome vazio é ignorado.
- * - Nome duplicado: o primeiro vence. Um par de aspas envolvendo o valor é removido
- *   (`cookie-value = DQUOTE *cookie-octet DQUOTE`, como jshttp/cookie e Go net/http).
- * - Só decodifica valores com `%`; `%` malformado mantém o valor cru (sem lançar).
- * - Resultado sem prototype (`__proto__`/`constructor` viram chaves próprias comuns)
- *   e congelado: quem recebe o objeto não altera o que outros leitores veem.
+ * - Accepts a string or a list of headers (joined with `; `).
+ * - Splits only on `;`; each pair breaks at the first `=` (a segment without `=` is ignored).
+ * - Trims SP/HTAB from both ends of name and value; an empty name is ignored.
+ * - Duplicate name: the first one wins. A pair of quotes wrapping the value is removed
+ *   (`cookie-value = DQUOTE *cookie-octet DQUOTE`, like jshttp/cookie and Go net/http).
+ * - Only decodes values containing `%`; a malformed `%` keeps the raw value (no throw).
+ * - Prototype-less result (`__proto__`/`constructor` become ordinary own keys)
+ *   and frozen: whoever receives the object cannot change what other readers see.
  *
- * Limitação: Fetch `Headers` (Bun) juntam headers `Cookie` duplicados com `, `,
- * que não dá para separar com segurança; o Node junta com `; ` (suportado).
+ * - Memoized: the last `CACHE_SIZE` distinct string headers (up to `CACHE_MAX_LENGTH` chars)
+ *   share one frozen result, so the plugins that read the same `Cookie` header in one
+ *   request (cookie, session, csrf) and repeat visitors parse it once.
+ *
+ * Limitation: Fetch `Headers` (Bun) join duplicate `Cookie` headers with `, `,
+ * which cannot be split safely; Node joins them with `; ` (supported).
  */
 export class CookieParser {
-  static parse(header: string | readonly string[] | undefined | null): Readonly<Record<string, string>> {
-    const cookies: Record<string, string> = Object.create(null)
-    if (!header) return Object.freeze(cookies)
+  /** Maximum number of memoized headers (FIFO eviction). */
+  static readonly CACHE_SIZE = 256
+  /** Longer headers are parsed every time (bounds the memory held by the cache). */
+  static readonly CACHE_MAX_LENGTH = 4096
 
-    // Lista (headers crus do Node/HTTP2): mesma junção do Node, com `; `.
-    for (const segment of (typeof header === 'string' ? header : header.join('; ')).split(';')) {
+  static readonly #empty: Readonly<Record<string, string>> = Object.freeze(Object.create(null) as Record<string, string>)
+  static readonly #cache = new Map<string, Readonly<Record<string, string>>>()
+
+  static parse(header: string | readonly string[] | undefined | null): Readonly<Record<string, string>> {
+    if (!header) return CookieParser.#empty
+    // List (raw Node/HTTP2 headers): same join as Node, with `; `.
+    const text = typeof header === 'string' ? header : header.join('; ')
+    if (text.length > CookieParser.CACHE_MAX_LENGTH) return CookieParser.#parse(text)
+    const cache = CookieParser.#cache
+    let cookies = cache.get(text)
+    if (cookies === undefined) {
+      cookies = CookieParser.#parse(text)
+      if (cache.size >= CookieParser.CACHE_SIZE) cache.delete(cache.keys().next().value!)
+      cache.set(text, cookies)
+    }
+    return cookies
+  }
+
+  static #parse(text: string): Readonly<Record<string, string>> {
+    const cookies: Record<string, string> = Object.create(null)
+    for (const segment of text.split(';')) {
       const eq = segment.indexOf('=')
       if (eq === -1) continue
       const name = CookieParser.#trim(segment.slice(0, eq))
@@ -29,7 +53,7 @@ export class CookieParser {
     return Object.freeze(cookies)
   }
 
-  /** `decodeURIComponent` só quando há `%`; em `URIError` devolve a entrada. */
+  /** `decodeURIComponent` only when there is a `%`; on `URIError` returns the input. */
   static decode(value: string): string {
     if (!value.includes('%')) return value
     try {

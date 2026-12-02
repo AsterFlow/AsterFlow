@@ -1,34 +1,15 @@
-import { BearerToken, JWT, JWTError, JWTScope, type JWTOptions, type JWTPayload, type JWTPublicCode, type JWTVerifyOptions } from '@asterflow/jwt'
+import { BearerToken, JWT, JWTError, JWTScope, type JWTPayload, type JWTPublicCode } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
-import { AuthErrorCodes, type AuthChallengeParams, type AuthFailureCode } from '../types/auth'
-import { AuthResult, type AuthOutcome } from './AuthResult'
+import { AuthErrorCodes } from './authErrorCodes'
+import type { AuthChallengeParams, AuthFailureCode } from '../types/auth'
+import { AuthError } from './AuthError'
+import { AuthResult } from './AuthResult'
+import type { AuthOutcome } from '../types/result'
+import type { BearerStrategyOptions, BearerUserMapping } from '../types/strategy'
 import { AuthStrategy } from './AuthStrategy'
 import { AuthTokenSource } from './AuthTokenSource'
 
-export interface BearerStrategyOptions<P extends object, User> {
-  /** Nome da estratégia (padrão `'bearer'`). */
-  name?: string
-  /** Instância de `JWT` (compartilhável com `app.jwt`) ou opções para criar uma. */
-  jwt: JWT<P> | JWTOptions
-  /** Fontes em ordem de precedência (padrão: só o header `Authorization: Bearer`). */
-  sources?: readonly AuthTokenSource[]
-  /** Sobrescritas de `verify()` (ex.: `audience`, `issuer`). */
-  verify?: JWTVerifyOptions
-  /** Monta o usuário a partir do payload verificado (padrão: o próprio payload). */
-  toUser?(payload: P, request: AsterRequest): User | Promise<User>
-  /** Claim com os papéis: array ou string separada por espaço (padrão `'roles'`). */
-  rolesClaim?: string
-}
-
-/**
- * `toUser` é obrigatório quando `User` não aceita o próprio payload: sem ele,
- * `request.user` seria o payload cru tipado como outra coisa.
- */
-export type BearerUserMapping<P extends object, User> = [P] extends [User]
-  ? unknown
-  : { toUser(payload: P, request: AsterRequest): User | Promise<User> }
-
-/** Código interno da auth para cada código público do JWT. */
+/** Internal auth code for each public JWT code. */
 const FROM_JWT: Readonly<Partial<Record<JWTPublicCode, AuthFailureCode>>> = {
   TOKEN_EXPIRED: AuthErrorCodes.TOKEN_EXPIRED,
   INVALID_REQUEST: AuthErrorCodes.INVALID_REQUEST,
@@ -36,7 +17,7 @@ const FROM_JWT: Readonly<Partial<Record<JWTPublicCode, AuthFailureCode>>> = {
   INTERNAL: AuthErrorCodes.INTERNAL
 }
 
-/** JWT Bearer (RFC 6750): toda a criptografia é do `@asterflow/jwt`. */
+/** JWT Bearer (RFC 6750): all the cryptography belongs to `@asterflow/jwt`. */
 export class BearerStrategy<P extends object = JWTPayload, User = P> extends AuthStrategy<User> {
   readonly name: string
   readonly scheme = 'Bearer'
@@ -52,6 +33,20 @@ export class BearerStrategy<P extends object = JWTPayload, User = P> extends Aut
     this.#options = options
   }
 
+  /** Imports the JWT keys; an invalid key, or none that can verify, fails `listen()`. */
+  override async ready(): Promise<void> {
+    if (!await this.jwt.canVerify()) {
+      throw new AuthError(`Auth strategy "${this.name}" has no JWT verification key; configure secret, publicKey, privateKey, keys or jwks`, AuthErrorCodes.CONFIG_INVALID)
+    }
+  }
+
+  /**
+   * Reads the bearer token, verifies it and maps the payload to `User`.
+   *
+   * @remarks Payload cast (`as P & User`, a narrowing cast): without `toUser`, the
+   * constructor's `BearerUserMapping` already guaranteed that `P` is assignable to
+   * `User`, but that proof is not kept in the stored `#options` type.
+   */
   async authenticate(request: AsterRequest): Promise<AuthOutcome<User>> {
     const token = this.readCredential(request)
     if (typeof token !== 'string') return token
@@ -64,15 +59,16 @@ export class BearerStrategy<P extends object = JWTPayload, User = P> extends Aut
       return AuthResult.fail(FROM_JWT[jwtError.publicCode] ?? AuthErrorCodes.TOKEN_INVALID, jwtError)
     }
 
-    let user: User
+    let user: User | null | undefined | false
     try {
-      user = this.#options.toUser ? await this.#options.toUser(payload, request) : payload as unknown as User // sem toUser, BearerUserMapping garante P assignável a User
+      user = this.#options.toUser ? await this.#options.toUser(payload, request) : payload as P & User
     } catch (error) {
-      // Assinatura já verificada: falha aqui é do servidor, não da credencial.
-      return AuthResult.fail(AuthErrorCodes.INTERNAL, error)
+      // The signature is fine: an `AuthError` keeps its code, any other exception is a server failure.
+      return AuthResult.fromError(error)
     }
-    return AuthResult.success(user, {
-      roles: BearerStrategy.roles(payload as JWTPayload, this.#options.rolesClaim ?? 'roles'),
+    return AuthResult.fromUser<User>(user, {
+      // Left out when the user was looked up and has its own: the guard reads `user.roles`, and the token may be older than it.
+      roles: this.#options.toUser && BearerStrategy.#hasRoles(user) ? undefined : BearerStrategy.roles(payload as JWTPayload, this.#options.rolesClaim ?? 'roles'),
       scopes: [...JWTScope.of(payload as JWTPayload)]
     })
   }
@@ -81,7 +77,11 @@ export class BearerStrategy<P extends object = JWTPayload, User = P> extends Aut
     return BearerToken.challenge({ realm, ...params })
   }
 
-  /** Papéis de um claim: array de strings ou string separada por espaço. */
+  static #hasRoles(user: unknown): boolean {
+    return typeof user === 'object' && user !== null && 'roles' in user && Array.isArray(user.roles)
+  }
+
+  /** Roles of a claim: array of strings or a space-separated string. */
   static roles(payload: JWTPayload, claim: string): string[] {
     const value = payload[claim]
     const list = typeof value === 'string' ? value.split(' ') : Array.isArray(value) ? value : []

@@ -15,7 +15,7 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/static
+bun add asterflow@next @asterflow/static@next
 ```
 
 Register the plugin on an AsterFlow app:
@@ -36,9 +36,9 @@ const app = new AsterFlow()
 - **Index files and extensions** - `/dir/` serves `dir/index.html`; `/dir` redirects with 301 to `/dir/` (query kept) only when an index file exists. The `Location` is rebuilt from the normalized path, so `//evil.com` can never become a protocol-relative redirect; `extensions: ['html']` lets `/about` serve `about.html`.
 - **Validators** - a weak `ETag` (size + mtime) by default, or a strong one with `etag: 'strong'` (size + mtime + inode), and `Last-Modified`. `If-Match` (strong comparison) and `If-Unmodified-Since` answer `412`; `If-None-Match` (lists and `*`) and `If-Modified-Since` answer `304` (RFC 9110 §13.2.2 order). A `304` carries only cache metadata (`ETag`, `Cache-Control`, `Vary`), never `Content-Type`/`Content-Length`.
 - **Range requests** - a single `bytes=` range gives `206` with `Content-Range`; an unsatisfiable one gives `416` with `bytes */size`. `If-Range` is supported; it uses strong comparison, so with the default weak ETag only the date form of `If-Range` works. Use `etag: 'strong'` for resumable downloads with entity-tags. Several ranges are answered with the full `200`, which RFC 9110 allows.
-- **Precompressed assets** - with `precompressed: true`, `file.br`/`file.gz` are sent when `Accept-Encoding` allows them (q-values respected), with `Content-Encoding`, `Vary: Accept-Encoding` and a separate ETag per variant.
+- **Precompressed assets** - with `precompressed: true`, `file.br`/`file.gz` are sent when `Accept-Encoding` allows them (the coding with the highest q-value wins, then your order), with `Content-Encoding`, `Vary: Accept-Encoding` and a separate ETag per variant.
 - **Cache-Control** - `public, max-age=<maxAge>`, plus `immutable` when `maxAge > 0`. `maxAge` must be a finite number `>= 0` (otherwise `StaticError` `INVALID_MAX_AGE`).
-- **Streaming** - the file is opened once and checked (`fstat`) against the inode validated during resolution; the body streams from that same descriptor (`fs.createReadStream({ fd })`, on Node and Bun), so swapping a file or symlink after the check never changes what is served, and length and body always agree. A file deleted before it is opened is a plain miss. `HEAD` sends the same headers without a body. Note: `Bun.serve` sends a stream chunked, without `Content-Length`.
+- **Streaming** - the file is opened once and checked (`fstat`) against the inode validated during resolution; the body streams from that same descriptor (`fs.createReadStream({ fd })`, on Node and Bun), so swapping a file or symlink after the check never changes what is served, and length and body always agree. A file replaced between the lookup and the open is looked up again; a deleted one is a plain miss. `HEAD` sends the same headers without a body. Note: `Bun.serve` sends a stream chunked, without `Content-Length`.
 - **SPA fallback** - `spa: 'index.html'` answers HTML navigations (an `Accept` with `text/html`, no file extension) that match no file. The fallback page gets `Cache-Control: no-cache` (`spaCacheControl`), never the `immutable` of your assets.
 
 ## ❓ How to Use
@@ -64,9 +64,27 @@ app.use(staticPlugin, {
   spa: false,                // e.g. 'index.html'
   spaCacheControl: 'no-cache',
   setHeaders: (response, filePath, stat) => { /* extra headers, also on 304/412 */ },
+  cache: false,              // true, or { ttl, maxEntries, maxBytes, maxFileSize }
   mimeTypes: { glb: 'model/gltf-binary' }
 })
 ```
+
+An option set to `undefined` keeps its default, so conditional configs such as `{ maxAge: env.VALUE }` are safe. An unknown option, or a `spa` that is neither a file name nor `false`, makes `listen()` fail. A root that does not exist or is not a directory, and a `spa` file that is not there, are logged as warnings.
+
+### In-memory cache
+
+`cache: true` (or an object with your own values) keeps file lookups and small bodies in memory, which avoids most filesystem calls for files requested often:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `ttl` | `1000` | Milliseconds an entry is reused before the file is checked again. |
+| `maxEntries` | `1024` | Entries kept by each internal map. |
+| `maxBytes` | `4194304` | Total bytes of file contents kept in memory. |
+| `maxFileSize` | `65536` | Larger files are always streamed from disk. |
+
+A change on disk can take up to `ttl` to be visible, for new, changed and removed files alike. Use it for assets that only change on deploy, and keep it off when files are written while the app serves them.
+
+### Several directories
 
 Each `use()` gets its own config, so you can mount several directories:
 
@@ -82,8 +100,6 @@ Precedence: the plugin runs in `onRequest`, before the route handler, so an **ex
 
 With `fallthrough: false` the plugin answers its own errors for paths under its prefix that match no app route (a matched route always wins over the 404/405/400 and the SPA fallback) with the standard error body: `404 FILE_NOT_FOUND`, `400 BAD_PATH`, and `405 METHOD_NOT_ALLOWED` (with `Allow: GET, HEAD`):
 
-With the default prefix `/`, that means every unmatched request gets the static 404/405, so the plugin logs a warning at startup; prefer a dedicated prefix.
-
 ```json
 {
   "error": "NOT_FOUND",
@@ -92,7 +108,9 @@ With the default prefix `/`, that means every unmatched request gets the static 
 }
 ```
 
-The building blocks are public classes: `StaticServer` (the whole flow), `StaticFile` (safe resolution), `StaticRange.parse()`, `StaticConditional` (ETag, `preconditionFailed`, `isFresh`, `ifRangeMatches`) and `MimeTypes.lookup()`.
+With the default prefix `/`, that means every unmatched request gets the static 404/405, so the plugin logs a warning at startup; prefer a dedicated prefix.
+
+A filesystem error that does not mean "no such file" (no permission, too many open files, a disk failure) is logged and answered with a `500`, so it cannot be mistaken for a missing file.
 
 ## 🔗 Related Packages
 

@@ -12,13 +12,14 @@ import defaultExport, {
   Session,
   SessionError,
   SessionIdGenerator,
-  SessionManager,
-  SessionRequest,
   sessionPlugin,
   type SessionConfig,
   type SessionRecord,
+  type SessionSetOptions,
   type SessionStore
 } from '../plugins/session/src/index'
+import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
+import { SessionRequest } from '../plugins/session/src/controllers/SessionRequest'
 
 declare module '../plugins/session/src/types/session' {
   interface SessionData {
@@ -32,7 +33,7 @@ const NOW = Date.UTC(2029, 5, 1)
 
 type Handler = MethodHandler<OptionsProps<{ readonly path: string }>>
 
-/** Store espião sobre um MemoryStore. */
+/** Spy store over a MemoryStore. */
 class SpyStore implements SessionStore {
   readonly inner = new MemoryStore({ cleanupInterval: 0 })
   readonly calls: string[] = []
@@ -45,10 +46,10 @@ class SpyStore implements SessionStore {
     if (this.failGet) return Promise.reject(new Error('get failed'))
     return this.inner.get(id)
   }
-  set(id: string, record: SessionRecord, ttl: number) {
+  set(id: string, record: SessionRecord, ttl: number, options: SessionSetOptions) {
     this.calls.push(`set:${id}:${ttl}`)
     if (this.failSet) return Promise.reject(new Error('set failed'))
-    return this.inner.set(id, record, ttl)
+    return this.inner.set(id, record, ttl, options)
   }
   touch(id: string, record: SessionRecord, ttl: number) {
     this.calls.push(`touch:${id}:${ttl}`)
@@ -76,7 +77,7 @@ function makeApp(config: SessionConfig & Pick<Required<SessionConfig>, 'secrets'
   return app
 }
 type App = ReturnType<typeof makeApp>
-// Genérico: aceita apps de qualquer runtime, mantendo `listen` tipado (sem cast).
+// Generic: accepts apps of any runtime and keeps `listen` typed (no cast).
 const listen = <A extends Pick<App, 'listen'> | { listen: AsterFlow['listen'] }>(app: A) => Reflect.apply(app.listen, app, [{}])
 
 async function call(app: App, path: string, cookie?: string) {
@@ -157,6 +158,7 @@ describe('plugin shape and config', () => {
         expect((e as SessionError).code).toBe('INVALID_OPTION')
       }
     }
+    expect(() => SessionManager.resolve({ secrets: SECRET, store: {} as never })).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', message: 'Invalid store: missing `get()`, `set()`, `touch()`, `destroy()`' }))
     expect(() => SessionManager.resolve({ secrets: SECRET, cookie: { sameSite: 'none' } })).toThrow(CookieError)
     expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: '__Host-sid' })).toThrow(CookieError)
     expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: 'bad name' })).toThrow(CookieError)
@@ -172,10 +174,11 @@ describe('plugin shape and config', () => {
 
   test('weak secret, memory store and insecure cookie warnings; onClose closes the store', async () => {
     logs.warn.mockClear()
-    const app = makeApp({ secrets: 'short' })
+    await expect(listen(makeApp({ secrets: 'short' }))).rejects.toMatchObject({ code: 'SECRET_TOO_SHORT' })
+    const app = makeApp({ secrets: 'short', allowWeakSecrets: true })
     await listen(app)
     const messages = (logs.warn.mock.calls as unknown[][]).map((c) => String(c[0]))
-    expect(messages).toContain('Session secret is shorter than the recommended size')
+    expect(messages).toContain('allowWeakSecrets accepted a short session secret: never use it in production')
     expect(messages.some((m) => m.includes('in-memory'))).toBe(true)
     expect(messages.some((m) => m.includes('not Secure'))).toBe(true)
 
@@ -187,7 +190,7 @@ describe('plugin shape and config', () => {
     expect(logs.warn).not.toHaveBeenCalled()
     await app2.close()
     expect(closing).toHaveBeenCalledTimes(1)
-    // App sem o plugin instalado: close é no-op.
+    // App without the plugin installed: close is a no-op.
     await SessionManager.close({})
   })
 
@@ -288,7 +291,7 @@ describe('integration', () => {
       expect(store.calls.some((c) => c.startsWith(`set:${forged}`))).toBe(false)
       expect(store.calls.at(-1)).toBe(`set:${id}:1800`)
     }
-    // Só o ID validamente assinado e bem formado chega ao store.
+    // Only a validly signed, well-formed ID reaches the store.
     store.calls.length = 0
     await call(app, '/inc', `sid=${signer.sign('sid', 'short')}`)
     expect(store.calls.filter((c) => c.startsWith('get:'))).toEqual([])
@@ -359,7 +362,7 @@ describe('integration', () => {
     }))
     await listen(plain)
     expect((await call(plain, '/touch', pair(line))).cookies).toHaveLength(1)
-    // Sessão nova não é tocada (não existe no store).
+    // A new session is not touched (it is not in the store).
     expect((await call(plain, '/touch')).cookies).toEqual([])
   })
 
@@ -382,7 +385,7 @@ describe('integration', () => {
     expect(touched.cookies[0]).toContain('Max-Age=1800')
     expect(store.calls).toEqual([`get:${id}`, `touch:${id}:1800`])
 
-    // Ativo só lendo: continua válido além de 1800 s desde a última escrita.
+    // Active by reading only: still valid more than 1800 s after the last write.
     setSystemTime(NOW + 2500 * 1000)
     expect(JSON.parse((await call(app, '/read', pair(line))).body)).toEqual({ n: 1 })
   })
@@ -401,7 +404,7 @@ describe('integration', () => {
     expect((await call(app, '/read', pair(line))).cookies[0]).toContain('Max-Age=1800')
     expect(store.calls).toEqual([`get:${id}`, `touch:${id}:1800`])
 
-    // Perto do prazo absoluto o TTL ficaria limitado a ele: o prazo mal avança, sem touch.
+    // Near the absolute deadline the TTL is capped by it and barely advances, so there is no touch.
     for (const at of [2000, 2100, 2500]) {
       setSystemTime(NOW + at * 1000)
       store.calls.length = 0
@@ -426,25 +429,22 @@ describe('integration', () => {
     expect(res.cookies).toHaveLength(1)
     expect(res.cookies[0]).toContain('Max-Age=0')
     expect(store.calls).toEqual([`get:${idOf(line)}`, `destroy:${idOf(line)}`])
-    // Fail-safe documentado: a sessão terminou; o cookie antigo não é mais aceito.
+    // Documented fail-safe: the session ended and the old cookie is no longer accepted.
     const after = (await call(app, '/inc', pair(line))).cookies[0]!
     expect(idOf(after)).not.toBe(idOf(line))
   })
 
-  test('idle timeout expiry destroys and restarts', async () => {
+  test('idle expiry is the TTL of the store: the next request starts another session', async () => {
     setSystemTime(NOW)
     const store = new SpyStore()
     const app = makeApp({ secrets: SECRET, store }, route('/inc', counter))
     await listen(app)
     const line = (await call(app, '/inc')).cookies[0]!
     setSystemTime(NOW + 1801 * 1000)
-    // O MemoryStore já descarta expirados; um store "lento" ainda devolveria o registro.
     const id = idOf(line)
-    store.inner.get = () => Promise.resolve({ data: { n: 5 }, createdAt: NOW, expiresAt: NOW + 1800 * 1000 })
     store.calls.length = 0
     const res = await call(app, '/inc', pair(line))
     expect(JSON.parse(res.body)).toEqual({ n: 1 })
-    expect(store.calls).toContain(`destroy:${id}`)
     expect(idOf(res.cookies[0])).not.toBe(id)
   })
 
@@ -511,7 +511,7 @@ describe('integration', () => {
     const reset = await call(app, '/reset', pair(login.cookies[0]))
     expect(JSON.parse(reset.body)).toEqual({})
 
-    // Regenerar uma sessão nova não destrói nada.
+    // Regenerating a new session destroys nothing.
     store.calls.length = 0
     await call(app, '/login')
     expect(store.calls.filter((c) => c.startsWith('destroy'))).toEqual([])
@@ -600,7 +600,7 @@ describe('integration', () => {
     expect(JSON.parse((await call(app, '/inc', pair(line))).body)).toEqual({ replaced: true })
     expect((await store.inner.get(idOf(line)))?.data).toEqual({ n: 2 })
 
-    // O `onSend` final vê o 500 que substituiu o hook que lançou: sem `saveOnError`, nada é salvo nem enviado.
+    // The final `onSend` sees the 500 that replaced the hook that threw: without `saveOnError` nothing is saved or sent.
     store.calls.length = 0
     const broken = await call(app, '/explode')
     expect(broken.status).toBe(500)
@@ -624,7 +624,7 @@ describe('integration', () => {
     expect(broken.cookies).toHaveLength(1)
     expect(broken.cookies[0]).not.toContain('Max-Age=0')
     expect(store.calls).toEqual([`set:${idOf(broken.cookies[0])}:1800`])
-    // Estado em `request.locals`; o hook comum roda antes do final (ainda não persistido).
+    // State in `request.locals`; the regular hook runs before the final one (nothing persisted yet).
     expect(seen).toEqual([false])
   })
 
@@ -640,7 +640,7 @@ describe('integration', () => {
       getPathname: () => '/inc'
     })
     let attempts = 0
-    // O primeiro `send` lança: o adapter monta o 500 e reexecuta os `onSend` (inclusive o final).
+    // The first `send` throws: the adapter builds the 500 and runs the `onSend` hooks again (the final one too).
     const response = (await app.driver.dispatch(request, (r) => {
       if (attempts++ === 0) throw new Error('send failed')
       return r
@@ -674,6 +674,11 @@ describe('integration', () => {
     const store = new SpyStore()
     const app = makeApp({ secrets: SECRET, store }, route('/inc', counter), route('/read', reader))
     const rolling = makeApp({ secrets: SECRET, store, rolling: true }, route('/read', reader))
+    const leaving = makeApp({ secrets: SECRET, store }, route('/logout', async ({ request, response }) => {
+      ;(await request.session()).destroy()
+      return response.success({})
+    }))
+    await listen(leaving)
     await listen(app)
     await listen(rolling)
     const line = (await call(app, '/inc')).cookies[0]!
@@ -694,11 +699,8 @@ describe('integration', () => {
     expect(failedTouch.cookies).toEqual([])
     store.failTouch = false
 
-    // Registro expirado: o destroy do ID antigo falha.
-    setSystemTime(NOW + 1801 * 1000)
-    store.inner.get = () => Promise.resolve({ data: { n: 5 }, createdAt: NOW, expiresAt: NOW + 1800 * 1000 })
     store.failDestroy = true
-    const failedDestroy = await call(app, '/inc', pair(line))
+    const failedDestroy = await call(leaving, '/logout', pair(line))
     expect(failedDestroy.status).toBe(500)
     expect(failedDestroy.cookies).toEqual([])
   })
@@ -728,13 +730,13 @@ describe('integration', () => {
       const app = both({ secrets: SECRET, defaults: { secure: true, domain: 'example.com', maxAge: 99 } }, { cookie: { sameSite: 'strict' } })
       app.controller(route('/both', async ({ request, response }) => {
         ;(await request.session()).set('n', 1)
-        // Ambiente: os helpers do cookie existem no app com o plugin.
+        // Ambient: the cookie helpers exist in an app with the plugin.
         response.cookie?.('theme', 'dark')
         return response.success({})
       }))
       app.controller(route('/clash', async ({ request, response }) => {
         ;(await request.session()).set('n', 1)
-        // Mesmo escopo do sid (nome + Domain + Path): a linha da sessão substitui esta.
+        // Same scope as the sid (name + Domain + Path): the session line replaces this one.
         response.clearCookie?.('sid', { domain: 'example.com', path: '/' })
         return response.success({})
       }))
@@ -744,10 +746,10 @@ describe('integration', () => {
       expect(lines).toHaveLength(2)
       expect(lines[0]).toBe('theme=dark; Max-Age=99; Domain=example.com; Path=/; HttpOnly; Secure; SameSite=Lax')
       const sid = lines[1]!
-      // Defaults do cookie (Domain/Secure) sob as opções da sessão (SameSite=Strict); Max-Age vem do idleTimeout.
+      // Cookie defaults (Domain/Secure) under the session options (SameSite=Strict); Max-Age comes from idleTimeout.
       expect(sid).toMatch(/^sid=[^;]+; Max-Age=1800; Domain=example\.com; Path=\/; HttpOnly; Secure; SameSite=Strict$/)
       expect(new CookieSigner(SECRET).verify('sid', decodeURIComponent(pair(sid).slice(4)))).toBeString()
-      // A linha da sessão passa pelo mapa de escopos do cookiePlugin.
+      // The session line goes through the scope map of cookiePlugin.
       expect(plugin).toEqual(lines)
 
       const clash = await send(app, '/clash')
@@ -836,7 +838,7 @@ describe('Session', () => {
 })
 
 describe('adapters', () => {
-  /** Saída de cada adapter: Bun/Fastify usam `toResponse`, Express usa `toServerResponse`. */
+  /** Output of each adapter: Bun/Fastify use `toResponse`, Express uses `toServerResponse`. */
   const senders = {
     [Runtime.Bun]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
     [Runtime.Fastify]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
@@ -849,9 +851,9 @@ describe('adapters', () => {
   }
 
   /**
-   * Monta o raw de cada runtime. Bun recebe o `Request` web real; Fastify/Express
-   * recebem um stand-in (o plugin só lê headers via `RequestAbstract`), tipado
-   * explicitamente como o raw do runtime num único ponto.
+   * Builds the raw request of each runtime. Bun gets the real web `Request`; Fastify/Express
+   * get a stand-in (the plugin only reads headers through `RequestAbstract`), typed
+   * explicitly as the raw request of the runtime in a single place.
    */
   const web = (cookie?: string) => new globalThis.Request('http://local/inc', cookie === undefined ? {} : { headers: { cookie } })
   type Raw<R extends Runtime> = ConstructorParameters<typeof Request<R>>[0]
@@ -869,7 +871,7 @@ describe('adapters', () => {
         getMethod: () => raw.method,
         getPathname: () => new URL(raw.url).pathname
       })
-      // `app.driver` é a cópia ligada ao app (Object.create); `driver` é só o protótipo.
+      // `app.driver` is the copy bound to the app (Object.create); `driver` is only the prototype.
       return (await app.driver.dispatch(request, send)) ?? []
     }
     const first = await dispatch()

@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/router",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Typed route and middleware definitions (Method, Router, Middleware) for AsterFlow applications.",
   "keywords": [
     "asterflow",
@@ -39,15 +39,23 @@
   "engines": {
     "node": ">=20"
   },
-  "devDependencies": {
-    "@asterflow/request": "workspace:../request",
-    "@asterflow/response": "workspace:../response",
-    "@asterflow/url-parser": "^4.1.3",
-    "asterflow": "workspace:../../core"
+  "dependencies": {
+    "@asterflow/adapter": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "url-ast": "^5.0.0"
   },
   "peerDependencies": {
-    "@caeljs/tsh": "^1.1.3",
-    "zod": "^3.25.67",
-    "typescript": "^5.8.3"
+    "asterflow": "workspace:*",
+    "kfg": "^1.8.0",
+    "zod": "^3.25.67 || ^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "kfg": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

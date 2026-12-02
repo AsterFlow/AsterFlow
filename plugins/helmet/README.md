@@ -15,7 +15,7 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/helmet
+bun add asterflow@next @asterflow/helmet@next
 ```
 
 Register the plugin on an AsterFlow app. With no options you get exactly the [helmet v8](https://github.com/helmetjs/helmet) defaults:
@@ -116,7 +116,7 @@ app.use(helmetPlugin, {
   contentSecurityPolicy: { directives: { scriptSrc: ["'self'", ContentSecurityPolicy.NONCE] } }
 })
 
-export default Method.type(Method.GET).handler(({ response }) => {
+export default new Method().type(Method.GET).handler(({ response }) => {
   const nonce = response.cspNonce! // same value for every read of this response
   return response
     .setHeader('Content-Type', 'text/html')
@@ -138,20 +138,24 @@ If the nonce is never read, the header is sent without it, and it stays at least
 ```ts
 import { Method } from '@asterflow/router'
 
+// routes/webhook.ts - with @asterflow/fs the path comes from the file name.
 // No security headers at all on this route (X-Powered-By is not removed either).
-export const webhook = new Method({ path: '/webhook', methods: ['post'] })
+export default new Method().type(Method.POST)
   .helmet(false)
   .handler(({ response }) => response.success({ ok: true }))
 
+// routes/embed.ts
 // Override the app config: a header object replaces that header's options,
 // `true` restores its default, CSP directives are merged over the app's.
-export const embed = new Method({ path: '/embed' })
+export default new Method().type(Method.GET)
   .helmet({
     xFrameOptions: false,
     contentSecurityPolicy: { directives: { frameAncestors: ['https://partner.example.com'] } }
   })
   .handler(({ response }) => response.success({ ok: true }))
 ```
+
+An option set to `undefined` keeps its default in `app.use(helmetPlugin, {...})` and the app's value in `.helmet({...})`.
 
 `.helmet()` takes `false` or an options object; anything else (e.g. `.helmet(true)` from untyped JS) throws when the route is defined. Invalid options on a route registered before `listen()` make `listen()` fail. On a route added later, the error is logged once and the app policy is used, so the headers are still sent.
 

@@ -10,8 +10,8 @@ import { AsterResponse } from '../packages/response/src/controllers/Response'
 import type { Responders } from '../packages/response/src/types/response'
 import { Method, Middleware, Router } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { ErrorLog } from '@asterflow/url-parser'
-import { t } from '@caeljs/tsh'
+import { ErrorLog } from 'url-ast'
+import { c } from 'kfg'
 
 function makeApp() {
   const listenCalls: unknown[][] = []
@@ -22,7 +22,7 @@ function makeApp() {
     }
   })
   const app = new AsterFlow({ driver })
-  // O app trabalha sobre um driver próprio (herda de `driver`, sem alterá-lo).
+  // The app works on its own driver (inherits from `driver` without changing it).
   return { app, driver: app.driver, listen: listenCalls }
 }
 
@@ -43,6 +43,31 @@ describe('AsterFlow controller and middleware registration', () => {
     const response = await driver.onRequest!(makeRequest('/hello'), new AsterResponse())
     expect(response.getStatus()).toBe(200)
     expect(response.body).toEqual({ ok: true })
+  })
+
+  test('query template is parsed by url-ast but not indexed by Reminist', async () => {
+    const { app, driver } = makeApp()
+    app.controller(new Method({ path: '/users/:id.number?fields.string' }).handler(({ response }) => response.success({ ok: true })))
+
+    const raw = app.reminist.find('get', '/users/42')
+    expect(raw.node).not.toBeNull()
+    expect(raw.params).toEqual({ 'id.number': '42' })
+
+    const match = app.matchRoute('GET', '/users/42?fields=name')
+    expect(match?.params).toEqual({ id: 42 })
+    expect(match?.url.getSearchParams()).toEqual({ fields: 'name' })
+
+    const response = await driver.onRequest!(makeRequest('/users/42?fields=name'), new AsterResponse())
+    expect(response.getStatus()).toBe(200)
+  })
+
+  test('static route with a query template matches its pathname', async () => {
+    const { app, driver } = makeApp()
+    app.controller(new Method({ path: '/s?page.number=1' }).handler(({ response }) => response.success({ ok: true })))
+
+    expect(app.reminist.find('get', '/s').node).not.toBeNull()
+    const response = await driver.onRequest!(makeRequest('/s?page=2'), new AsterResponse())
+    expect(response.getStatus()).toBe(200)
   })
 
   test('controller expands Router children', async () => {
@@ -186,14 +211,16 @@ describe('AsterFlow schema output', () => {
     expect(response.body).toEqual({ email: 'a@b.com' })
   })
 
-  test('tsh schemas expose the parsed value as well', async () => {
+  test('the handler receives the parsed value of a kfg schema', async () => {
     const { app, driver } = makeApp()
-    app.controller(new Method({ path: '/tsh', methods: ['post'], schema: t.object({ name: t.string() }) })
+    app.controller(new Method({ path: '/kfg', methods: ['post'], schema: c.object({ name: c.string() }) })
       .handler(({ schema, response }) => response.success({ name: schema.name })))
 
-    const ok = await driver.onRequest!(makeRequest('/tsh', { name: 'Aster' }, 'POST'), new AsterResponse())
+    const ok = await driver.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())
     expect(ok.body).toEqual({ name: 'Aster' })
-    expect((await driver.onRequest!(makeRequest('/tsh', {}, 'POST'), new AsterResponse())).getStatus()).toBe(422)
+    const failed = await driver.onRequest!(makeRequest('/kfg', {}, 'POST'), new AsterResponse())
+    expect(failed.getStatus()).toBe(422)
+    expect(failed.body).toMatchObject({ code: 'VALIDATION_FAILED', details: { issues: [{ path: ['name'] }] } })
   })
 
   test('response hooks of a matched route receive the plugin context', async () => {
@@ -250,7 +277,7 @@ describe('AsterFlow route introspection', () => {
     const b = new Method({ path: '/b', methods: ['post', 'put'] }).handler(({ response }) => response.success({ ok: true }))
     app.middleware({ basePath: '/v1', controllers: [a, b] })
 
-    expect(app.routes().map(({ path, methods, route }) => ({ path, methods, route }))).toEqual([
+    expect(app.routes().map(({ path, methods, route }) => ({ path, methods, route: route as unknown }))).toEqual([
       { path: '/v1/a', methods: ['get'], route: a },
       { path: '/v1/b', methods: ['post', 'put'], route: b }
     ])

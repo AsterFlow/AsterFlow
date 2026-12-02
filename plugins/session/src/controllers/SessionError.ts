@@ -1,6 +1,6 @@
 import type { SessionErrorCode } from '../types/session'
 
-/** Erro do plugin de sessão, com `code` estável. */
+/** Session plugin error, with a stable `code`. */
 export class SessionError extends Error {
   override readonly name = 'SessionError'
 

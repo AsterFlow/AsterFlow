@@ -12,7 +12,7 @@ describe('MemoryStore', () => {
     const store = new MemoryStore<{ n: number }>({ cleanupInterval: 0 })
     expect(store.timer).toBeUndefined()
     const r = rec(1)
-    await store.set('a', r, 10)
+    await store.set('a', r, 10, { create: true })
     r.data.n = 2
     const got = (await store.get('a'))!
     expect(got.data.n).toBe(1)
@@ -21,7 +21,7 @@ describe('MemoryStore', () => {
     expect(store.size).toBe(1)
     await store.destroy('a')
     expect(await store.get('a')).toBeUndefined()
-    await store.set('b', rec(1), 10)
+    await store.set('b', rec(1), 10, { create: true })
     store.clear()
     expect(store.size).toBe(0)
   })
@@ -29,8 +29,8 @@ describe('MemoryStore', () => {
   test('TTL expiry on get, touch refresh and sweep', async () => {
     setSystemTime(NOW)
     const store = new MemoryStore<{ n: number }>({ cleanupInterval: 0 })
-    await store.set('a', rec(1), 1)
-    await store.set('b', rec(2), 1)
+    await store.set('a', rec(1), 1, { create: true })
+    await store.set('b', rec(2), 1, { create: true })
     await store.touch('missing', rec(0), 10)
     expect(store.size).toBe(2)
     setSystemTime(NOW + 900)
@@ -45,10 +45,10 @@ describe('MemoryStore', () => {
 
   test('maxEntries evicts the least recent', async () => {
     const store = new MemoryStore<{ n: number }>({ maxEntries: 2, cleanupInterval: 0 })
-    await store.set('a', rec(1), 10)
-    await store.set('b', rec(2), 10)
+    await store.set('a', rec(1), 10, { create: true })
+    await store.set('b', rec(2), 10, { create: true })
     await store.touch('a', rec(1), 10)
-    await store.set('c', rec(3), 10)
+    await store.set('c', rec(3), 10, { create: true })
     expect(await store.get('b')).toBeUndefined()
     expect(await store.get('a')).toBeDefined()
     expect(store.size).toBe(2)
@@ -57,10 +57,10 @@ describe('MemoryStore', () => {
   test('maxEntries sweeps expired entries before evicting live ones', async () => {
     setSystemTime(NOW)
     const store = new MemoryStore<{ n: number }>({ maxEntries: 2, cleanupInterval: 0 })
-    await store.set('live', rec(1), 100)
-    await store.set('short', rec(2), 1)
+    await store.set('live', rec(1), 100, { create: true })
+    await store.set('short', rec(2), 1, { create: true })
     setSystemTime(NOW + 2000)
-    await store.set('new', rec(3), 100)
+    await store.set('new', rec(3), 100, { create: true })
     expect(await store.get('live')).toBeDefined()
     expect(await store.get('new')).toBeDefined()
     expect(store.size).toBe(2)
@@ -75,7 +75,7 @@ describe('MemoryStore', () => {
       expect(store.timer!.hasRef()).toBe(false)
       const [tick, ms] = intervals.mock.calls.at(-1)! as unknown as [() => void, number]
       expect(ms).toBe(5)
-      await store.set('a', rec(1), 1)
+      await store.set('a', rec(1), 1, { create: true })
       setSystemTime(NOW + 1500)
       tick()
       expect(store.size).toBe(0)

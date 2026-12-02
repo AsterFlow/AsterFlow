@@ -1,30 +1,31 @@
 import type { OpenApiConfig, OpenApiHeaders, ResolvedOpenApiOptions } from '../types/openapi'
 
 /**
- * Defaults e resolução da configuração. `resolve()` é a única fonte dos
- * defaults (o plugin registra `.config({})`): objetos aninhados (`info`,
- * `docs`) são completados campo a campo, com `??`, sempre em objetos novos.
+ * Defaults and resolution of the configuration. `resolve()` is the single source of the
+ * defaults (the plugin registers `.config({})`): nested objects (`info`,
+ * `docs`) are completed field by field, with `??`, always into new objects.
  */
 export class OpenApiOptions {
-  /** Versão do Scalar fixada para builds reproduzíveis; sobrescreva com `docs.cdn`. */
+  /** Scalar version pinned for reproducible builds; override it with `docs.cdn`. */
   static readonly SCALAR_CDN = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.76.4/dist/browser/standalone.js'
-  /** Subresource Integrity (sha384) do arquivo em `SCALAR_CDN`. */
+  /** Subresource Integrity (sha384) of the file in `SCALAR_CDN`. */
   static readonly SCALAR_INTEGRITY = 'sha384-hwB9WroDTpZaI38gr+u9CXA6ksz5gUYgD2GxXazKl/agT1L2GWUiRFWGJYNiFu4Q'
 
   static readonly DEFAULTS = {
     enabled: true,
     jsonPath: '/openapi.json',
     docsPath: '/docs',
-    errorResponses: true
+    errorResponses: true,
+    autoSecurity: true
   } as const satisfies OpenApiConfig
 
-  /** Cabeçalhos padrão dos dois endpoints (OWASP Secure Headers). */
+  /** Default headers of both endpoints (OWASP Secure Headers). */
   static readonly DEFAULT_HEADERS: Readonly<OpenApiHeaders> = {
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-cache'
   }
 
-  /** Cabeçalhos padrão extras da página de docs (a CSP é montada pelo serviço). */
+  /** Extra default headers of the docs page (the CSP is built by the service). */
   static readonly DEFAULT_DOCS_HEADERS: Readonly<OpenApiHeaders> = {
     'Referrer-Policy': 'no-referrer'
   }
@@ -50,7 +51,7 @@ export class OpenApiOptions {
       docs: {
         title: docs.title ?? info.title,
         cdn,
-        // O hash embutido só vale para o arquivo fixado.
+        // The embedded hash only applies to the pinned file.
         integrity: docs.integrity ?? (cdn === OpenApiOptions.SCALAR_CDN ? OpenApiOptions.SCALAR_INTEGRITY : false),
         specUrl: docs.specUrl,
         nonce: docs.nonce,
@@ -59,23 +60,24 @@ export class OpenApiOptions {
       },
       errorResponses: config.errorResponses ?? DEFAULTS.errorResponses,
       exclude: (config.exclude ?? []).map((pattern) => OpenApiOptions.#stateless(pattern)),
-      convertSchema: config.convertSchema
+      convertSchema: config.convertSchema,
+      autoSecurity: config.autoSecurity ?? DEFAULTS.autoSecurity
     }
   }
 
-  /** `g`/`y` tornam `RegExp.test` dependente de `lastIndex`: removidos. */
+  /** `g`/`y` make `RegExp.test` depend on `lastIndex`: removed. */
   static #stateless(pattern: string | RegExp): string | RegExp {
     if (typeof pattern === 'string' || !/[gy]/.test(pattern.flags)) return pattern
     return new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
   }
 
-  /** `false` desativa; senão normaliza para `/x` sem barra final. */
+  /** `false` turns it off; otherwise normalizes to `/x` without a trailing slash. */
   static #path(value: string | false | undefined, fallback: string): string | false {
     if (value === false) return false
     return OpenApiOptions.normalizePath(value ?? fallback)
   }
 
-  /** `docs/` → `/docs`; `/` continua `/`. */
+  /** `docs/` → `/docs`; `/` stays `/`. */
   static normalizePath(path: string): string {
     const trimmed = path.replace(/\/+$/, '')
     return trimmed.startsWith('/') ? trimmed : `/${trimmed}`

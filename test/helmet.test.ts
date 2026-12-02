@@ -7,13 +7,13 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { MixinConflictError, Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { Method, type AnyRouter, RouteInspector } from '../packages/router/src/index'
 import { HelmetResponse } from '../plugins/helmet/src/controllers/HelmetResponse'
 import { HelmetRuntime } from '../plugins/helmet/src/controllers/HelmetRuntime'
 import * as helmet from '../plugins/helmet/src/index'
 import defaultExport, { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, helmetPlugin, type HelmetOptions } from '../plugins/helmet/src/index'
 
-// Bun: o `raw` dos testes é um `Request` web, exatamente o tipo cru do runtime Bun.
+// Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
 const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
 
 let warn: Mock<Logger['warn']>
@@ -35,6 +35,10 @@ const routes = () => [
   ok,
   new Method({ path: '/boom' }).handler(() => { throw new Error('boom') }),
   new Method({ path: '/valid', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
+  // Target style: verb via `.type()`; the path stays because the test does not use fs.
+  new Method({ path: '/typed' }).type(Method.POST).schema(z.object({ name: z.string() }))
+    .helmet({ xFrameOptions: false })
+    .handler(({ response }) => response.success({ ok: true })),
   new Method({ path: '/own' }).handler(({ response }) => response
     .setHeader('Content-Security-Policy', 'default-src https:')
     .setHeader('x-frame-options' as 'X-Frame-Options', 'DENY')
@@ -56,7 +60,7 @@ const routes = () => [
   new Method({ path: '/stream-nonce' }).handler(({ response }) => response
     .setHeader('Content-Type', 'text/html')
     .stream((async function * () {
-      // Primeira leitura do nonce só dentro do stream, depois dos cabeçalhos.
+      // First read of the nonce only inside the stream, after the headers.
       yield `<script nonce="${response.cspNonce}"></script>`
     })())),
   new Method({ path: '/off-nonce' }).helmet(false).handler(({ response }) => response.success({ n: response.cspNonce ?? null })),
@@ -130,10 +134,10 @@ const json = { method: 'POST', headers: { 'content-type': 'application/json' } }
 const lower = (record: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(record).map(([k, v]) => [k.toLowerCase(), v]))
 
 /**
- * Defaults do helmet v8 escritos à mão (helmetjs/helmet v8.x, `index.ts` e
- * `middlewares/content-security-policy/index.ts`): não comparamos o plugin com
- * o próprio `HelmetHeaders.DEFAULTS`. Cópia única: test/helmet-policy.test.ts usa
- * `HelmetHeaders.DEFAULTS`, cuja paridade é verificada aqui.
+ * Helmet v8 defaults written by hand (helmetjs/helmet v8.x, `index.ts` and
+ * `middlewares/content-security-policy/index.ts`): we do not compare the plugin with
+ * its own `HelmetHeaders.DEFAULTS`. Single copy: test/helmet-policy.test.ts uses
+ * `HelmetHeaders.DEFAULTS`, whose parity is verified here.
  */
 const HELMET_V8: Readonly<Record<string, string>> = {
   'Content-Security-Policy': 'default-src \'self\';base-uri \'self\';font-src \'self\' https: data:;form-action \'self\';frame-ancestors \'self\';img-src \'self\' data:;object-src \'none\';script-src \'self\';script-src-attr \'none\';style-src \'self\' https: \'unsafe-inline\';upgrade-insecure-requests',
@@ -150,12 +154,12 @@ const HELMET_V8: Readonly<Record<string, string>> = {
   'X-XSS-Protection': '0'
 }
 
-/** Todos os cabeçalhos do helmet presentes (com os valores padrão do helmet v8). */
+/** All helmet headers present (with the helmet v8 default values). */
 function expectDefaults(headers: Headers) {
   for (const [name, value] of Object.entries(HELMET_V8)) expect(headers.get(name)).toBe(value)
 }
 
-/** Nenhum cabeçalho do helmet presente. */
+/** No helmet header present. */
 function expectNone(headers: Headers) {
   for (const name of Object.keys(HELMET_V8)) expect(headers.get(name)).toBeNull()
 }
@@ -284,6 +288,16 @@ describe('helmet plugin: headers on every response', () => {
     expectDefaults(boom.headers)
   })
 
+  test('route built with .type(Method.POST) + .helmet()', async () => {
+    const app = await listen(makeApp())
+    const okRes = await call(app, '/typed', { ...json, body: JSON.stringify({ name: 'a' }) })
+    expect(okRes.status).toBe(200)
+    expect(okRes.headers.get('x-frame-options')).toBeNull()
+    expect(okRes.headers.get('x-content-type-options')).toBe('nosniff')
+    expect((await call(app, '/typed', { ...json, body: JSON.stringify({ name: 1 }) })).status).toBe(422)
+    expect((await call(app, '/typed')).status).not.toBe(200)
+  })
+
   test('short-circuits by plugins before and after helmet', async () => {
     const before = Plugin.create({ name: 'gate' }).on('onRequest', ({ instance, request }) => {
       if (request.getPathname() === '/custom') return new (instance.classes.get(AsterResponse))().status(401).send('no')
@@ -294,7 +308,7 @@ describe('helmet plugin: headers on every response', () => {
     const app = await listen(makeApp({}, { before: [before as AnyPlugin], after: [after as AnyPlugin] }))
     const gated = await call(app, '/custom')
     expect(gated.status).toBe(401)
-    // O `onRequest` do helmet não rodou: vale a política do app, não a da rota.
+    // Helmet's `onRequest` did not run: the app policy applies, not the route's.
     expectDefaults(gated.headers)
     const limited = await call(app, '/hello')
     expect(limited.status).toBe(429)
@@ -335,7 +349,7 @@ describe('helmet plugin: X-Powered-By', () => {
 
   test('a real node:http ServerResponse: X-Powered-By set before the handler (as Express does) is removed', async () => {
     const dispatchTo = async (app: AnyAsterflow, path: string) => {
-      // Socket nunca conectado: o ServerResponse só guarda cabeçalhos e corpo.
+      // Socket never connected: the ServerResponse only stores headers and body.
       const res = new ServerResponse(new IncomingMessage(new Socket()))
       res.setHeader('X-Powered-By', 'Express')
       await driverOf(app).dispatch(makeRequest(app, path), (r) => r.toServerResponse(res))
@@ -380,7 +394,7 @@ describe('helmet plugin: X-Powered-By', () => {
     const { head, removeHeader } = await callNode(app, '/strip-powered')
     expect(head.headers['x-powered-by']).toBeUndefined()
     expect(removeHeader).toHaveBeenCalledWith('x-powered-by')
-    // As outras rotas seguem a config do app.
+    // The other routes follow the app config.
     expect((await call(app, '/powered')).headers.get('x-powered-by')).toBe('PHP/5')
   })
 })
@@ -484,7 +498,7 @@ describe('helmet plugin: nonce', () => {
     const { n } = await web.json() as { n: string }
     expect(n).toMatch(/^[A-Za-z0-9+/]{22}==$/)
     expect(headers.get('content-security-policy')).toContain(`;script-src 'self' 'nonce-${n}';`)
-    // Outras rotas do mesmo app não têm nonce.
+    // Other routes of the same app have no nonce.
     expect((await call(app, '/nonce')).response.cspNonce).toBeUndefined()
   })
 
@@ -551,7 +565,7 @@ describe('helmet plugin: nonce', () => {
     }
     expect(headers.get('content-security-policy')).toContain(`'nonce-${nonce}'`)
     expect(headers.get('content-security-policy')!.match(/nonce-/g)).toHaveLength(1)
-    // Handler wins também na reserialização: o CSP próprio da rota '/own' continua.
+    // Handler wins on reserialization too: route '/own''s own CSP stays.
     const own = (await call(app, '/own')).response
     expect(own.toResponse().headers.get('content-security-policy')).toBe('default-src https:')
     expect(own.getOutgoing().headers.get('content-security-policy')).toBe('default-src https:')
@@ -615,7 +629,7 @@ describe('helmet plugin: per-route', () => {
 
   test('a non-object route value set via extend() after listen() is memoized: logged once, app policy used', async () => {
     const app = await listen(makeApp())
-    app.controller(new Method({ path: '/late-true' }).extend({ helmet: true as never }).handler(({ response }) => response.success({})))
+    app.controller(RouteInspector.extend(new Method({ path: '/late-true' }), { helmet: true as never }).handler(({ response }) => response.success({})))
     for (let i = 0; i < 3; i++) expectDefaults((await call(app, '/late-true')).headers)
     expect(error).toHaveBeenCalledTimes(1)
   })
@@ -625,7 +639,7 @@ describe('helmet plugin: per-route', () => {
     const forSpy = spyOn(HelmetPolicy, 'for')
     try {
       for (let i = 0; i < 2; i++) expect((await call(app, '/custom')).headers.get('x-frame-options')).toBeNull()
-      // Um único cache (o de `HelmetPolicy.for`): sempre a mesma instância compilada no `listen()`.
+      // A single cache (the one in `HelmetPolicy.for`): always the same instance compiled at `listen()`.
       const results = forSpy.mock.results.map((result) => result.value as unknown)
       expect(results).toHaveLength(2)
       expect(results[0]).toBeInstanceOf(HelmetPolicy)
@@ -638,7 +652,7 @@ describe('helmet plugin: per-route', () => {
   test('handle() ignores a missing router and a response from no helmet app', () => {
     const response = new AsterResponse().success({ ok: true })
     HelmetRuntime.handle({ router: undefined, response })
-    const entry = { path: '/x', route: { extensions: { helmet: { xFrameOptions: false } } } }
+    const entry = { path: '/x', definition: { extensions: { helmet: { xFrameOptions: false } } } }
     HelmetRuntime.handle({ router: entry as never, response })
     expect(HelmetRuntime.policyOf(response)).toBeNull()
     expect(response.toResponse().headers.get('x-frame-options')).toBeNull()
@@ -657,7 +671,7 @@ describe('helmet plugin: per-route', () => {
 
   test('decorations come from HelmetRuntime.DECORATIONS and are not options', async () => {
     expect(Object.keys(HelmetRuntime.DECORATIONS)).toEqual(['creator', 'version'])
-    // Se uma decoração vazasse para as opções, o `listen()` falharia com "unknown option".
+    // If a decoration leaked into the options, `listen()` would fail with "unknown option".
     await expect(listen(makeApp())).resolves.toBeDefined()
   })
 })

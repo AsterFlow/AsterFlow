@@ -1,56 +1,119 @@
-// `Router`: agrupador com prefixo + middlewares herdados pelas rotas filhas.
-// Uso: `const users = new Router({ path: '/users', use: [auth] })` e
-// `export default users.type(Method.GET).handler(...)`.
+// `Router`: grouping with a prefix + middlewares inherited by the child routes.
 import type { Responders } from '@asterflow/response'
 import { MethodClass } from './Method'
-import type { MethodKeys, NormalizeMethods, Route } from '../types/method'
-import type { AnyMiddleware } from '../types/mindleware'
-import type { AnyRouter, JoinRouterPath, NormalizeRouterPrefix, RouterOptions } from '../types/router'
+import { LegacyForm } from './LegacyForm'
+import { MiddlewareList } from './MiddlewareList'
+import { RouteState } from './RouteState'
+import type { MutableRouteState, RouterProps } from '../types/inspect'
+import type { MethodKeys } from '../types/method'
+import type { AnyMiddleware } from '../types/middleware'
+import type { AnyRouter, NormalizeRouterPrefix, RouterOptions, RouterPathRoute, RouterTypeRoute } from '../types/router'
+import { describe } from '../utils/describe'
 import { joinRoutePath } from '../utils/path'
 
+/**
+ * Group of routes with a common prefix and common middlewares. Its routes are the last
+ * step of each chain started with `type()` or `path()`, and the ones given to `controller()`.
+ */
 export class Router<
   const Prefix extends string = string,
   const Middlewares extends readonly AnyMiddleware[] = [],
   const Responder extends Responders = Responders,
+  const Routes extends readonly AnyRouter[] = [],
 > {
-  name?: string
-  description?: string
-  readonly prefix!: NormalizeRouterPrefix<Prefix>
-  readonly middlewares!: Middlewares
-  /** Rotas criadas por `.type()`/`.path()`, registradas pelo core. */
-  readonly routes: AnyRouter[] = []
-  /** Rotas de `.path(sub)`: re-basadas quando o prefixo muda em `mount()`. */
-  readonly #children: [route: MethodClass, sub: string][] = []
-
-  constructor({ path, name, description, use }: RouterOptions<Prefix, Middlewares> = {}) {
-    Object.assign(this, { name, description, middlewares: [use ?? []].flat() })
-    this.#setPrefix(path ?? '')
+  static {
+    LegacyForm.removedFactories(this, 'Router', ['create', 'builder'], '`new Router({ path: \'/users\' }).path(\'/:id\').type(\'get\').handler(fn)`')
   }
 
-  /** Rota do grupo sem path próprio (com `@asterflow/fs`, o path vem do arquivo). */
-  type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): MethodClass<Route<{ methods: NormalizeMethods<K>, middlewares: Middlewares, responder: Responder }>>
+  /** `true` for the routers of any copy of this package (an ESM app may load a CommonJS plugin). */
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return this === Router ? RouteState.router(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
+  }
+
+  /** Type only: prefix, middlewares and the tuple given to `controller()` (routes started with `path()`/`type()` are not in it). */
+  declare readonly [RouterProps]: { prefix: NormalizeRouterPrefix<Prefix>, middlewares: Middlewares, routes: Routes }
+
+  /**
+   * @param options - Prefix, name, description, middlewares and `controllers` (all optional).
+   * @throws {TypeError} For the 2.x form `new Router({ methods: { ... } })`, an invalid middleware or an invalid controller.
+   */
+  constructor(options?: RouterOptions<Prefix, Middlewares, Routes>)
+  constructor(...args: [options?: RouterOptions<Prefix, Middlewares, Routes>]) {
+    LegacyForm.checkRouter(args)
+    const options = args[0] ?? {}
+    const { path, name, description, controllers = [] } = options
+    RouteState.setRouter(this, { prefix: path ? joinRoutePath(path, '') : '', name, description, middlewares: MiddlewareList.option('new Router({ use })', options), routes: [] })
+    this.controller(...controllers)
+  }
+
+  /**
+   * Adds finished routes and other groups to this group, under its prefix and after its
+   * middlewares. The routes are copied with the path and middlewares they already have, so the
+   * same route can be in several groups. A group is closed by this call: a route added to it
+   * later would be in no app, so it throws.
+   *
+   * @param routes - Routes (`Method`) and groups (`Router`).
+   * @returns This group.
+   * @throws {TypeError} For any other value, a group without routes and the group itself.
+   * @example
+   * ```ts
+   * export default new Router({ path: '/users' }).controller(listUsers, createUser)
+   * ```
+   */
+  controller<const Added extends readonly AnyRouter[]>(...routes: Added): Router<Prefix, Middlewares, Responder, readonly [...Routes, ...Added]>
+  controller(...routes: readonly AnyRouter[]): unknown {
+    RouteState.assertOpen(RouteState.router(this)!)
+    for (const [index, entry] of routes.entries()) {
+      if (RouteState.route(entry)) {
+        this.#attach(entry)
+        continue
+      }
+      const nested = RouteState.router(entry)
+      const where = `Router.controller(...): the entry at position ${index}`
+      if (!nested) throw new TypeError(`${where} is ${describe(entry)}${entry === undefined ? ' (a circular import?)' : ''}. Expected a route (\`Method\`) or a \`Router\``)
+      if (nested === RouteState.router(this)) throw new TypeError(`${where} is the group itself`)
+      if (nested.routes.length === 0) throw new TypeError(`${where} is a Router without routes: add its routes before it is attached`)
+      nested.attached = true
+      for (const route of nested.routes) this.#attach(route)
+    }
+    return this
+  }
+
+  /** Group route without its own path (with `@asterflow/fs`, the path comes from the file). */
+  type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): RouterTypeRoute<K, Middlewares, Responder>
   type(key: MethodKeys | readonly MethodKeys[]): unknown {
-    const method = new MethodClass({ use: this.middlewares }).type(key)
-    this.routes.push(method)
-    return method
+    return this.#add(MethodClass.type(key), {})
   }
 
-  /** Rota em `prefixo/sub`, partindo de `GET`, com os middlewares do grupo. */
-  path<const Sub extends string>(sub: Sub): MethodClass<Route<{ path: JoinRouterPath<Prefix, Sub>, middlewares: Middlewares, responder: Responder }>>
+  /** Route at `prefix/sub`, starting from `GET`, with the group middlewares. */
+  path<const Sub extends string>(sub: Sub): RouterPathRoute<Prefix, Sub, Middlewares, Responder>
   path(sub: string): unknown {
-    const method = new MethodClass({ path: joinRoutePath(this.prefix, sub), use: this.middlewares })
-    this.routes.push(method)
-    this.#children.push([method, sub])
-    return method
+    return this.#add(new MethodClass(), { path: joinRoutePath(RouteState.router(this)!.prefix, sub), subPath: sub })
   }
 
-  /** Prefixo derivado do arquivo (`@asterflow/fs`), aplicado só se o grupo não declarou um. */
-  mount(path: string): void {
-    if (!this.prefix) this.#setPrefix(path)
+  /** Adds a copy of `route` under the prefix and the middlewares of this group. */
+  #attach(route: object): void {
+    const group = RouteState.router(this)!
+    const state = RouteState.route(route)!
+    // A route without a path answers at the path of the group it came from.
+    const own = state.path || state.group?.prefix || ''
+    const copy: object = Object.create(Object.getPrototypeOf(route))
+    RouteState.setRoute(copy, {
+      ...state,
+      path: group.prefix ? joinRoutePath(group.prefix, own) : own,
+      subPath: own,
+      middlewares: [...group.middlewares, ...state.middlewares],
+      extensions: { ...state.extensions },
+      group
+    })
+    group.routes.push(copy)
   }
 
-  #setPrefix(path: string) {
-    Object.assign(this, { prefix: path && joinRoutePath(path, '') })
-    for (const [route, sub] of this.#children) route.path = joinRoutePath(this.prefix, sub)
+  #add(base: object, patch: Partial<MutableRouteState>): object {
+    const group = RouteState.router(this)!
+    RouteState.assertOpen(group)
+    const route = RouteState.derive(base, { ...patch, middlewares: group.middlewares, group })
+    group.routes.push(route)
+    return route
   }
 }

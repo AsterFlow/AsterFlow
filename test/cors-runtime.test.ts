@@ -10,8 +10,8 @@ import type { AnyAdapter, Runtime } from '../packages/adapter/src/types/adapter'
 import { Method } from '../packages/router/src/index'
 import { corsPlugin } from '../plugins/cors/src/index'
 
-// Servidores reais (porta 0) em cada runtime: confirma que o `onSend` final
-// cobre o caminho de envio nativo de Node, Express, Fastify e Bun, não só um transporte simulado.
+// Real servers (port 0) on each runtime: the final `onSend` covers the native send path
+// of Node, Express, Fastify and Bun, not only a simulated transport.
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const fn of cleanup.splice(0)) await fn()
 })
 
-/** App visto sem o runtime concreto (os testes percorrem os quatro adapters). */
+/** App seen without its concrete runtime (the tests go through the four adapters). */
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
@@ -92,7 +92,7 @@ describe.each(targets)('cors over a real $name server', (target) => {
     expect(res.status).toBe(204)
     expect(await res.text()).toBe('')
     expect(res.headers.get('content-type')).toBeNull()
-    // Um cabeçalho duplicado chegaria como "a, a" pelo `Headers` do fetch.
+    // A duplicated header would arrive as "a, a" through the `Headers` of fetch.
     expect(res.headers.get('access-control-allow-origin')).toBe('https://a.test')
     expect(res.headers.get('access-control-allow-credentials')).toBe('true')
     expect(res.headers.get('access-control-allow-headers')).toBe('x-a')

@@ -1,6 +1,6 @@
 import type { CookieErrorCode } from '../types/cookie'
 
-/** Erro de configuração/uso de cookies (nome inválido, atributo inválido, segredo ausente...). */
+/** Cookie configuration/usage error (invalid name, invalid attribute, missing secret...). */
 export class CookieError extends Error {
   override readonly name = 'CookieError'
 

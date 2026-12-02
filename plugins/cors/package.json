@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/cors",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Spec-compliant CORS for AsterFlow: origin allowlist, credentials, preflight handling and Vary on every response.",
   "keywords": [
     "asterflow",
@@ -37,11 +37,14 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

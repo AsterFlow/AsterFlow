@@ -1,9 +1,4 @@
-interface Signature {
-  mimeType: string
-  bytes: readonly number[]
-  /** Byte offset the signature starts at. Defaults to 0. */
-  offset?: number
-}
+import type { Signature } from '../types/sniffContentType'
 
 // Ordered by how likely an API is to actually return them; checked top to
 // bottom, first match wins.

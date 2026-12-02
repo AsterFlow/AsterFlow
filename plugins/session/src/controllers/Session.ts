@@ -1,29 +1,16 @@
-import type { RegenerateOptions, SessionData } from '../types/session'
+import type { RegenerateOptions, SessionData, SessionInit } from '../types/session'
 import { SessionError } from './SessionError'
 
-/** Estado inicial de uma `Session` (montado pelo `SessionManager`). */
-export interface SessionInit<D extends object> {
-  id: string
-  data: Partial<D>
-  createdAt: number
-  expiresAt: number
-  /** `true`: o ID não veio do store (sessão nova). */
-  isNew: boolean
-  generateId: () => string
-  /** @internal Recebe cada ID que deixou de valer (regenerate/destroy); o manager o remove do store no `onSend`. */
-  onStale?: (id: string) => void
-}
-
-/** Chaves que nunca entram nos dados (prototype pollution via JSON/`assign`). */
+/** Keys that never enter the data (prototype pollution via JSON/`assign`). */
 const UNSAFE_KEYS: ReadonlySet<PropertyKey> = new Set(['__proto__', 'constructor', 'prototype'])
 
 /**
- * A sessão de uma requisição (`await request.session()`).
+ * The session of a request (`await request.session()`).
  *
- * Mutações rasas (`set`/`delete`/`assign`) marcam a sessão como modificada;
- * mutações aninhadas (`session.get('cart').push(x)`) não são detectadas: chame
- * `markModified()`. Mudanças no store (`regenerate`/`destroy`/salvar) só
- * acontecem no fim da requisição (`onSend`). O ID nunca aparece em `toJSON()`.
+ * Shallow mutations (`set`/`delete`/`assign`) mark the session as modified;
+ * nested mutations (`session.get('cart').push(x)`) are not detected: call
+ * `markModified()`. Store changes (`regenerate`/`destroy`/save) only
+ * happen at the end of the request (`onSend`). The ID never shows up in `toJSON()`.
  */
 export class Session<D extends object = SessionData> {
   #id: string
@@ -34,6 +21,7 @@ export class Session<D extends object = SessionData> {
   #modified = false
   #destroyed = false
   #touched = false
+  readonly #saveUninitialized: boolean
   readonly #generateId: () => string
   readonly #onStale: (id: string) => void
 
@@ -43,6 +31,7 @@ export class Session<D extends object = SessionData> {
     this.#createdAt = init.createdAt
     this.#expiresAt = init.expiresAt
     this.#isNew = init.isNew
+    this.#saveUninitialized = init.saveUninitialized ?? false
     this.#generateId = init.generateId
     this.#onStale = init.onStale ?? (() => {})
   }
@@ -63,7 +52,15 @@ export class Session<D extends object = SessionData> {
     return this.#destroyed
   }
 
-  /** `touch()` foi chamado (renova cookie e TTL nesta resposta). */
+  /**
+   * `true` if the next request will find this session: it came from the store or has
+   * something to save (in a response that is not a 5xx). Until then `id` is provisional.
+   */
+  get isPersistent(): boolean {
+    return !this.#destroyed && (!this.#isNew || this.#modified || this.#saveUninitialized)
+  }
+
+  /** `touch()` was called (renews cookie and TTL on this response). */
   get isTouched(): boolean {
     return this.#touched
   }
@@ -72,12 +69,12 @@ export class Session<D extends object = SessionData> {
     return this.#createdAt
   }
 
-  /** Prazo do registro como foi carregado (o novo prazo só existe depois do `onSend`). */
+  /** Idle deadline written with the record that was loaded (the new one only exists after `onSend`). */
   get expiresAt(): number {
     return this.#expiresAt
   }
 
-  /** Cópia rasa congelada dos dados (use `set`/`assign` para alterar). */
+  /** Frozen shallow copy of the data (use `set`/`assign` to change it). */
   get data(): Readonly<Partial<D>> {
     return Object.freeze({ ...this.#data })
   }
@@ -106,7 +103,7 @@ export class Session<D extends object = SessionData> {
     return true
   }
 
-  /** Copia as chaves próprias de `partial` (ignora `__proto__`/`constructor`/`prototype`). */
+  /** Copies the own keys of `partial` (ignores `__proto__`/`constructor`/`prototype`). */
   assign(partial: Partial<D>): this {
     this.#writable()
     Session.#copy(this.#data, partial)
@@ -114,14 +111,14 @@ export class Session<D extends object = SessionData> {
     return this
   }
 
-  /** Força o salvamento (após mutar um valor aninhado). */
+  /** Forces the save (after mutating a nested value). */
   markModified(): this {
     this.#writable()
     this.#modified = true
     return this
   }
 
-  /** Renova cookie e TTL nesta resposta, mesmo sem `rolling`. */
+  /** Renews cookie and TTL on this response, even without `rolling`. */
   touch(): this {
     this.#writable()
     this.#touched = true
@@ -129,12 +126,13 @@ export class Session<D extends object = SessionData> {
   }
 
   /**
-   * Troca o ID (proteção contra session fixation; chame no login/troca de
-   * privilégio). Síncrono: o ID antigo sai do store e o novo é gravado no fim
-   * da requisição. O prazo absoluto continua o mesmo, salvo `resetAbsolute`.
-   * `{ keep: false }` também limpa os dados.
-   * Atenção: se a resposta terminar em 5xx (sem `saveOnError`), o ID antigo já
-   * foi removido e o novo não é gravado — a sessão termina (fail-safe, OWASP).
+   * Replaces the ID (protection against session fixation; call it on login/privilege
+   * change). Synchronous: the old ID leaves the store and the new one is written at the end
+   * of the request. The absolute deadline stays the same, unless `resetAbsolute`.
+   * `{ keep: false }` also clears the data.
+   * Other requests still running with the old ID can no longer save it.
+   * Note: if the response ends in a 5xx (without `saveOnError`), the old ID was already
+   * removed and the new one is not written — the session ends (fail-safe, OWASP).
    */
   regenerate(options: RegenerateOptions = {}): this {
     this.#writable()
@@ -147,7 +145,7 @@ export class Session<D extends object = SessionData> {
     return this
   }
 
-  /** Invalida a sessão (logout): o store e o cookie são limpos no fim da requisição. */
+  /** Invalidates the session (logout): the store and the cookie are cleared at the end of the request. */
   destroy(): void {
     if (this.#destroyed) return
     if (!this.#isNew) this.#onStale(this.#id)
@@ -163,7 +161,7 @@ export class Session<D extends object = SessionData> {
     if (this.#destroyed) throw new SessionError('Session was destroyed', 'DESTROYED')
   }
 
-  /** Objeto sem prototype com as chaves seguras de `source`. */
+  /** Prototype-less object with the safe keys of `source`. */
   static #sanitize<T extends object>(source: T): T {
     return Session.#copy(Object.create(null) as T, source)
   }

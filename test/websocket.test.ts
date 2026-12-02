@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { WebSocketTestHelpers } from './websocket-helpers'
-import { t } from '@caeljs/tsh'
 import express from 'express'
 import fastify from 'fastify'
 import { IncomingMessage, Server as HttpServerClass, type Server as HttpServer } from 'http'
 import { EventEmitter } from 'events'
+import { c } from 'kfg'
 import { connect, Socket, type AddressInfo } from 'net'
 import { Duplex } from 'stream'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
+import { z as z4 } from 'zod4'
 import { AsterFlow, ErrorLog, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
@@ -25,12 +26,15 @@ import {
   type AnyWebSocketRouteOptions,
   type WebSocketConfig
 } from '../plugins/websocket/src/index'
-// Internos (fora do barrel público).
+// Internals (outside the public barrel).
 import { Heartbeat } from '../plugins/websocket/src/controllers/Heartbeat'
 import { WebSocketHandshake } from '../plugins/websocket/src/controllers/WebSocketHandshake'
-import { WebSocketMessage, type WebSocketMessageSchema } from '../plugins/websocket/src/controllers/WebSocketMessage'
-import { WebSocketRouter, type WebSocketCoreMatch, type WebSocketRouteMatch } from '../plugins/websocket/src/controllers/WebSocketRouter'
-import { NodeTransport, type WebSocketTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
+import { WebSocketMessage } from '../plugins/websocket/src/controllers/WebSocketMessage'
+import { WebSocketRouter } from '../plugins/websocket/src/controllers/WebSocketRouter'
+import { NodeTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
+import { RawResponse } from '../plugins/websocket/src/controllers/RawResponse'
+import type { WebSocketCoreMatch, WebSocketRouteMatch } from '../plugins/websocket/src/types/websocketRouter'
+import type { WebSocketTransport } from '../plugins/websocket/src/types/websocketTransport'
 import { WebSocketUpgrader } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
 
 class MemoryLogger extends Logger {
@@ -51,7 +55,7 @@ const KEY = 'dGhlIHNhbXBsZSBub25jZQ=='
 
 const until = WebSocketTestHelpers.until.bind(WebSocketTestHelpers)
 
-/** Cliente `ws` que guarda mensagens e o fechamento. */
+/** `ws` client that stores messages and the close. */
 class Client {
   readonly messages: string[] = []
   readonly socket: WebSocket
@@ -80,7 +84,7 @@ class Client {
   send(data: string | Uint8Array) { this.socket.send(data) }
 }
 
-/** Pedido de upgrade cru; devolve tudo que o servidor escreveu. */
+/** Raw upgrade request; returns everything the server wrote. */
 function raw(port: number, request: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = connect(port, '127.0.0.1', () => socket.write(request))
@@ -106,7 +110,7 @@ afterEach(async () => {
 const handlerErrors: string[] = []
 const bigSends: string[] = []
 const echoSchema = z.object({ text: z.string() })
-/** Libera o `open` da rota `/slow` (sem timers). */
+/** Releases the `/slow` route's `open` (no timers). */
 const slowGate = { release: () => {}, promise: Promise.resolve() }
 function resetSlowGate() { slowGate.promise = new Promise<void>((resolve) => { slowGate.release = resolve }) }
 
@@ -135,8 +139,12 @@ function routes() {
       message(conn, data) { conn.send(typeof data === 'string' ? `text:${data}` : data) }
     }),
     new Method({ path: '/hybrid' }).ws({ open(conn) { conn.send('ws') } }).handler(({ response }) => response.success({ http: true })),
-    new Method({ path: '/tsh' }).ws({
-      schema: t.object({ n: t.number() }),
+    new Method({ path: '/kfg' }).ws({
+      schema: c.object({ n: c.number() }),
+      message(conn, data) { conn.json({ double: data.n * 2 }) }
+    }),
+    new Method({ path: '/zod4' }).ws({
+      schema: z4.object({ n: z4.number() }),
       message(conn, data) { conn.json({ double: data.n * 2 }) }
     }),
     new Method({ path: '/auth-error' }).ws({ upgrade() { throw new Error('auth exploded') } }),
@@ -145,7 +153,7 @@ function routes() {
     new Method({ path: '/slow' }).ws<undefined, { ready: boolean }>({
       upgrade: () => ({ ready: false }),
       async open(conn) {
-        // Só termina depois de a mensagem 'a' chegar: prova que ela espera o open
+        // Only finishes after message 'a' arrives: proves it waits for open
         await slowGate.promise
         conn.data.ready = true
       },
@@ -187,7 +195,7 @@ function makeApp(driver: AnyAdapter, config: Partial<WebSocketConfig> = {}, logg
   return app
 }
 type LooseApp = ReturnType<typeof makeApp>
-/** `listen` com os argumentos do adapter de cada alvo (express/fastify recebem a instância do framework). */
+/** `listen` with each target's adapter arguments (express/fastify receive the framework instance). */
 const listenWith = (app: LooseApp, ...args: unknown[]) => Reflect.apply(app.listen, app, args) as Promise<void>
 
 const portOf = (app: LooseApp) => ((app.driver.server as HttpServer).address() as AddressInfo).port
@@ -214,14 +222,14 @@ describe.each(nodeTargets)('websocket on $name', (target) => {
 
     const version = await raw(port, handshake('/chat/a', { 'Sec-WebSocket-Version': '8' }))
     expect(version).toStartWith('HTTP/1.1 426 Upgrade Required')
-    expect(version).toContain('Sec-WebSocket-Version: 13')
+    expect(version.toLowerCase()).toContain('sec-websocket-version: 13')
     const key = await raw(port, handshake('/chat/a', { 'Sec-WebSocket-Key': 'short' }))
     expect(key).toStartWith('HTTP/1.1 400 Bad Request')
     expect(key).toContain('"code":"WS_INVALID_KEY"')
     expect(await raw(port, handshake('/origin', { Origin: 'https://evil.example' }))).toStartWith('HTTP/1.1 403 Forbidden')
     const unauthorized = await raw(port, handshake('/chat/a', { 'x-deny': '1' }))
     expect(unauthorized).toStartWith('HTTP/1.1 401 Unauthorized')
-    expect(unauthorized).toContain('WWW-Authenticate: Bearer')
+    expect(unauthorized.toLowerCase()).toContain('www-authenticate: bearer')
     expect(await raw(port, handshake('/auth-error'))).toStartWith('HTTP/1.1 500 Internal Server Error')
     const custom = await raw(port, handshake('/forbidden'))
     expect(custom).toStartWith('HTTP/1.1 403 Forbidden')
@@ -253,8 +261,8 @@ describe.each(nodeTargets)('websocket on $name', (target) => {
     const app = makeApp(target.driver)
     await target.listen(app)
     const port = portOf(app)
-    // Nenhum handler assume o upgrade: hoje o core responde 426 (o Bun dá 404).
-    // Aceita os dois para não quebrar quando o core passar a responder 404.
+    // No handler takes over the upgrade: today the core answers 426 (Bun gives 404).
+    // Accepts both so it does not break when the core starts answering 404.
     const missing = await raw(port, handshake('/missing'))
     expect(missing).toMatch(/^HTTP\/1\.1 (404|426)/)
     const plain = await raw(port, handshake('/plain'))
@@ -285,7 +293,7 @@ describe('websocket on node (behaviour)', () => {
     const badShape = new Client(`${url}/chat/a`)
     await badShape.next()
     badShape.send(JSON.stringify({ text: 1 }))
-    // Motivo fixo: o erro do schema não vaza para o cliente.
+    // Fixed reason: the schema error does not leak to the client.
     expect(await badShape.closed).toEqual({ code: 1007, reason: 'Invalid message' })
 
     const binary = new Client(`${url}/chat/a`)
@@ -312,11 +320,14 @@ describe('websocket on node (behaviour)', () => {
     expect(logger.lines.some((line) => line.includes('async boom'))).toBe(true)
     expect(handlerErrors).toContain('boom')
 
-    const tsh = new Client(`${url}/tsh`)
-    await tsh.opened
-    tsh.send(JSON.stringify({ n: 21 }))
-    expect(await tsh.next()).toEqual(['{"double":42}'])
-    tsh.socket.close()
+    for (const path of ['/kfg', '/zod4']) {
+      const client = new Client(`${url}${path}`)
+      await client.opened
+      client.send(JSON.stringify({ n: 21 }))
+      expect(await client.next()).toEqual(['{"double":42}'])
+      client.send(JSON.stringify({ n: 'x' }))
+      expect(await client.closed).toEqual({ code: 1007, reason: 'Invalid message' })
+    }
   })
 
   test('invalidMessage: \'error\' sends an error frame and keeps the socket open', async () => {
@@ -327,11 +338,11 @@ describe('websocket on node (behaviour)', () => {
     client.send('{nope')
     expect(JSON.parse((await client.next())[0]!)).toEqual({ error: 'INVALID_MESSAGE', message: 'Invalid JSON' })
     client.send(JSON.stringify({ text: 1 }))
-    const invalid = JSON.parse((await client.next())[0]!) as { error: string, message: string, issues: Array<{ path: unknown[], message: string }> }
+    const invalid = JSON.parse((await client.next())[0]!) as { error: string, message: string, issues: Array<{ path: unknown[] }> }
     expect(invalid).toMatchObject({ error: 'INVALID_MESSAGE', message: 'Invalid message' })
     expect(invalid.issues).toHaveLength(1)
     expect(invalid.issues[0]!.path).toEqual(['text'])
-    expect(typeof invalid.issues[0]!.message).toBe('string')
+    expect(invalid.issues[0]).toMatchObject({ path: ['text'], code: 'invalid_type' })
     client.send(JSON.stringify({ text: 'still' }))
     expect(await client.next()).toEqual(['{"echo":"still"}'])
     client.socket.close()
@@ -378,8 +389,8 @@ describe('websocket on node (behaviour)', () => {
     try {
       const app = makeApp(driver, { heartbeatInterval: 20 })
       await listen(app)
-      // Um cliente TCP cru faz o handshake e nunca responde aos pings; `raw`
-      // só resolve quando o servidor fecha o socket (não há timeout no cliente).
+      // A raw TCP client does the handshake and never answers the pings; `raw`
+      // only resolves when the server closes the socket (there is no client timeout).
       const reply = await raw(portOf(app), handshake('/hybrid'))
       expect(reply).toStartWith('HTTP/1.1 101')
       expect(terminated).toHaveLength(1)
@@ -404,10 +415,10 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('send() reports queued under backpressure and drain fires on Node', async () => {
-    // Sob `bun test` o pacote `ws` é o shim nativo do Bun, cujo bufferedAmount
-    // não volta a 0 e que não chama todos os callbacks de escrita: aqui
-    // confere-se o envio real e o transporte com um socket `ws` falso. O drain
-    // com o `ws` real no Node está em test/websocket-node-drain.test.ts.
+    // Under `bun test` the `ws` package is Bun's native shim, whose bufferedAmount
+    // does not return to 0 and which does not call every write callback: here
+    // the real send and the transport are checked with a fake `ws` socket. The drain
+    // with the real `ws` on Node is in test/websocket-node.test.ts.
     const app = makeApp(driver)
     await listen(app)
     bigSends.length = 0
@@ -429,7 +440,7 @@ describe('websocket on node (behaviour)', () => {
     const transport = new NodeTransport(fake)
     const drained: number[] = []
     transport.onDrain = () => drained.push(fake.bufferedAmount)
-    const conn = new WebSocketConnection({ transport, request: WebSocketTestHelpers.request(), params: {}, data: {}, route: { drain: () => drained.push(-1) }, config: DEFAULT_CONFIG, hub: new WebSocketHub() })
+    const conn = new WebSocketConnection({ transport, request: WebSocketTestHelpers.request(), params: {}, data: {}, route: { drain: () => { drained.push(-1) } }, config: DEFAULT_CONFIG, hub: new WebSocketHub() })
     expect(conn.send('a')).toBe('queued')
     expect(conn.send('b')).toBe('queued')
     fake.bufferedAmount = 10
@@ -454,7 +465,7 @@ describe('websocket on node (behaviour)', () => {
     transport.bind({
       handleMessage: (...args) => calls.push(['message', ...args]),
       handleDrain: () => calls.push(['drain']),
-      handleError: (err) => calls.push(['error', (err as Error).message]),
+      handleSocketError: (error) => calls.push(['error', error.message]),
       handleClose: (code, reason) => calls.push(['close', code, reason])
     }, () => calls.push(['onClose']))
     fake.emit('message', Buffer.from('héllo'), false)
@@ -517,7 +528,7 @@ describe('websocket on node (behaviour)', () => {
   })
 })
 
-/** Transporte falso para testes unitários. */
+/** Fake transport for unit tests. */
 class FakeTransport implements WebSocketTransport {
   readyState = 1
   bufferedAmount = 0
@@ -584,7 +595,7 @@ describe('WebSocketHandshake', () => {
     expect(WebSocketHandshake.checkOrigin('http://a', undefined)).toBe(false)
     expect(WebSocketHandshake.checkOrigin('null', undefined, { host: 'a' })).toBe(false)
     expect(WebSocketHandshake.checkOrigin('null', ['null'])).toBe(true)
-    // Predicado sem pedido (chamada direta): recebe `undefined`, como o tipo declara
+    // Predicate without a request (direct call): receives `undefined`, as the type declares
     const seen: unknown[] = []
     expect(WebSocketHandshake.checkOrigin('http://a', (_origin, request) => { seen.push(request); return request === undefined })).toBe(true)
     expect(seen).toEqual([undefined])
@@ -593,7 +604,7 @@ describe('WebSocketHandshake', () => {
     expect(WebSocketHandshake.checkOrigin('x', ['X'])).toBe(true)
     expect(WebSocketHandshake.checkOrigin('not a url', undefined, { host: 'a' })).toBe(false)
     expect(WebSocketHandshake.checkOrigin('a', (origin: string) => origin === 'a')).toBe(true)
-    // Sem Origin, `allowMissing` decide antes do predicado.
+    // Without Origin, `allowMissing` decides before the predicate.
     expect(WebSocketHandshake.checkOrigin(undefined, () => true, { allowMissing: false })).toBe(false)
     expect(WebSocketHandshake.checkOrigin(undefined, () => false)).toBe(true)
     expect(WebSocketHandshake.effectiveHost({ host: 'inner', 'x-forwarded-host': 'pub, b' }, true)).toBe('pub')
@@ -612,13 +623,11 @@ describe('WebSocketMessage and WebSocketCloseCode', () => {
     expect(WebSocketMessage.parse(new Uint8Array([1]), true)).toEqual({ ok: true, data: new Uint8Array([1]) })
     expect(WebSocketMessage.parse('abc', false, { maxPayload: 2 })).toMatchObject({ ok: false, code: 1009 })
     expect(WebSocketMessage.parse(new Uint8Array([123, 125]), false, { schema: z.object({}) })).toEqual({ ok: true, data: {} })
-    const throwsString = { parse(): never { throw 'nope' } } satisfies WebSocketMessageSchema
-    expect(WebSocketMessage.parse('{}', false, { schema: throwsString })).toEqual({ ok: false, code: 1007, message: 'Invalid message', cause: 'nope' })
+    const refused = WebSocketMessage.parse('{"text":"secret-value"}', false, { schema: z.object({ text: z.number() }) })
+    expect(refused).toMatchObject({ ok: false, code: 1007, message: 'Invalid message', issues: [{ path: ['text'], code: 'invalid_type' }] })
+    expect(JSON.stringify(refused)).not.toContain('secret-value')
     expect(WebSocketMessage.parse('abc', false, { maxPayload: 5, size: 9 })).toMatchObject({ ok: false, code: 1009 })
     expect(WebSocketMessage.parse(new Uint8Array(3), true, { maxPayload: 2 })).toMatchObject({ ok: false, code: 1009 })
-    expect(WebSocketMessage.issues({ issues: [{ path: ['a', 0, Symbol('s')], message: 'bad' }, { message: 'root' }] })).toEqual([{ path: ['a', 0], message: 'bad' }, { path: [], message: 'root' }])
-    expect(WebSocketMessage.issues({ issues: [{ message: 1 }] })).toBeUndefined()
-    expect(WebSocketMessage.issues(null)).toBeUndefined()
     expect(WebSocketMessage.serialize(new ArrayBuffer(2))).toEqual(new Uint8Array(2))
     expect(WebSocketMessage.serialize(1)).toBe('1')
   })
@@ -718,7 +727,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     await first
     expect(seen).toHaveLength(1)
     expect(transport.closes).toEqual([[1008, 'Too many pending messages']])
-    // O socket fecha: o que ainda está na fila não roda depois de `close`
+    // The socket closes: what is still queued does not run after `close`
     conn.handleClose(1008, 'Too many pending messages')
     release()
     await Promise.all(burst)
@@ -726,6 +735,109 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     expect(conn.pendingMessages).toBe(0)
     await conn.handleMessage('late', false)
     expect(seen).toEqual(['0'])
+  })
+
+  test('a synchronous handler runs right away once open finished, and never before', async () => {
+    const seen: string[] = []
+    const { conn, transport } = fakeConnection({
+      open() { seen.push('open') },
+      message(_c, data) { seen.push(String(data)) }
+    }, { maxQueuedMessages: 1 })
+    const opening = conn.handleOpen()
+    const early = conn.handleMessage('early', false)
+    expect(seen).toEqual([])
+    await Promise.all([opening, early])
+    // Processed inline: a burst never fills the queue.
+    for (const data of ['a', 'b', 'c']) void conn.handleMessage(data, false)
+    expect(seen).toEqual(['open', 'early', 'a', 'b', 'c'])
+    expect(conn.pendingMessages).toBe(0)
+    expect(transport.closes).toEqual([])
+  })
+
+  test('order holds when handlers mix sync and async, even for a message delivered from inside a handler', async () => {
+    const seen: string[] = []
+    const { conn } = fakeConnection({
+      async message(c, data) {
+        seen.push(`start:${String(data)}`)
+        if (data === 'a') void c.handleMessage('nested', false)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        seen.push(`end:${String(data)}`)
+      }
+    })
+    await conn.handleOpen()
+    const first = conn.handleMessage('a', false)
+    const last = conn.handleMessage('b', false)
+    expect(conn.pendingMessages).toBe(3)
+    await Promise.all([first, last])
+    expect(seen).toEqual(['start:a', 'end:a', 'start:nested', 'end:nested', 'start:b', 'end:b'])
+    expect(conn.pendingMessages).toBe(0)
+  })
+
+  test.each([
+    ['throws', () => { throw new Error('boom') }],
+    ['rejects', () => Promise.reject(new Error('boom'))]
+  ])('a message handler that %s closes with 1011 and drops the rest', async (_label, fail) => {
+    const seen: string[] = []
+    const { conn, transport } = fakeConnection({
+      message(_c, data) {
+        seen.push(String(data))
+        return fail()
+      },
+      error(_c, err) { seen.push(err.message) }
+    })
+    await conn.handleOpen()
+    await Promise.all(['a', 'b'].map((data) => conn.handleMessage(data, false)))
+    expect(seen).toEqual(['a', 'boom'])
+    expect(transport.closes).toEqual([[1011, 'Internal error']])
+    expect(conn.pendingMessages).toBe(0)
+  })
+
+  test('inbound queue is bounded in bytes; a message that finds nothing pending always passes', async () => {
+    const seen: number[] = []
+    let release!: () => void
+    let gate = new Promise<void>((resolve) => { release = resolve })
+    const { conn, transport } = fakeConnection({
+      async message(_c, data) { seen.push((data as string).length); await gate }
+    }, { maxQueuedBytes: 10 })
+    await conn.handleOpen()
+    const large = conn.handleMessage('x'.repeat(50), false)
+    release()
+    await large
+    expect(transport.closes).toEqual([])
+
+    gate = new Promise<void>((resolve) => { release = resolve })
+    const burst = [conn.handleMessage('x'.repeat(5), false), conn.handleMessage(new Uint8Array(5), true), conn.handleMessage('é', false, 2), conn.handleMessage('', false)]
+    expect(transport.closes).toEqual([[1008, 'Too many pending messages']])
+    // The small message after the refused one would break the order: it is dropped too.
+    expect(conn.pendingMessages).toBe(2)
+    release()
+    await Promise.all(burst)
+    expect(seen).toEqual([50, 5, 5])
+    expect(conn.pendingMessages).toBe(0)
+  })
+
+  test('a rejection of the close, error and drain hooks is logged, not left unhandled', async () => {
+    const logged: string[] = []
+    const fail = (name: string) => () => Promise.reject(new Error(name))
+    const conn = new WebSocketConnection({
+      transport: new FakeTransport(),
+      request: WebSocketTestHelpers.request(),
+      params: {},
+      data: {},
+      route: { drain: fail('drain'), error: fail('error'), close: fail('close') },
+      config: DEFAULT_CONFIG,
+      hub: new WebSocketHub(),
+      logger: { error: (_message, error) => { logged.push((error as Error).message) } }
+    })
+    conn.handleDrain()
+    conn.handleSocketError(new Error('bad frame'))
+    conn.handleClose(1006, '')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(logged).toEqual(['drain', 'error', 'close'])
+  })
+
+  test('an unsupported schema is refused where the route is declared', () => {
+    expect(() => new Method({ path: '/x' }).ws({ schema: { parse: (value: unknown) => value } as never })).toThrow('Unsupported schema')
   })
 
   test('messages are never delivered after close or after a failed open', async () => {
@@ -773,11 +885,11 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
       route: { maxPayload: 2, schema: echoSchema } as AnyWebSocketRouteOptions,
       config: DEFAULT_CONFIG,
       hub: new WebSocketHub(),
-      logger: { error() {}, debug: (_message, details) => { debug.push(details?.Error) } }
+      logger: { error() {}, debug: (_message, details) => { debug.push(details?.issues) } }
     })
     await conn.handleMessage('{}', false, 2)
     expect(transport.closes).toEqual([[1007, 'Invalid message']])
-    expect(debug).toHaveLength(1)
+    expect(debug).toMatchObject([[{ path: ['text'], message: 'Required' }]])
     const big = fakeConnection({ maxPayload: 2 })
     await big.conn.handleMessage('abc', false, 3)
     expect(big.transport.closes).toEqual([[1009, 'Message too big']])
@@ -826,17 +938,25 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     new Heartbeat(0).start()
   })
 
-  test('WebSocketError toResponse and toRaw', () => {
+  test('WebSocketError and RawResponse: the refusal as HTTP, also on a raw socket', async () => {
     const error = new WebSocketError(418, 'TEAPOT', 'short and stout', { 'X-A': '1' }, { a: 1 })
-    expect(error.toRaw()).toStartWith('HTTP/1.1 418 I\'m a Teapot\r\n')
-    expect(new WebSocketError(599, 'X', 'x').toRaw()).toStartWith('HTTP/1.1 599 Error\r\n')
     const response = error.toResponse(new AsterResponse())
     expect(response.getStatus()).toBe(418)
+    const raw = (await RawResponse.serialize(response)).toString()
+    const [head, body] = raw.split('\r\n\r\n') as [string, string]
+    expect(head).toStartWith('HTTP/1.1 418 I\'m a Teapot\r\nConnection: close\r\n')
+    expect(head).toContain(`Content-Length: ${body.length}`)
+    expect(head.toLowerCase()).toContain('x-a: 1')
+    expect((await RawResponse.serialize(new WebSocketError(599, 'X', 'x').toResponse(new AsterResponse()))).toString()).toStartWith('HTTP/1.1 599 Unknown\r\n')
+    const gone = new Duplex({ read() {}, write(_chunk, _encoding, done) { done() } })
+    gone.destroy()
+    await RawResponse.end(gone, response)
+    expect(gone.destroyed).toBe(true)
     expect(error.toJSON()).toMatchObject({ code: 'TEAPOT', details: { a: 1 } })
   })
 
-  test('takeRejection returns undefined for unknown requests', () => {
-    expect(WebSocketUpgrader.takeRejection({})).toBeUndefined()
+  test('takeRefusal returns undefined for unknown requests', () => {
+    expect(WebSocketUpgrader.takeRefusal({})).toBeUndefined()
   })
 
   test('WebSocketRouter.match uses app.matchRoute and resolve() maps bad typed params to 400', () => {
@@ -858,8 +978,8 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     try { router.resolve(router.match(bad)!, bad) } catch (err) {
       expect(err).toMatchObject({ status: 400, code: 'WS_INVALID_PARAMS' })
     }
-    // Só `ErrorLog` (instanceof, re-exportado pelo core) vira 400; o resto
-    // sobe como falha interna (o upgrader loga e responde 500)
+    // Only `ErrorLog` (instanceof, re-exported by the core) becomes 400; the rest
+    // bubbles up as an internal failure (the upgrader logs and answers 500)
     const throwing = (value: unknown): WebSocketRouteMatch => ({
       match: Object.create(app.matchRoute('GET', '/n/abc')!, { params: { get() { throw value } } }) as WebSocketCoreMatch,
       options: {}
@@ -903,6 +1023,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     let entered!: () => void
     const hookEntered = new Promise<void>((resolve) => { entered = resolve })
     const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+      .use(websocketPlugin, { heartbeatInterval: 0 })
       .controller(new Method({ path: '/pending' }).ws({ async upgrade() { entered(); await gate; return {} } }))
     Reflect.apply(app.listen, app, [{}])
     const hub = new WebSocketHub()
@@ -928,16 +1049,17 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
 
   test('a client reset while the Node rejection is written destroys the socket without throwing', async () => {
     const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+      .use(websocketPlugin, { heartbeatInterval: 0 })
       .controller(new Method({ path: '/reset' }).ws({}))
     Reflect.apply(app.listen, app, [{}])
     const upgrader = new WebSocketUpgrader(app, { ...DEFAULT_CONFIG, heartbeatInterval: 0 }, new WebSocketHub())
     const rawSocket = new Socket()
     const server = new HttpServerClass()
-    // Escrita falha como um ECONNRESET, de forma síncrona no callback: o erro
-    // fica ordenado em relação ao end() e o autoDestroy (explícito) fecha o stream
+    // The write fails like an ECONNRESET, synchronously in the callback: the error
+    // stays ordered relative to end() and the (explicit) autoDestroy closes the stream
     const socket = new Duplex({ autoDestroy: true, read() {}, write(_chunk: Buffer, _enc, done) { done(Object.assign(new Error('reset'), { code: 'ECONNRESET' })) } })
-    // Registrado antes do handle(): o 'close' não pode passar sem ser visto.
-    // (Não `events.once`: ele rejeita no 'error' que o reset emite de propósito.)
+    // Registered before handle(): the 'close' must not go unseen.
+    // (Not `events.once`: it rejects on the 'error' the reset emits on purpose.)
     const closed = new Promise<void>((resolve) => socket.once('close', resolve))
     try {
       upgrader.start()

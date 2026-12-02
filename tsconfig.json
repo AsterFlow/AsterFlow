@@ -13,8 +13,7 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
 
-    // Decorators stage 3 (padrão TS 5+) com `Symbol.metadata`, usados pelos mixins
-    // de `@asterflow/plugin`. O `example/` (TypeORM, decorators legacy) tem tsconfig próprio.
+    // Standard (stage 3) decorators with `Symbol.metadata`, used by the mixins of `@asterflow/plugin`.
     "lib": ["esnext", "esnext.decorators"],
 
     "paths": {

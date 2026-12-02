@@ -1,6 +1,5 @@
 import {
   AsterResponse,
-  errorBody,
   isAsterResponse,
   HttpErrorBody,
   sniffContentType,
@@ -60,11 +59,6 @@ describe('AsterResponse', () => {
 })
 
 describe('error helpers', () => {
-  test('errorBody returns ErrorBody', () => {
-    expect(errorBody(400, 'CODE', 'message')).type.toBe<ErrorBody>()
-    expect(errorBody(400, 'CODE', 'message', { field: 'a' })).type.toBe<ErrorBody>()
-  })
-
   test('HttpErrorBody.internal returns ErrorBody for any thrown value', () => {
     expect(HttpErrorBody.internal(new Error('boom'))).type.toBe<ErrorBody>()
     expect(HttpErrorBody.internal).type.toBeCallableWith('anything')
@@ -90,6 +84,12 @@ describe('custom responder body map', () => {
     response.success({ ok: true })
     // @ts-expect-error - 200 expects { ok: boolean }
     response.success({ id: 1 })
+
+    response.created({ id: 1 })
+    // @ts-expect-error - 404 was not declared
+    response.notFound({ id: 1 })
+    // @ts-expect-error - 418 was not declared
+    response.status(418)
 
     new AsterResponse<Custom, Custom, 200>({ code: 200, data: { ok: true } })
     // @ts-expect-error - data must match code 200

@@ -1,38 +1,15 @@
 import type { Writable } from 'stream'
 import type { StreamBody } from '../types/response'
+import type { LazyFile, ResponseClient } from '../types/responseStream'
+import { StreamSource } from './StreamSource'
 
-/** `Readable` do Node visto estruturalmente (sem importar `stream` em runtime). */
-interface DestroyableStream {
-  destroy(error?: Error): unknown
-}
-
-/** `fs.ReadStream` antes de abrir o arquivo (`pending` até o `'ready'`). */
-interface PendingStream {
-  pending: true
-  once(event: string, listener: (...args: unknown[]) => void): unknown
-  off(event: string, listener: (...args: unknown[]) => void): unknown
-}
-
-/** `Bun.file()` visto estruturalmente (um `Blob` em memória não tem `name`). */
-interface LazyFile extends Blob {
-  name: string
-  exists(): Promise<boolean>
-  /** Presente no `BunFile`: resolve também para um `slice()` (ver `ready()`). */
-  stat?(): Promise<unknown>
-  /** `Blob.slice()` (fora dos tipos de `Blob` usados aqui): relativo ao próprio slice. */
-  slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> }
-}
-
-/** Códigos de erro que significam "o cliente foi embora" durante o envio. */
-const ABORT_CODES = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'EPIPE', 'ERR_STREAM_DESTROYED'])
-
-/** Status que nunca levam corpo (o `Response` da Fetch API lança se houver um). */
+/** Statuses that never carry a body (the Fetch API `Response` throws if there is one). */
 const NULL_BODY_STATUS = new Set([101, 103, 204, 205, 304])
 
 /**
- * Falha durante o envio de um corpo em streaming, depois que os cabeçalhos já
- * saíram: não há como responder 500. `aborted` é `true` quando o cliente
- * fechou a conexão (caso esperado, logado em `debug` pelo adapter).
+ * A streaming body that could not be sent, when there is no 500 to answer: the headers
+ * already went out, or the client left. `aborted` is `true` when the client
+ * closed the connection (expected case, logged at `debug` by the adapter).
  */
 export class ResponseStreamError extends Error {
   override readonly name = 'ResponseStreamError'
@@ -42,103 +19,136 @@ export class ResponseStreamError extends Error {
     super(message, { cause: options.cause })
     this.aborted = options.aborted
   }
+
+  /** The client left before the body ended. */
+  static clientLeft(cause?: unknown): ResponseStreamError {
+    return new ResponseStreamError('Client closed the connection while streaming the response', { cause, aborted: true })
+  }
+
+  /** The source failed. */
+  static sourceFailed(cause: unknown): ResponseStreamError {
+    return new ResponseStreamError('Failed to stream the response body', { cause, aborted: false })
+  }
 }
 
 /**
- * Detecção e conversão de corpos em streaming (`StreamBody`) para cada
- * transporte: `ReadableStream`/`Blob` para a Fetch API e `pipeline` com
- * backpressure para o `ServerResponse` do Node.
+ * Detection and conversion of streaming bodies (`StreamBody`) for each
+ * transport: `ReadableStream`/`Blob` for the Fetch API and `pipeline` with
+ * backpressure for Node's `ServerResponse`. A chunk that is neither text nor bytes
+ * fails the stream on every transport.
+ *
+ * @internal Shared with the official plugins.
  */
 export class ResponseStream {
-  /** `true` para `ReadableStream`, `Blob`/`Bun.file()` e qualquer `AsyncIterable` (inclui `Readable` do Node). */
+  /** `true` for `ReadableStream`, `Blob`/`Bun.file()` and any `AsyncIterable` (includes Node's `Readable`). */
   static isStream(value: unknown): value is StreamBody {
     if (typeof value !== 'object' || value === null) return false
     if (value instanceof ReadableStream || value instanceof Blob) return true
     return Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === 'function'
   }
 
-  /** Status que não admitem corpo (101, 103, 204, 205, 304). */
+  /** Statuses that do not allow a body (101, 103, 204, 205, 304). */
   static isNullBodyStatus(status: number): boolean {
     return NULL_BODY_STATUS.has(status)
   }
 
   /**
-   * Corpo aceito pelo `Response` da Fetch API. `ReadableStream` e `Blob` passam
-   * intactos (o Bun envia `Bun.file()` com sendfile); um `AsyncIterable` vira
-   * um `ReadableStream` sob demanda (pull), sem `ReadableStream.from` (Node 20.6+).
-   * Se o iterable falhar, `onError` recebe um `ResponseStreamError` e o stream
-   * é abortado com o erro original (o cliente vê o corpo cortado, não um fim
-   * limpo). Com `silentAbort` o abort vai sem motivo, para transportes que
-   * imprimiriam o erro de novo (Bun.serve); use-o só quando `onError` já loga.
+   * Body accepted by the Fetch API `Response`. `ReadableStream` and `Blob` go through
+   * untouched (Bun sends `Bun.file()` with sendfile); an `AsyncIterable` becomes
+   * an on-demand (pull) `ReadableStream`, without `ReadableStream.from` (Node 20.6+).
+   * If the iterable fails, `onError` receives a `ResponseStreamError` and the stream
+   * is aborted with the original error (the client sees the body cut, not a clean
+   * end). With `silentAbort` the abort carries no reason, for transports that
+   * would print the error again (Bun.serve); use it only when `onError` already logs.
    */
   static toWeb(body: StreamBody, onError?: (err: ResponseStreamError) => void, options: { silentAbort?: boolean } = {}): ReadableStream<Uint8Array> | Blob {
     if (body instanceof ReadableStream || body instanceof Blob) return body
 
-    const iterator = body[Symbol.asyncIterator]()
-    const encoder = new TextEncoder()
+    return ResponseStream.#web(new StreamSource(body), undefined, onError, options)
+  }
+
+  /**
+   * Body for the Fetch API `Response`, once the first chunk arrived: a source that fails before
+   * it rejects with its own error, while a 500 can still be answered. A `Blob` is not read here.
+   *
+   * @param body - The source.
+   * @param client - When it leaves, the source is released and this rejects with `ResponseStreamError`.
+   * @param onError - Receives a later failure (see `toWeb()`).
+   * @param options - See `toWeb()`. `immediate`: the stream starts with an empty chunk instead of
+   * waiting, so the headers can leave.
+   */
+  static async open(body: StreamBody, client: ResponseClient, onError?: (err: ResponseStreamError) => void, options: { silentAbort?: boolean, immediate?: boolean } = {}): Promise<ReadableStream<Uint8Array> | Blob> {
+    if (body instanceof Blob) {
+      await ResponseStream.ready(body)
+      return body
+    }
+    const { signal } = client
+    const source = new StreamSource(body)
+    const leave = (): void => { void source.cancel(signal.reason) }
+    if (signal.aborted) leave()
+    signal.addEventListener('abort', leave, { once: true })
+    try {
+      const first = options.immediate ? new Uint8Array() : await source.next()
+      if (source.cancelled) throw ResponseStreamError.clientLeft(signal.reason)
+      return ResponseStream.#web(source, first ?? null, onError, options)
+    } finally {
+      signal.removeEventListener('abort', leave)
+    }
+  }
+
+  /**
+   * On-demand stream over `source`.
+   *
+   * @param first - Chunk already read; `null` when the source was empty, `undefined` when nothing was read.
+   */
+  static #web(source: StreamSource, first: Uint8Array | null | undefined, onError?: (err: ResponseStreamError) => void, options: { silentAbort?: boolean } = {}): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (first) controller.enqueue(first)
+        else if (first === null) controller.close()
+      },
       async pull(controller) {
         try {
-          const { value, done } = await iterator.next()
-          if (done) controller.close()
-          else controller.enqueue(typeof value === 'string' ? encoder.encode(value) : value)
+          const chunk = await source.next()
+          // `cancel()` ended the pending read: nobody is listening.
+          if (chunk) controller.enqueue(chunk)
+          else if (!source.cancelled) controller.close()
         } catch (err) {
-          onError?.(new ResponseStreamError('Failed to stream the response body', { cause: err, aborted: false }))
-          // `silentAbort`: aborta sem motivo (o Bun.serve reimprime no stderr o
-          // stack de qualquer motivo); o cliente vê o mesmo corte de conexão.
+          onError?.(ResponseStreamError.sourceFailed(err))
+          // `silentAbort`: aborts without a reason (Bun.serve reprints the stack of
+          // any reason to stderr); the client sees the same connection cut.
           controller.error(options.silentAbort ? undefined : err)
         }
       },
-      async cancel(reason) {
-        await iterator.return?.(reason)
-        ResponseStream.destroy(body)
-      }
+      cancel: (reason) => source.cancel(reason)
     })
   }
 
   /**
-   * Espera uma fonte que ainda abre: `fs.ReadStream` pendente (até `'ready'`)
-   * ou `Bun.file()` (checa `exists()`). Rejeita com o erro da abertura (ex.:
-   * `ENOENT`) e libera a fonte. `undefined` quando não há o que esperar, para
-   * o envio seguir síncrono.
+   * Checks a `Bun.file()` before the headers go out. Rejects with the open error (e.g.
+   * `ENOENT`). `undefined` when there is nothing to check.
    */
   static ready(body: StreamBody): Promise<void> | undefined {
-    if (ResponseStream.isPending(body)) {
-      return new Promise<void>((resolve, reject) => {
-        const onReady = () => {
-          body.off('error', onError)
-          resolve()
+    if (!ResponseStream.isLazyFile(body)) return undefined
+    return body.exists().then(async (exists) => {
+      if (exists) return
+      // A `Bun.file().slice()` reports `exists() === false` even with the file
+      // present; `stat()` resolves on the original file (and rejects with the real ENOENT).
+      if (typeof body.stat === 'function') {
+        await body.stat()
+        // `stat()` looks at the whole file: a slice outside the file (`slice(a, b)` with `a`
+        // past the end, or `b` past the end) would have a `size` larger than the bytes read and the send would go out
+        // truncated. Reading the last byte of the slice confirms it lies entirely inside the file.
+        if (body.size > 0 && (await body.slice(body.size - 1, body.size).arrayBuffer()).byteLength === 0) {
+          throw Object.assign(new RangeError(`The file slice of ${body.size} bytes is out of range for '${body.name}'`), { code: 'ERR_OUT_OF_RANGE' })
         }
-        const onError = (err: unknown) => {
-          body.off('ready', onReady)
-          reject(err)
-        }
-        body.once('ready', onReady)
-        body.once('error', onError)
-      })
-    }
-    if (ResponseStream.isLazyFile(body)) {
-      return body.exists().then(async (exists) => {
-        if (exists) return
-        // Um `Bun.file().slice()` reporta `exists() === false` mesmo com o arquivo
-        // presente; `stat()` resolve no arquivo original (e rejeita com o ENOENT real).
-        if (typeof body.stat === 'function') {
-          await body.stat()
-          // O `stat()` olha o arquivo inteiro: um slice fora do arquivo (`slice(a, b)` com `a`
-          // além do fim, ou `b` além do fim) teria `size` maior que os bytes lidos e o envio sairia
-          // truncado. Ler o último byte do slice confirma que ele está todo dentro do arquivo.
-          if (body.size > 0 && (await body.slice(body.size - 1, body.size).arrayBuffer()).byteLength === 0) {
-            throw Object.assign(new RangeError(`The file slice of ${body.size} bytes is out of range for '${body.name}'`), { code: 'ERR_OUT_OF_RANGE' })
-          }
-          return
-        }
-        throw Object.assign(new Error(`ENOENT: no such file or directory, '${body.name}'`), { code: 'ENOENT' })
-      })
-    }
-    return undefined
+        return
+      }
+      throw Object.assign(new Error(`ENOENT: no such file or directory, '${body.name}'`), { code: 'ENOENT' })
+    })
   }
 
-  /** Libera a fonte sem lê-la (status sem corpo, `HEAD`, envio abortado). */
+  /** Releases the source without reading it (status without a body, `HEAD`, aborted send). */
   static async discard(body: StreamBody): Promise<void> {
     try {
       if (body instanceof Blob) return
@@ -146,48 +156,51 @@ export class ResponseStream {
         if (!body.locked) await body.cancel()
         return
       }
-      if (ResponseStream.destroy(body)) return
+      if (StreamSource.destroy(body)) return
       await body[Symbol.asyncIterator]().return?.()
     } catch {
-      // A fonte já falhou ou foi fechada: nada mais a liberar.
+      // The source already failed or was closed: nothing left to release.
     }
   }
 
   /**
-   * Envia o corpo para um `Writable` (o `ServerResponse`) com `pipeline`:
-   * backpressure, e a fonte é destruída se o cliente abortar. Falhas viram
-   * `ResponseStreamError` (os cabeçalhos já foram enviados).
+   * Sends the body to a `Writable` (the `ServerResponse`) with `pipeline`: backpressure, and
+   * the source is released when the client leaves. `writeHead` is called once the first chunk
+   * arrived, so a source that fails before it rejects with its own error and nothing was sent.
+   * Later failures, and a client that left, are a `ResponseStreamError`. With `immediate` it is
+   * called at once (it must also flush) and every failure is a later one.
    */
-  static async pipe(body: StreamBody, output: Writable): Promise<void> {
-    const { Readable } = await import('stream')
+  static async pipe(body: StreamBody, output: Writable, writeHead: () => void, immediate = false): Promise<void> {
+    await ResponseStream.ready(body)
     const { pipeline } = await import('stream/promises')
-    const source = body instanceof Blob
-      ? Readable.fromWeb(body.stream() as Parameters<typeof Readable.fromWeb>[0])
-      : body instanceof ReadableStream
-        ? Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0])
-        : body
-
+    const source = new StreamSource(body)
+    const leave = (): void => { void source.cancel() }
+    if (output.destroyed) leave()
+    output.once('close', leave)
     try {
-      await pipeline(source, output)
-    } catch (err) {
-      const code = typeof err === 'object' && err !== null && 'code' in err ? String(err.code) : ''
-      const aborted = ABORT_CODES.has(code)
-      throw new ResponseStreamError(aborted ? 'Client closed the connection while streaming the response' : 'Failed to stream the response body', { cause: err, aborted })
+      const first = source.next()
+      if (immediate) first.catch(() => undefined)
+      else {
+        await first
+        if (source.cancelled) throw ResponseStreamError.clientLeft()
+      }
+      try {
+        writeHead()
+      } catch (err) {
+        leave()
+        throw err
+      }
+      await pipeline(source.chunks(first), output).catch((err: unknown) => {
+        throw source.failed ? ResponseStreamError.sourceFailed(err) : ResponseStreamError.clientLeft(err)
+      })
+      // The read was ended by the client leaving, not by the source.
+      if (!output.writableFinished) throw ResponseStreamError.clientLeft()
+    } finally {
+      output.off('close', leave)
     }
-  }
-
-  private static isPending(body: StreamBody): body is StreamBody & PendingStream {
-    return 'pending' in body && body.pending === true && 'once' in body && typeof body.once === 'function'
   }
 
   private static isLazyFile(body: StreamBody): body is LazyFile {
     return body instanceof Blob && 'name' in body && typeof body.name === 'string' && 'exists' in body && typeof body.exists === 'function'
-  }
-
-  /** `destroy()` de um `Readable` do Node (estrutural). `true` se a fonte tinha `destroy`. */
-  private static destroy(body: object): boolean {
-    if (!('destroy' in body) || typeof body.destroy !== 'function') return false
-    ;(body as DestroyableStream).destroy()
-    return true
   }
 }

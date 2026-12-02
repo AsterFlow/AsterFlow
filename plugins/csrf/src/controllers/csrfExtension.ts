@@ -1,7 +1,8 @@
-// Metade runtime de `.csrf(options)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+// Runtime half of `.csrf(options)`; the types are in `types/asterflow.d.ts`.
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { CsrfRouteOptions } from '../types/csrf'
 
-MethodClass.prototype.csrf = function (this: MethodClass, options: false | CsrfRouteOptions) {
-  return this.extend({ csrf: options })
-}
+RouteInspector.addMethod('csrf', function (this: MethodClass, options: false | CsrfRouteOptions) {
+  // Opting out needs no plugin: there is nothing to skip.
+  return RouteInspector.extend(this, { csrf: options, ...options !== false && { requiredPlugins: ['csrf'] } })
+})

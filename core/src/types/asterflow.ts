@@ -1,42 +1,68 @@
-import type { AnyAdapter } from '@asterflow/adapter'
+import type { Adapter, AnyAdapter, Runtime } from '@asterflow/adapter'
 import type { Logger } from '../controllers/Logger'
-import type { AnyAsterflow, AsterFlowInstance } from '../controllers/Asterflow'
+import type { AsterFlowInstance } from '../controllers/Asterflow'
+import type { AnyReminist, DefaultReminist } from './reminist'
 
-/** Instância com as extensões dos plugins (`.extends()`) aplicadas. */
+/** Single definition that types the app; each `.controller()`/`.use()` replaces only the field that changes. */
+export interface AsterFlowDef {
+  /** Adapter (driver) of the HTTP runtime. */
+  drive: AnyAdapter
+  /** Typed route tree (Reminist). */
+  routes: AnyReminist
+  /** Extensions accumulated by the plugins (`.use()`). */
+  extension: object
+}
+
+/** Default definition of `new AsterFlow()`: Node adapter, no routes and no extensions. */
+export interface DefaultAsterFlowDef extends AsterFlowDef {
+  drive: Adapter<Runtime.Node>
+  routes: DefaultReminist
+  extension: {}
+}
+
+/** Any AsterFlow instance, with no constraint on its definition. */
+export type AnyAsterflow = AsterFlowInstance<AsterFlowDef>
+
+/**
+ * Instance with the plugin extensions (`.extends()`) applied.
+ *
+ * @typeParam AF - AsterFlow instance.
+ */
 export type ExtendedAsterflow<AF extends AnyAsterflow> =
   AF extends AsterFlowInstance<infer Def> ? AF & Def['extension'] : AF
 
+/**
+ * Options of the `new AsterFlow(options)` constructor.
+ *
+ * @typeParam Drive - Runtime adapter.
+ */
 export type AsterFlowOptions<Drive extends AnyAdapter> = {
+  /** Runtime adapter (default: Node adapter). */
   driver?: Drive
-  /** Logger raiz; adapter e plugins recebem filhos dele. Aceita subclasses de `Logger`. */
+  /** Root logger; the adapter and the plugins receive children of it. Accepts `Logger` subclasses. */
   logger?: Logger
   /**
-   * Limite do corpo do pedido em bytes (padrão: sem limite). Aplicado durante
-   * a leitura (inclusive chunked) por `getBody()` nos adapters Node e Bun e
-   * por `getBodyStream()` em todos; acima dele a rota responde 413
-   * (`PAYLOAD_TOO_LARGE`). Express/Fastify entregam o corpo já parseado pelo
-   * próprio framework: limite-o lá (`express.json({ limit })`, `bodyLimit`).
+   * Request body limit in bytes (default: 1 MiB; `Infinity` turns it off). Enforced
+   * while reading (chunked included) by `getBody()` and `getBodyStream()` on every
+   * adapter; above it the route answers 413 (`PAYLOAD_TOO_LARGE`). A body that an
+   * Express parser of yours (`express.json()`) already turned into an object is only
+   * checked by its `Content-Length`: set the parser's own `limit` too.
    */
   maxBodyBytes?: number
   /**
-   * Drenagem do upload depois de um 413 (`getBody()` e `getBodyStream()`), por
-   * app. Precedência: esta opção > static `drainCap`/`drainTimeoutMs` de uma
-   * subclasse de `Request` registrada no app > padrão de processo.
-   * O padrão de processo depende do runtime: Bun usa `BodyLimit.drainCap = 0`
-   * (cancela na hora) e `BodyLimit.drainTimeoutMs = 1000`; Node/Express/Fastify
-   * usam `IncomingBody.drainLimit = 64 KiB` e `IncomingBody.drainGraceMs = 1000`.
-   * Para o mesmo comportamento em todos os adapters, defina `drainCap` aqui.
+   * Upload draining after a 413 (`getBody()` and `getBodyStream()`), per app.
+   * `drainCap` is the number of bytes discarded before the connection is closed and
+   * `drainTimeoutMs` the longest the discard may take; without them, see the
+   * defaults in the `@asterflow/request` README.
    *
-   * `maxBufferBytes`: teto de bufferização de `getBody({ maxBytes })` quando
-   * não há `maxBodyBytes`. Com ele, a leitura (memoizada) usa esse teto e
-   * `maxBytes` vira checagem depois da leitura: a rejeição por chamada não é
-   * memoizada e um `getBody()` seguinte resolve. Ignorado com `maxBodyBytes`.
+   * `timeoutMs`: longest a body may take to arrive in `getBody()` (default: 30 s);
+   * after it the route answers 408 (`BODY_TIMEOUT`).
    */
-  body?: { drainCap?: number, drainTimeoutMs?: number, maxBufferBytes?: number }
+  body?: { drainCap?: number, drainTimeoutMs?: number, timeoutMs?: number }
   /**
-   * Padrão de `request.getOrigin()`: `true` confia em `Forwarded`/
-   * `X-Forwarded-Proto`/`X-Forwarded-Host`. Só ligue atrás de um proxy que
-   * reescreve esses cabeçalhos. `getOrigin({ trustProxy })` na chamada vence.
+   * Default of `request.getOrigin()`: `true` trusts `Forwarded`/
+   * `X-Forwarded-Proto`/`X-Forwarded-Host`. Only enable it behind a proxy that
+   * rewrites those headers. `getOrigin({ trustProxy })` on the call wins.
    */
   trustProxy?: boolean
 }

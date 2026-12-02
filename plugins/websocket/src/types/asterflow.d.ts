@@ -1,7 +1,7 @@
-import type { AnySchema, DefaultMethodProps, MethodProps } from '@asterflow/router'
+import type { AnySchema, DefaultMethodProps, MethodProps, MiddlewareOutput } from '@asterflow/router'
 import type { AnyWebSocketRouteOptions, WebSocketParams, WebSocketRouteOptions } from './websocket'
 
-/** `.ws({...})` no builder (some após `.handler(...)`, como os demais elos). */
+/** `.ws({...})` on the builder (removed after `.handler(...)`, like the other chain links). */
 declare module '@asterflow/router' {
   interface RouteExtensions {
     ws?: AnyWebSocketRouteOptions
@@ -14,7 +14,7 @@ declare module '@asterflow/router' {
       const S extends AnySchema | undefined = undefined,
       Data extends object = Record<string, unknown>
     >(
-      options: WebSocketRouteOptions<S, WebSocketParams<Props['path']>, Data>
+      options: WebSocketRouteOptions<S, WebSocketParams<Props['path']>, Data, MiddlewareOutput<Props['middlewares']> & Record<string, unknown>>
     ): MethodClass<Props>
   }
 }

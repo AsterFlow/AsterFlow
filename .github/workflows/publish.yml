@@ -1,97 +1,61 @@
-name: Publish to NPM
+name: Publish to npm
 
+# How and when to use each input: docs/releasing.md
 on:
   workflow_dispatch:
     inputs:
-      package:
-        description: 'Package folder or npm name to publish (e.g. router, @asterflow/router, core). Leave empty to publish every package.'
-        required: false
       bump:
-        description: 'Release type - see VERSIONING.md for what each means in this repo'
+        description: Version part to increment. "none" publishes the version in the manifests and resumes a release that stopped.
         required: true
         type: choice
-        options:
-          - major
-          - minor
-          - patch
-          - none
-        default: patch
+        options: [none, prerelease, premajor, preminor, prepatch, patch, minor, major]
+        default: none
+      preid:
+        description: Channel of a prerelease bump. Both go to the npm dist-tag "next".
+        type: choice
+        options: [beta, rc]
+        default: beta
+      package:
+        description: Publish only this package (needs "none"). Empty publishes all of them.
+        required: false
+      dry_run:
+        description: Check, build and pack without publishing
+        type: boolean
+        default: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
+    needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: npm-publish
     permissions:
-      contents: write # to commit the version bump and push the release tag(s)
-      id-token: write # for npm provenance
+      contents: write # commit the version and push the tags
+      id-token: write # trusted publishing and provenance
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
+          # The tags say which versions were already released
           fetch-depth: 0
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 'lts/*'
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Update npm (OIDC trusted publishing needs a recent npm CLI)
-        run: npm install -g npm@latest
-
-      - name: Stub out gitignored local-only workspaces
-        # `example/` and `benchmark/` are listed in the root package.json's
-        # `workspaces` array for local dev, but both are gitignored - a fresh
-        # checkout (like this one) doesn't have them, which makes `bun
-        # install` fail with "Workspace not found". Stub minimal manifests so
-        # workspace resolution succeeds without touching local dev behavior.
-        run: |
-          for dir in example benchmark; do
-            if [ ! -f "$dir/package.json" ]; then
-              mkdir -p "$dir"
-              echo "{\"name\": \"$dir\", \"private\": true, \"version\": \"0.0.0\"}" > "$dir/package.json"
-            fi
-          done
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Check workspace protocol
-        run: bun run check:workspaces
-
-      - name: Typecheck
-        run: bun run typecheck
-
+      - uses: ./.github/actions/setup
+      - name: Install the npm version the release was rehearsed with (trusted publishing needs 11.5.1 or later)
+        run: npm install --global npm@11.19.0
       - name: Publish
-        # OIDC Trusted Publishing (see docs/npm-trusted-publisher-setup.md) - no token needed.
-        # npm exchanges this job's id-token for short-lived registry credentials automatically,
-        # scoped to this exact repo/workflow/environment.
-        run: bun run publish --package "${{ inputs.package }}" --bump "${{ inputs.bump }}"
-
-      - name: Commit version bump and tag the release
+        env:
+          BUMP: ${{ inputs.bump }}
+          PREID: ${{ inputs.preid }}
+          PACKAGE: ${{ inputs.package }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          changed=$(git diff --name-only -- 'core/package.json' 'packages/*/package.json' 'plugins/*/package.json')
-          if [ -z "$changed" ]; then
-            echo "No version changes to commit"
-            exit 0
-          fi
-
-          git add $changed
-          git commit -m "🔖 Release (${{ inputs.bump }})"
-
-          for f in $changed; do
-            name=$(jq -r .name "$f")
-            version=$(jq -r .version "$f")
-            git tag "$name@$version"
-          done
-
-          git push
-          git push --tags
+          bun run publish --bump "$BUMP" --preid "$PREID" --package "$PACKAGE" --dry-run="$DRY_RUN"

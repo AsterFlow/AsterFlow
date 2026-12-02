@@ -1,66 +1,71 @@
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from './runtime'
+import type { Analyze } from 'url-ast'
 import type { Request as ERequest } from 'express'
 import type { FastifyRequest as FRequest } from 'fastify'
-import { IncomingMessage } from 'http'
+import type { IncomingMessage } from 'http'
+import type { AsterRequest, Request as ExtendedRequest } from '../controllers/Request'
 
+/** Native request object of each runtime, indexed by `Runtime`. */
 export interface RequestType {
+  /** Fetch API `Request` (Bun). */
   [Runtime.Bun]: Request,
+  /** Express `Request`. */
   [Runtime.Express]: ERequest,
+  /** Fastify `FastifyRequest`. */
   [Runtime.Fastify]: FRequest,
+  /** Node `IncomingMessage`. */
   [Runtime.Node]: IncomingMessage
 }
 
+/** Contract each runtime adapter implements to feed the `AsterRequest`. */
 export interface RequestAbstract {
-  /*
-   * Read and parse the request body.
-   * Supports JSON and application/x-www-form-urlencoded.
-   */
+  /** Reads the body and parses it by `Content-Type`. */
   getBody(options?: BaseBodyOptions): Promise<unknown> | unknown
 
-  /*
+  /**
    * Return all headers as a Record<string, string>, joining multiple values with commas.
    */
   getHeaders(): Record<string, string>
 
-  /*
+  /**
    * Returns the HTTP method of the request (GET, POST, etc.).
    */
   getMethod(): string
 
-  /*
+  /**
    * Request target: the path WITH the query string (`/users?page=2`).
    * Use `AsterRequest.getPath()`/`getSearch()`/`getQuery()` for the parts.
    */
   getPathname(): string
 
-  /*
+  /**
    * Raw request body as a Web stream, without parsing. Optional: adapters
    * that cannot stream (or custom bases) omit it. `null` when the body was
    * already consumed (by a framework parser) or there is nothing to read.
    */
   getBodyStream?(): ReadableStream<Uint8Array> | null
 
-  /*
+  /**
    * Address of the connected peer (socket). Never reads `X-Forwarded-For`:
    * trust-proxy policy belongs to plugins. Fastify returns `request.ip`,
    * which honours Fastify's own `trustProxy` option.
    */
   getIp?(): string | undefined
 
-  /*
+  /**
    * Scheme of the connection that reached this server (`'https'` on a TLS
    * socket). Never reads proxy headers. Optional: `AsterRequest.getOrigin()`
    * falls back to `'http'`.
    */
   getProtocol?(): 'http' | 'https'
 
-  /*
+  /**
    * Signal aborted when the client disconnects before the response finishes.
    * Optional: `AsterRequest.signal` falls back to a never-aborting signal.
    */
   getSignal?(): AbortSignal
 
-  /*
+  /**
    * Header lines exactly as received, as `[name, value]` pairs (names
    * lower-cased), keeping duplicates separate. Optional: Node, Express and
    * Fastify read `rawHeaders`; Fetch/Bun cannot (the `Headers` object already
@@ -68,7 +73,7 @@ export interface RequestAbstract {
    */
   getRawHeaders?(): Array<[string, string]>
 
-  /*
+  /**
    * Size in bytes of the body read by `getBody()`, once it settled
    * (`undefined` before that, or when unknown, e.g. a JSON object already
    * parsed by Express/Fastify). Optional: `AsterRequest.getBody({ maxBytes })`
@@ -77,33 +82,65 @@ export interface RequestAbstract {
   getBodySize?(): number | undefined
 }
 
-/**
- * Opções passadas por `AsterRequest` a `RequestAbstract.getBody()`.
- * `limit`: limite desta leitura em bytes, no lugar de `maxBodyBytes`. Deve ser
- * lido na chamada (o `AsterRequest` não altera mais `maxBodyBytes` para isso).
- * Bases que o ignoram leem com `maxBodyBytes`; `AsterRequest` ainda confere o
- * tamanho lido (`getBodySize()`).
- */
+/** Options passed by `AsterRequest` to `RequestAbstract.getBody()`. */
 export interface BaseBodyOptions {
+  /**
+   * Limit of this read in bytes, instead of `maxBodyBytes`. A base that ignores it is
+   * still checked through `getBodySize()`.
+   */
   limit?: number
 }
 
-/** Opções de `AsterRequest.getBody(options)`. */
+/** Options of `AsterRequest.getBody(options)`. */
 export interface GetBodyOptions {
-  /**
-   * Limite desta leitura (bytes), menor que `maxBodyBytes`. Nunca aumenta o
-   * limite global: vale `min(maxBytes, maxBodyBytes)`. Uma falha causada só
-   * por ele não é memoizada nem afeta outros chamadores (ver `getBody()`).
-   */
+  /** Limit of this call in bytes. It never raises `maxBodyBytes`. */
   maxBytes?: number
 }
 
+/** Options of `AsterRequest.getBodyStream(options)`. */
+export interface GetBodyStreamOptions {
+  /** Limit of this stream in bytes, instead of `maxBodyBytes`; `Infinity` for none. */
+  maxBytes?: number
+}
+
+/** The part of `Bun.Server` used by `createBunRequest()`. */
+export interface BunServerAddress {
+  requestIP(request: Request): { address: string } | null
+}
+
+/** Options of `AsterRequest.getOrigin(options)`. */
+export interface GetOriginOptions {
+  /** Trusts `Forwarded`/`X-Forwarded-*` (only behind a proxy that rewrites them). */
+  trustProxy?: boolean
+  /** Default protocol, instead of the one detected on the socket. */
+  protocol?: 'http' | 'https'
+}
+
 /**
- * Armazenamento tipado por pedido (`request.locals`). Plugins declaram as
- * próprias chaves (opcionais) por augmentation:
+ * Typed per-request storage (`request.locals`). Plugins declare their
+ * own (optional) keys through augmentation:
  * `declare module '@asterflow/request' { interface RequestLocals { session?: Session } }`.
  */
 export interface RequestLocals {}
 
-/** Estado de leitura do corpo: `getBody()` memoizado ou `getBodyStream()` entregue. */
+/** Body read state: memoized `getBody()` or delivered `getBodyStream()`. */
 export type BodyState = 'unread' | 'reading' | 'read' | 'streamed'
+
+/**
+ * `AsterRequest` of any runtime: the type of `HookArgs.request`. Plugins
+ * should type parameters with it (rather than `AsterRequest`, which is Node by
+ * default) to receive the hook request without a cast.
+ */
+export type AnyAsterRequest = AsterRequest<Runtime>
+
+/** Signature of the constructor exported as `Request` (alias of `AsterRequest`). */
+export interface RequestConstructor {
+  new <Drive extends Runtime = Runtime.Node>(request: RequestType[Drive], base: RequestAbstract): ExtendedRequest<Drive, {}>
+}
+
+/**
+ * Parsed URL of a request (`AsterRequest.url`): the plain analyzer the request
+ * starts with, or the one bound to the matched route template that the core
+ * assigns after routing (see `RouteMatch`).
+ */
+export type RequestUrl = Analyze<string> | Analyze<string, Analyze<string>>

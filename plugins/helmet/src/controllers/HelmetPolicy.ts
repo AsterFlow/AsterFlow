@@ -1,4 +1,7 @@
+import { mergeDefined } from '@asterflow/plugin'
+import type { DefaultHeader } from '@asterflow/response'
 import type { HelmetHeaderTuple, HelmetOptions, HelmetRouteOptions } from '../types/helmet'
+import type { HelmetPolicyCacheEntry } from '../types/helmetPolicy'
 import { ContentSecurityPolicy } from './ContentSecurityPolicy'
 import { HelmetHeaders } from './HelmetHeaders'
 import { HelmetValidation } from './HelmetValidation'
@@ -9,7 +12,7 @@ const OPTION_KEYS: readonly (keyof HelmetOptions)[] = [
   'xDnsPrefetchControl', 'xDownloadOptions', 'xPermittedCrossDomainPolicies', 'permissionsPolicy', 'xPoweredBy', 'xXssProtection'
 ]
 
-/** Nomes antigos do helmet (v4-v6) apontados para os atuais. */
+/** Old helmet names (v4-v6) mapped to the current ones. */
 const LEGACY_ALIASES: Readonly<Record<string, keyof HelmetOptions>> = {
   hsts: 'strictTransportSecurity',
   noSniff: 'xContentTypeOptions',
@@ -21,43 +24,45 @@ const LEGACY_ALIASES: Readonly<Record<string, keyof HelmetOptions>> = {
   xssFilter: 'xXssProtection'
 }
 
-interface CacheEntry {
-  readonly policy: HelmetPolicy
-  readonly routes: WeakMap<object, HelmetPolicy>
-}
-
 /**
- * Conjunto final de cabeçalhos de um app (ou de uma rota com `.helmet({...})`),
- * validado e pré-calculado uma vez. Por requisição, `apply()` só copia strings.
+ * Final set of headers of an app (or of a route with `.helmet({...})`),
+ * validated and precomputed once. Per request, `apply()` only copies strings.
  *
- * Um override de rota substitui só as chaves que declara: um objeto troca as
- * opções daquele cabeçalho, `true` volta ao default do helmet, e as diretivas
- * da CSP são mescladas uma a uma sobre as do app (`null` remove uma).
+ * A route override replaces only the keys it declares: an object replaces the
+ * options of that header, `true` goes back to the helmet default, and the CSP
+ * directives are merged one by one over the app ones (`null` removes one).
  */
 export class HelmetPolicy {
-  static readonly #cache = new WeakMap<object, CacheEntry>()
+  static readonly #cache = new WeakMap<object, HelmetPolicyCacheEntry>()
 
-  /** Cabeçalhos pré-calculados, exceto a CSP. */
+  /** Precomputed headers, except the CSP. */
   readonly headers: readonly HelmetHeaderTuple[]
   readonly csp: ContentSecurityPolicy | null
   readonly removePoweredBy: boolean
   readonly warnings: readonly string[]
+  /**
+   * Everything `defaultsFor()` writes, precomputed with lowercase names: the
+   * headers, the CSP when it has no nonce, and `x-powered-by: null` (removal).
+   */
+  readonly #defaults: readonly DefaultHeader[]
+  /** `#defaults` without the CSP, when the CSP uses a per-response nonce. */
+  readonly #noncedBase: readonly DefaultHeader[] | null
   readonly #options: HelmetOptions
 
   /**
-   * Política do app (sem `route`) ou da rota, em cache por objeto de opções.
-   * `null` quando a rota passou `false`. Lança `TypeError` para opções inválidas.
-   * O cache é pela identidade do objeto: trate as opções como imutáveis (mudá-las depois
-   * devolve a política antiga), ou use `new HelmetPolicy(options)` para uma versão sem cache.
+   * Policy of the app (without `route`) or of the route, cached per options object.
+   * `null` when the route passed `false`. Throws `TypeError` for invalid options.
+   * The cache is by object identity: treat the options as immutable (changing them later
+   * returns the old policy), or use `new HelmetPolicy(options)` for an uncached version.
    */
-  static for(app: HelmetOptions): HelmetPolicy
-  static for(app: HelmetOptions, route: HelmetOptions): HelmetPolicy
-  static for(app: HelmetOptions, route: HelmetRouteOptions | undefined): HelmetPolicy | null
-  static for(app: HelmetOptions, route?: HelmetRouteOptions): HelmetPolicy | null {
-    let entry = HelmetPolicy.#cache.get(app)
+  static for(appOptions: HelmetOptions): HelmetPolicy
+  static for(appOptions: HelmetOptions, route: HelmetOptions): HelmetPolicy
+  static for(appOptions: HelmetOptions, route: HelmetRouteOptions | undefined): HelmetPolicy | null
+  static for(appOptions: HelmetOptions, route?: HelmetRouteOptions): HelmetPolicy | null {
+    let entry = HelmetPolicy.#cache.get(appOptions)
     if (!entry) {
-      entry = { policy: new HelmetPolicy(app), routes: new WeakMap() }
-      HelmetPolicy.#cache.set(app, entry)
+      entry = { policy: new HelmetPolicy(appOptions), routes: new WeakMap() }
+      HelmetPolicy.#cache.set(appOptions, entry)
     }
     if (route === undefined) return entry.policy
     if (route === false) return null
@@ -69,13 +74,13 @@ export class HelmetPolicy {
     return policy
   }
 
-  /** @param base política do app sobre a qual `options` (de uma rota) é aplicada. */
+  /** @param base - App policy over which `options` (of a route) is applied. */
   constructor(options: HelmetOptions = {}, base?: HelmetPolicy) {
     const where = base ? 'route options' : 'options'
     HelmetValidation.options(where, options)
     HelmetValidation.keys('', options, OPTION_KEYS, LEGACY_ALIASES)
-    // Cópia rasa: as opções do usuário nunca são alteradas.
-    const merged: HelmetOptions = { ...(base ? base.#options : {}), ...options }
+    // A copy: the user options are never changed. An `undefined` key keeps the inherited value.
+    const merged = mergeDefined<HelmetOptions>(base ? base.#options : {}, options)
     this.#options = merged
 
     this.csp = HelmetPolicy.#csp(options.contentSecurityPolicy, base)
@@ -96,12 +101,35 @@ export class HelmetPolicy {
     ].filter((header) => header !== null))
     this.removePoweredBy = HelmetValidation.flag('xPoweredBy', merged.xPoweredBy, true)
     this.warnings = this.csp?.warnings ?? []
+
+    const pairs: DefaultHeader[] = this.headers.map(([name, value]) => [name.toLowerCase(), value])
+    if (this.removePoweredBy) pairs.push(['x-powered-by', null])
+    this.#noncedBase = this.csp?.usesNonce ? Object.freeze(pairs) : null
+    this.#defaults = this.csp && !this.csp.usesNonce ? Object.freeze([...pairs, [this.csp.headerName.toLowerCase(), this.csp.value()]]) : Object.freeze(pairs)
   }
 
   /**
-   * Grava os cabeçalhos em `headers`. Um cabeçalho já definido (pelo handler)
-   * vence, como no helmet (que roda antes do handler). `nonce` entra na CSP
-   * quando ela usa `ContentSecurityPolicy.NONCE`.
+   * Default headers for `AsterResponse.defaultHeaders()`: the cached pairs, with
+   * no per-request work unless the CSP uses a nonce.
+   *
+   * @param nonce - Response nonce (only read when the CSP uses `ContentSecurityPolicy.NONCE`).
+   * @returns Pairs with lowercase names; handler-set headers win, `x-powered-by` is removed.
+   */
+  defaultsFor(nonce?: string): readonly DefaultHeader[] {
+    const csp = this.csp
+    if (this.#noncedBase === null || csp === null) return this.#defaults
+    return [...this.#noncedBase, [csp.headerName.toLowerCase(), csp.value(nonce)]]
+  }
+
+  /** `true` when the CSP needs the per-response nonce (`defaultsFor(nonce)`). */
+  get usesNonce(): boolean {
+    return this.#noncedBase !== null
+  }
+
+  /**
+   * Writes the headers to `headers`. A header already set (by the handler)
+   * wins, as in helmet (which runs before the handler). `nonce` goes into the CSP
+   * when it uses `ContentSecurityPolicy.NONCE`.
    */
   apply(headers: Headers, nonce?: string): void {
     for (const [name, value] of this.headers) {
@@ -115,7 +143,7 @@ export class HelmetPolicy {
     if (option === undefined && base) return base.csp
     const options = HelmetValidation.section('contentSecurityPolicy', option)
     if (!options) return null
-    // `true` = defaults do helmet; um objeto numa rota mescla sobre a CSP do app.
+    // `true` = helmet defaults; an object on a route merges over the app CSP.
     return new ContentSecurityPolicy(options, option === true ? undefined : base?.csp ?? undefined)
   }
 }

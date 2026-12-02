@@ -4,30 +4,30 @@ import { CookieError } from './CookieError'
 const SAME_SITE: Record<string, string> = { strict: 'Strict', lax: 'Lax', none: 'None' }
 const PRIORITY: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High' }
 const DOMAIN = /^\.?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i
-// %x20-3A / %x3D-7E: sem `;`, `<` e caracteres de controle.
+// %x20-3A / %x3D-7E: no `;`, `<` or control characters.
 const PATH = /^[ -:=-~]*$/
 const MIN_EXPIRES = Date.UTC(1601, 0, 1)
 const MAX_EXPIRES = Date.UTC(10000, 0, 1)
 
 /**
- * Gera linhas `Set-Cookie` validadas (RFC 6265 §4.1 / 6265bis §4.1, §5.6).
- * O valor é sempre codificado com `encodeURIComponent` (saída só com cookie-octets).
- * `Max-Age`/`Expires` acima de 400 dias são limitados a `MAX_AGE`.
- * Ordem dos atributos: Max-Age; Domain; Path; Expires; HttpOnly; Secure; Partitioned; Priority; SameSite.
+ * Builds validated `Set-Cookie` lines (RFC 6265 §4.1 / 6265bis §4.1, §5.6).
+ * The value is always encoded with `encodeURIComponent` (output contains only cookie-octets).
+ * `Max-Age`/`Expires` above 400 days are capped at `MAX_AGE`.
+ * Attribute order: Max-Age; Domain; Path; Expires; HttpOnly; Secure; Partitioned; Priority; SameSite.
  */
 export class CookieSerializer {
-  /** `token` da RFC 7230. */
+  /** RFC 7230 `token`. */
   static readonly NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-  /** Limite de `nome + valor` (6265bis §5.6): o navegador ignora cookies maiores. */
+  /** Limit of `name + value` (6265bis §5.6): browsers ignore larger cookies. */
   static readonly MAX_SIZE = 4096
-  /** Limite dos valores de `Domain`/`Path`. */
+  /** Limit of `Domain`/`Path` values. */
   static readonly MAX_ATTRIBUTE_SIZE = 1024
-  /** Teto de `Max-Age`/`Expires` em segundos: 400 dias (6265bis §4.1.2.1/§4.1.2.2; o navegador corta no mesmo valor). */
+  /** Cap of `Max-Age`/`Expires` in seconds: 400 days (6265bis §4.1.2.1/§4.1.2.2; browsers cap at the same value). */
   static readonly MAX_AGE = 34_560_000
 
   /**
-   * Mescla camadas de opções da esquerda para a direita, ignorando chaves
-   * `undefined` (`{ path: undefined }` não apaga o `Path=/` dos defaults).
+   * Merges option layers left to right, ignoring `undefined`
+   * keys (`{ path: undefined }` does not erase the default `Path=/`).
    */
   static mergeOptions(...layers: (Readonly<CookieOptions> | undefined)[]): CookieOptions {
     const merged: Record<string, unknown> = {}
@@ -38,16 +38,16 @@ export class CookieSerializer {
   }
 
   /**
-   * Vida útil em segundos que as opções dão ao cookie (`maxAge` tem precedência
-   * sobre `expires`), já limitada a `MAX_AGE`; `undefined` para cookie de sessão
-   * ou que já expira.
+   * Lifetime in seconds that the options give the cookie (`maxAge` takes precedence
+   * over `expires`), already capped at `MAX_AGE`; `undefined` for a session cookie
+   * or one that already expires.
    */
   static lifetime(options: Readonly<CookieOptions>): number | undefined {
     const seconds = options.maxAge ?? (options.expires instanceof Date ? Math.ceil((options.expires.getTime() - Date.now()) / 1000) : Number.NaN)
     return seconds > 0 ? Math.min(seconds, CookieSerializer.MAX_AGE) : undefined
   }
 
-  /** Linha completa: `nome=valor; Atributos...`. */
+  /** Full line: `name=value; Attributes...`. */
   static serialize(name: string, value: string, options: CookieOptions = {}): string {
     const attributes = CookieSerializer.attributes(name, options)
     const encoded = CookieSerializer.encode(value)
@@ -57,7 +57,7 @@ export class CookieSerializer {
     return `${name}=${encoded}${attributes}`
   }
 
-  /** Só a parte de atributos (`; Path=/; HttpOnly...`), validando nome, opções e prefixos. */
+  /** Only the attributes part (`; Path=/; HttpOnly...`), validating name, options and prefixes. */
   static attributes(name: string, options: CookieOptions = {}): string {
     if (typeof name !== 'string' || !CookieSerializer.NAME.test(name)) {
       throw new CookieError(`Invalid cookie name: ${JSON.stringify(name)}`, 'INVALID_NAME')
@@ -67,7 +67,7 @@ export class CookieSerializer {
     let out = ''
     if (options.maxAge !== undefined) {
       if (!Number.isSafeInteger(options.maxAge)) throw CookieSerializer.#option('maxAge must be a safe integer (seconds)')
-      // RFC 6265 §4.1.1: `Max-Age` é não negativo; `<= 0` vira `0` (expira na hora).
+      // RFC 6265 §4.1.1: `Max-Age` is non-negative; `<= 0` becomes `0` (expires immediately).
       out += `; Max-Age=${Math.max(0, Math.min(options.maxAge, CookieSerializer.MAX_AGE))}`
     }
     if (options.domain !== undefined) {
@@ -77,7 +77,7 @@ export class CookieSerializer {
       out += `; Domain=${options.domain}`
     }
     if (options.path !== undefined) {
-      // Path vazio ou sem `/` inicial vira o default-path da requisição no navegador (RFC 6265 §5.2.4): escopo imprevisível.
+      // An empty Path or one without a leading `/` becomes the request's default-path in the browser (RFC 6265 §5.2.4): unpredictable scope.
       if (typeof options.path !== 'string' || !options.path.startsWith('/')) throw CookieSerializer.#option('path must start with "/"')
       if (options.path.length > CookieSerializer.MAX_ATTRIBUTE_SIZE || !PATH.test(options.path)) throw CookieSerializer.#option('Invalid path')
       out += `; Path=${options.path}`
@@ -107,7 +107,7 @@ export class CookieSerializer {
     return out
   }
 
-  /** `encodeURIComponent` (cookie-octets); string inválida (surrogate solto) vira `INVALID_VALUE`. */
+  /** `encodeURIComponent` (cookie-octets); an invalid string (lone surrogate) becomes `INVALID_VALUE`. */
   static encode(value: string): string {
     if (typeof value !== 'string') throw new CookieError('Cookie value must be a string', 'INVALID_VALUE')
     try {
@@ -118,9 +118,9 @@ export class CookieSerializer {
   }
 
   /**
-   * Prefixos (6265bis §4.1.3, comparação sem diferenciar maiúsculas, como os navegadores):
-   * `__Secure-` exige Secure; `__Host-` exige Secure, `Path=/` e nenhum Domain;
-   * `__Http-` e `__Host-Http-` exigem também HttpOnly.
+   * Prefixes (6265bis §4.1.3, case-insensitive comparison, like browsers):
+   * `__Secure-` requires Secure; `__Host-` requires Secure, `Path=/` and no Domain;
+   * `__Http-` and `__Host-Http-` also require HttpOnly.
    */
   static #checkPrefix(name: string, options: CookieOptions): void {
     const lower = name.toLowerCase()

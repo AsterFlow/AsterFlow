@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { Base64Url, JWT, JWTError, JWTKey } from '../plugins/jwt/src/index'
+import { JWT, JWTError, JWTKey } from '../plugins/jwt/src/index'
+import { Base64Url } from '../plugins/jwt/src/controllers/Base64Url'
 
 /*
- * Vetores publicados: RFC 7515 Apêndice A (A.2 RS256, A.4 ES512) e RFC 7520 §4
- * (cookbook: RS256, PS384, ES512, HS256). RSASSA-PKCS1-v1_5 e HMAC são
- * determinísticos, então a assinatura é reproduzida byte a byte; PSS e ECDSA
- * são aleatórios e só são verificados. Os payloads da RFC 7520 não são JSON
- * (JWS, não JWT): pelo `JWT` a assinatura passa e o parse do payload falha.
+ * Published vectors: RFC 7515 Appendix A (A.2 RS256, A.4 ES512) and RFC 7520 §4
+ * (cookbook: RS256, PS384, ES512, HS256). RSASSA-PKCS1-v1_5 and HMAC are
+ * deterministic, so the signature is reproduced byte by byte; PSS and ECDSA
+ * are random and only verified. The payloads of RFC 7520 are not JSON
+ * (JWS, not JWT): through `JWT` the signature passes and the payload fails to parse.
  */
 
 const RFC_NOW = () => new Date(1300819000 * 1000)
@@ -23,7 +24,7 @@ const code = async (run: Promise<unknown>) => {
   throw new Error('expected a JWTError')
 }
 
-/** Entrada de assinatura, assinatura e cabeçalho de um JWS compacto. */
+/** Signing input, signature and header of a compact JWS. */
 function parts(token: string) {
   const [header, payload, signature] = token.split('.') as [string, string, string]
   return {
@@ -35,7 +36,7 @@ function parts(token: string) {
   }
 }
 
-/** Só os membros públicos (e `kid`/`use`) de um JWK RSA. */
+/** Only the public members (and `kid`/`use`) of an RSA JWK. */
 const rsaPublic = ({ kty, kid, use, n, e }: Record<string, string>) => ({ kty, kid, use, n, e })
 
 describe('RFC 7515 Appendix A', () => {
@@ -60,7 +61,7 @@ describe('RFC 7515 Appendix A', () => {
     const own = await (await JWTKey.fromJWK(RFC7515_A4_JWK, 'ES512')).sign(input)
     expect(own.byteLength).toBe(132)
     expect(await key.verify(input, own)).toBe(true)
-    // Payload "Payload" não é JSON: a assinatura confere e só o parse falha.
+    // The payload "Payload" is not JSON: the signature matches and only the parse fails.
     expect(await code(new JWT({ keys: [key] }).verify(RFC7515_A4_TOKEN))).toBe('TOKEN_MALFORMED')
   })
 })
@@ -109,7 +110,7 @@ describe('RFC 7520 §4 (JWS cookbook)', () => {
     for (const token of [RFC7520_RS256, RFC7520_PS384, RFC7520_ES512]) expect(await code(jwks.verify(token))).toBe('TOKEN_MALFORMED')
     const hmac = new JWT({ keys: [await JWTKey.fromJWK(RFC7520_HMAC)] })
     expect(await code(hmac.verify(RFC7520_HS256))).toBe('TOKEN_MALFORMED')
-    // Um caractere trocado no início da assinatura: aí sim SIGNATURE_INVALID.
+    // One character changed at the start of the signature: SIGNATURE_INVALID.
     const [h, p, sig] = RFC7520_HS256.split('.') as [string, string, string]
     const tampered = `${h}.${p}.${sig[0] === 'A' ? 'B' : 'A'}${sig.slice(1)}`
     expect(await code(hmac.verify(tampered))).toBe('SIGNATURE_INVALID')

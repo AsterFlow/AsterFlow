@@ -12,23 +12,23 @@ import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { ClientAbort, ClientConnection } from '../plugins/http-proxy/src/controllers/ClientConnection'
+import { Method, RouteInspector } from '../packages/router/src/index'
+import { ClientAbort } from '../plugins/http-proxy/src/controllers/ClientAbort'
 import { ForwardedHeaders } from '../plugins/http-proxy/src/controllers/ForwardedHeaders'
 import { HopByHop } from '../plugins/http-proxy/src/controllers/HopByHop'
+import { HttpProxy } from '../plugins/http-proxy/src/controllers/HttpProxy'
+import { ProxyRouter } from '../plugins/http-proxy/src/controllers/ProxyRouter'
 import * as publicApi from '../plugins/http-proxy/src/index'
 import defaultExport, {
-  HttpProxy,
   ProxyError,
   ProxyErrorCodes,
-  ProxyRouter,
   httpProxyPlugin,
   type HttpProxyConfig,
   type ProxyLogger,
   type ProxyRequest
 } from '../plugins/http-proxy/src/index'
 
-/** Linhas de log de todos os loggers (filhos inclusive). */
+/** Log lines from all loggers (children included). */
 const logLines: string[] = []
 
 class QuietLogger extends Logger {
@@ -45,7 +45,7 @@ interface Echo {
   sha?: string
 }
 
-/** Eventos do upstream observados pelos testes de desconexão. */
+/** Upstream events observed by the disconnection tests. */
 const events = new EventEmitter()
 const seenEvents = new Set<string>()
 let upstreamRequests = 0
@@ -55,7 +55,7 @@ function emit(name: string): void {
   events.emit(name)
 }
 
-/** Resolve quando o upstream emitir `name` (o timeout do teste é o limite). */
+/** Resolves when the upstream emits `name` (the test timeout is the limit). */
 function waitFor(name: string): Promise<void> {
   if (seenEvents.has(name)) return Promise.resolve()
   return new Promise((resolve) => events.once(name, () => resolve()))
@@ -93,7 +93,7 @@ async function upstreamHandler(req: IncomingMessage, res: ServerResponse) {
   if (url.startsWith('/chunked')) {
     res.writeHead(200, { 'content-type': 'text/plain' })
     res.write('chunk1')
-    // O segundo pedaço só sai quando o teste sinalizar que leu o primeiro.
+    // The second chunk is only sent when the test signals it read the first.
     await waitFor('chunked:continue')
     return res.end('chunk2')
   }
@@ -165,9 +165,9 @@ interface LooseApp {
   driver: Adapter<Runtime.Node>
 }
 
-/** Sobe um app real com o plugin e devolve a URL base. */
+/** Boots a real app with the plugin and returns the base URL. */
 async function proxyApp(config: HttpProxyConfig, ...routes: unknown[]): Promise<{ url: string }> {
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).use(httpProxyPlugin, config) as unknown as LooseApp
+  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes: Infinity }).use(httpProxyPlugin, config) as unknown as LooseApp
   for (const route of routes) app.controller(route)
   await app.listen({ port: 0, host: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
@@ -181,13 +181,20 @@ const json = async (res: Response) => (await res.json()) as Echo
 const silent: ProxyLogger = { debug: () => {}, warn: () => {}, error: () => {} }
 
 describe('module', () => {
-  test('only the public classes are exported', () => {
-    expect(Object.keys(publicApi).sort()).toEqual(['HttpProxy', 'ProxyError', 'ProxyErrorCodes', 'ProxyRouter', 'default', 'httpProxyPlugin'])
+  test('only the plugin and its error are exported', () => {
+    expect(Object.keys(publicApi).sort()).toEqual(['ProxyError', 'ProxyErrorCodes', 'default', 'httpProxyPlugin'])
   })
 
   test('default export is the plugin', () => {
     expect(defaultExport).toBe(httpProxyPlugin)
     expect(httpProxyPlugin.name).toBe('http-proxy')
+  })
+})
+
+describe('route extension', () => {
+  test('.proxy() stores the normalized target through RouteInspector', () => {
+    expect(RouteInspector.inspect(new Method().proxy('http://u')).extensions.proxy).toEqual({ target: 'http://u' })
+    expect(RouteInspector.inspect(new Method().type(Method.POST).proxy({ target: 'http://u', changeOrigin: true })).extensions.proxy).toEqual({ target: 'http://u', changeOrigin: true })
   })
 })
 
@@ -263,9 +270,15 @@ describe('ProxyRouter', () => {
     expect(ProxyRouter.resolvePath('rel')).toBe('/rel')
   })
 
+  test('an option set to undefined keeps the value of defaults', () => {
+    const router = new ProxyRouter({ defaults: { xForwarded: false, changeOrigin: true, timeout: 200, maxBodyBytes: 5 } })
+    const { options } = router.create({ target: 'http://a', xForwarded: undefined, changeOrigin: undefined, timeout: undefined, maxBodyBytes: 9 })
+    expect(options).toEqual({ target: 'http://a', xForwarded: false, changeOrigin: true, timeout: 200, maxBodyBytes: 9 })
+  })
+
   test('invalid fixed targets and rewrite regexes throw at construction', () => {
     expect(() => new ProxyRouter({ routes: { '/a': 'http://' } })).toThrow('Invalid proxy target')
-    expect(() => new ProxyRouter({ routes: { '/a': 'file:///etc/passwd' } })).toThrow('protocol not allowed')
+    expect(() => new ProxyRouter({ routes: { '/a': 'file:///etc/passwd' } })).toThrow('it must be an absolute http:// or https:// URL')
     expect(() => new ProxyRouter({ routes: { '/a': { target: 'http://a', rewrite: { '(': '/' } } } })).toThrow()
     expect(() => new ProxyRouter({}).forRoute({ target: 'not a url' })).toThrow('Invalid proxy target')
   })
@@ -292,9 +305,9 @@ describe('ProxyRouter', () => {
   })
 })
 
-/** Requisição falsa (raw = Fetch `Request`) para testes de unidade. */
-function fakeRequest(path: string, init: { method?: string, headers?: Record<string, string | string[]>, body?: unknown, stream?: ReadableStream<Uint8Array> | null, ip?: string, signal?: AbortSignal, rawUrl?: string } = {}): ProxyRequest {
-  const raw = new globalThis.Request(init.rawUrl ?? `http://client.test${path}`, { signal: init.signal })
+/** Fake request (raw = Fetch `Request`) for unit tests. */
+function fakeRequest(path: string, init: { method?: string, headers?: Record<string, string | string[]>, body?: unknown, stream?: ReadableStream<Uint8Array> | null, ip?: string, signal?: AbortSignal } = {}): ProxyRequest {
+  const raw = new globalThis.Request(`http://client.test${path}`, { signal: init.signal })
   return new Request(raw as never, {
     getBody: () => init.body,
     getBodyStream: () => init.stream ?? null,
@@ -310,7 +323,7 @@ describe('HttpProxy units', () => {
   test('repeated request headers (arrays) are forwarded, not dropped', () => {
     const proxy = new HttpProxy({ target: 'http://up.test' })
     const request = fakeRequest('/', { headers: { host: 'client.test', 'x-multi': ['a', 'b'] } })
-    const headers = proxy.requestHeaders(request, proxy.resolveTarget(request), new ClientConnection(request))
+    const headers = proxy.requestHeaders(request, proxy.resolveTarget(request))
     expect(headers.get('x-multi')).toBe('a, b')
   })
 
@@ -339,13 +352,14 @@ describe('HttpProxy units', () => {
     ForwardedHeaders.applyForwarded(headers, { ip: '::1', proto: 'http', host: 'a"b' })
     expect(headers.get('x-forwarded-for')).toBe('1.1.1.1, ::1')
     expect(headers.get('forwarded')).toBe('for=1.1.1.1, for="[::1]";proto=http;host="a\\"b"')
+    // Values that are already there came from a trusted proxy.
     ForwardedHeaders.applyXForwarded(headers, { ip: undefined, proto: 'https', host: undefined })
-    expect(headers.get('x-forwarded-proto')).toBe('https')
+    expect(headers.get('x-forwarded-proto')).toBe('http')
     expect(ForwardedHeaders.node('')).toBe('unknown')
     expect(ForwardedHeaders.quote('tok')).toBe('tok')
     expect(HopByHop.HEADERS.has('te')).toBe(true)
     expect(ForwardedHeaders.NAMES).toContain('forwarded')
-    // Construtores privados: cobertos via Reflect (classes só estáticas).
+    // Private constructors: covered via Reflect (static-only classes).
     expect(Reflect.construct(HopByHop, [])).toBeInstanceOf(HopByHop)
     expect(Reflect.construct(ForwardedHeaders, [])).toBeInstanceOf(ForwardedHeaders)
   })
@@ -362,17 +376,17 @@ describe('HttpProxy units', () => {
     expect(bare.buildUrl(fakeRequest('/'), bare.resolveTarget(fakeRequest('/')), { rest: '/x' }).href).toBe('http://up.test/no-slash')
     const root = new HttpProxy({ target: 'http://up.test' })
     expect(root.buildUrl(fakeRequest('/'), root.resolveTarget(fakeRequest('/')), { rest: '' }).href).toBe('http://up.test/')
-    // Mesmo sem base path, um rewrite com `..`/`%2e%2e` não sai do escopo.
+    // Even without a base path, a rewrite with `..`/`%2e%2e` does not escape the scope.
     const escaping = new HttpProxy({ target: 'http://up.test', rewrite: { '^/x': '/api/%2e%2e/internal' } })
     expect(() => escaping.buildUrl(fakeRequest('/'), new URL('http://up.test'), { rest: '/x' })).toThrow('escapes the target')
     expect(() => root.buildUrl(fakeRequest('/'), new URL('http://up.test'), { rest: '/a/..' })).toThrow('escapes the target')
-    // `\\` vira `/` no setter de `pathname`: '/x\\..\\..\\admin' sairia de /base.
+    // `\\` becomes `/` in the `pathname` setter: '/x\\..\\..\\admin' would escape /base.
     const backslash = new HttpProxy({ target: 'http://up.test/base', rewrite: () => '/x\\..\\..\\admin' })
     expect(() => backslash.buildUrl(fakeRequest('/'), target, { rest: '/x' })).toThrow('escapes the target')
   })
 
   test('onRequest builds the router when beforeInitialize did not run', async () => {
-    const [handler] = httpProxyPlugin.hooks.onRequest as unknown as Array<(args: Record<string, unknown>) => Promise<unknown>>
+    const handler = httpProxyPlugin.hooks.onRequest[0]?.handler as unknown as (args: Record<string, unknown>) => Promise<unknown>
     const context: HttpProxyConfig = { routes: { '/api': { target: upstreamUrl } }, defaults: {} }
     const seen: ProxyRouter[] = []
     const original = ProxyRouter.prototype.mayMatch
@@ -387,7 +401,7 @@ describe('HttpProxy units', () => {
       expect(first.getOutgoing().status).toBe(200)
       const echo = await new Response(first.getOutgoing().body as ReadableStream).json() as Echo
       expect(echo.url).toBe('/echo')
-      // Mesmo contexto: o router do fallback fica em cache e é reutilizado.
+      // Same context: the fallback router is cached and reused.
       expect(await call('/nothing')).toBeUndefined()
       expect(seen).toHaveLength(2)
       expect(seen[1]).toBe(seen[0]!)
@@ -408,7 +422,7 @@ describe('HttpProxy units', () => {
 
   test('resolveTarget validates protocol, URL and allowedHosts (fail closed)', () => {
     expect(() => new HttpProxy({ target: 'not a url' })).toThrow('Invalid proxy target')
-    expect(() => new HttpProxy({ target: 'file:///etc/passwd' })).toThrow('protocol not allowed')
+    expect(() => new HttpProxy({ target: 'file:///etc/passwd' })).toThrow('it must be an absolute http:// or https:// URL')
     const dynamic = new HttpProxy({ target: (req) => `http://${req.getHeaders()['x-to']}`, allowedHosts: ['OK.test', 'port.test:80', 'bad host['] })
     const to = (host: string) => dynamic.resolveTarget(fakeRequest('/', { headers: { 'x-to': host } }))
     expect(to('ok.test:9').host).toBe('ok.test:9')
@@ -416,7 +430,7 @@ describe('HttpProxy units', () => {
     expect(to('port.test').host).toBe('port.test')
     expect(to('port.test:80').host).toBe('port.test')
     expect(() => to('port.test:81')).toThrow('host not allowed')
-    expect(() => to('evil.test')).toThrow('host not allowed')
+    for (const host of ['evil.test', 'evil-ok.test', 'sub.ok.test', 'ok.test.evil.test', 'evil-port.test:80']) expect(() => to(host)).toThrow('host not allowed')
     expect(() => new HttpProxy({ target: () => 'ftp://ok.test', allowedHosts: ['ok.test'] }).resolveTarget(fakeRequest('/'))).toThrow('protocol not allowed')
     expect(new HttpProxy({ target: new URL('https://u.test') }).resolveTarget(fakeRequest('/')).protocol).toBe('https:')
     expect(() => new HttpProxy({ target: () => 'http://169.254.169.254' }).resolveTarget(fakeRequest('/'))).toThrow('host not allowed')
@@ -427,11 +441,16 @@ describe('HttpProxy units', () => {
 
   test('requestBody: no body on GET, stream first, getBody fallback by type', async () => {
     const proxy = new HttpProxy({ target: 'http://u' })
-    const post = (body: unknown, extra: { stream?: ReadableStream<Uint8Array> } = {}) => fakeRequest('/', { method: 'POST', body, ...extra })
+    const post = (body: unknown) => fakeRequest('/', { method: 'POST', body, headers: { 'content-length': '9' } })
     const headers = new Headers()
     expect(await proxy.requestBody(fakeRequest('/', { method: 'head', body: 'x' }), headers)).toBeUndefined()
-    const stream = new ReadableStream<Uint8Array>()
-    expect(await proxy.requestBody(post(undefined, { stream }), headers)).toBe(stream)
+    const streamed = (framing: Record<string, string>) => proxy.requestBody(fakeRequest('/', { method: 'POST', stream: new ReadableStream<Uint8Array>(), headers: framing }), headers)
+    expect(await streamed({ 'content-length': '5' })).toBeInstanceOf(ReadableStream)
+    expect(await streamed({ 'transfer-encoding': 'chunked' })).toBeInstanceOf(ReadableStream)
+    // The adapter offers a stream for every request: without framing the client sent no body.
+    expect(await streamed({})).toBeUndefined()
+    expect(await streamed({ 'content-length': '0' })).toBeUndefined()
+    expect(await proxy.requestBody(fakeRequest('/', { method: 'DELETE', body: {} }), headers)).toBeUndefined()
     expect(await proxy.requestBody(post(undefined), headers)).toBeUndefined()
     expect(await proxy.requestBody(post(null), headers)).toBeUndefined()
     expect(await proxy.requestBody(post('txt'), headers)).toBe('txt')
@@ -467,7 +486,7 @@ describe('HttpProxy units', () => {
   test('rewriteLocation: absolute and absolute-path values on the target', () => {
     const proxy = new HttpProxy({ target: 'http://up.test/base' })
     const target = new URL('http://up.test/base')
-    const client = new ClientConnection(fakeRequest('/', { headers: { host: 'proxy.test' } }))
+    const client = proxy.clientOrigin(fakeRequest('/', { headers: { host: 'proxy.test' } }))
     expect(proxy.rewriteLocation('http://up.test/base/a?q#h', target, client, { prefix: '/api', rest: '' })).toBe('http://proxy.test/api/a?q#h')
     expect(proxy.rewriteLocation('http://up.test/base', target, client, { prefix: '/', rest: '' })).toBe('http://proxy.test')
     expect(proxy.rewriteLocation('http://up.test/other', target, client, { rest: '' })).toBe('http://up.test/other')
@@ -480,7 +499,11 @@ describe('HttpProxy units', () => {
     expect(proxy.rewriteLocation('relative', target, client, { rest: '' })).toBe('relative')
     const root = new HttpProxy({ target: 'http://up.test' })
     expect(root.rewriteLocation('http://up.test/api/x', new URL('http://up.test'), client, { rest: '' })).toBe('http://proxy.test/api/x')
-    const hostless = new ClientConnection(new Request({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' }) as unknown as ProxyRequest)
+    const hostless = proxy.clientOrigin(fakeRequest('/'))
+    expect(hostless).toBeUndefined()
+    // `/base` is the scope of the target: a longer segment is another application.
+    expect(proxy.rewriteLocation('http://up.test/base2/a', target, client, { prefix: '/api', rest: '' })).toBe('http://up.test/base2/a')
+    expect(proxy.rewriteLocation('/base2/a', target, client, { prefix: '/api', rest: '' })).toBe('/base2/a')
     expect(proxy.rewriteLocation('http://up.test/base/a', target, hostless, { rest: '' })).toBe('http://up.test/base/a')
     expect(proxy.rewriteLocation('/base/a', target, hostless, { prefix: '/p', rest: '' })).toBe('/p/a')
   })
@@ -522,23 +545,20 @@ describe('HttpProxy units', () => {
   })
 })
 
-describe('ClientConnection', () => {
-  const base = { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' }
-  const connection = (raw: unknown) => new ClientConnection(new Request(raw as never, base) as unknown as ProxyRequest)
+describe('client origin', () => {
+  const origin = (headers: Record<string, string>, options: Partial<HttpProxyConfig['defaults']> = {}) => new HttpProxy({ target: 'http://u', ...options }).clientOrigin(fakeRequest('/', { headers }))?.origin
 
-  test('fetch Request (Bun): protocol and host from the URL', () => {
-    const conn = new ClientConnection(fakeRequest('/', { rawUrl: 'https://secure.test/x' }))
-    expect(conn.protocol).toBe('https')
-    expect(conn.host).toBe('secure.test')
-    expect(new ClientConnection(fakeRequest('/')).protocol).toBe('http')
+  test('uses Host, and the forwarded values only when trusted', () => {
+    const headers = { host: 'inner:8080', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.example' }
+    expect(origin(headers)).toBe('http://inner:8080')
+    expect(origin(headers, { trustForwarded: true })).toBe('https://public.example')
+    expect(origin({})).toBeUndefined()
   })
 
-  test('Node/Express socket, Fastify raw.raw.socket and no raw', () => {
-    expect(connection({ socket: { encrypted: true } }).protocol).toBe('https')
-    expect(connection({ socket: { encrypted: true } }).host).toBeUndefined()
-    expect(connection({ raw: { socket: { encrypted: true } } }).protocol).toBe('https')
-    expect(connection({ raw: { socket: {} } }).protocol).toBe('http')
-    expect(connection(undefined).protocol).toBe('http')
+  test('without a valid Host the forwarding headers carry only the address', () => {
+    const proxy = new HttpProxy({ target: 'http://u.test', forwarded: true })
+    const headers = proxy.requestHeaders(fakeRequest('/', { ip: '10.0.0.1' }), new URL('http://u.test'))
+    expect(Object.fromEntries(headers)).toEqual({ 'accept-encoding': 'identity', forwarded: 'for=10.0.0.1', 'x-forwarded-for': '10.0.0.1' })
   })
 })
 
@@ -593,6 +613,31 @@ describe('plugin over a real Node app', () => {
     const echo = await json(await fetch(`${url}/api/x`, { headers: { 'x-forwarded-for': '1.2.3.4', forwarded: 'for=1.2.3.4' } }))
     expect(echo.headers['x-forwarded-for']).toMatch(/^1\.2\.3\.4, (::ffff:)?127\.0\.0\.1$/)
     expect(echo.headers.forwarded).toMatch(/^for=1\.2\.3\.4, for=/)
+    // The proxy in front reported neither: both come from this connection.
+    expect(echo.headers['x-forwarded-proto']).toBe('http')
+    expect(echo.headers['x-forwarded-host']).toBe(new URL(url).host)
+  })
+
+  test('trustForwarded keeps the public protocol and host, also in Forwarded and Location', async () => {
+    const { url } = await proxyApp({ routes: { '/api': `${upstreamUrl}/base` }, defaults: { trustForwarded: true, forwarded: true } })
+    const headers = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.example' }
+    const echo = await json(await fetch(`${url}/api/x`, { headers }))
+    expect(echo.headers['x-forwarded-proto']).toBe('https')
+    expect(echo.headers['x-forwarded-host']).toBe('public.example')
+    expect(echo.headers.forwarded).toEndWith(';proto=https;host=public.example')
+    expect(echo.headers.host).toBe(new URL(url).host)
+    const redirect = await fetch(`${url}/api/redirect`, { headers, redirect: 'manual' })
+    expect(redirect.headers.get('location')).toBe('https://public.example/api/login?x=1')
+  })
+
+  test('forwarding headers are ignored without trustForwarded, even when the app trusts its proxy', async () => {
+    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), trustProxy: true }).use(httpProxyPlugin, { routes: { '/api': upstreamUrl } })
+    await app.listen({ port: 0, host: '127.0.0.1' })
+    cleanup.push(() => app.close({ force: true }))
+    const { port } = (app.driver.server as unknown as Server).address() as AddressInfo
+    const echo = await json(await fetch(`http://127.0.0.1:${port}/api/x`, { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.example' } }))
+    expect(echo.headers['x-forwarded-proto']).toBe('http')
+    expect(echo.headers['x-forwarded-host']).toBe(`127.0.0.1:${port}`)
   })
 
   test('unmatched paths fall through to 404; stripPrefix false; changeOrigin; forwarded', async () => {
@@ -638,7 +683,7 @@ describe('plugin over a real Node app', () => {
       }
     })
     const echo = await json(await fetch(`${url}/api//evil.example/x`))
-    // O `fetch` do Bun colapsa `//`; o importante é o host continuar o upstream.
+    // Bun's `fetch` collapses `//`; what matters is that the host stays the upstream.
     expect(echo.url).toMatch(/^\/\/?evil\.example\/x$/)
     expect(echo.headers.host).toBe(new URL(url).host)
     const ok = await fetch(`${url}/dyn/a`, { headers: { 'x-target': `127.0.0.1:${upstreamPort}` } })
@@ -685,7 +730,7 @@ describe('plugin over a real Node app', () => {
     const { url } = await proxyApp({ routes: { '/api': upstreamUrl } })
     const res = await fetch(`${url}/api/chunked`)
     const reader = res.body!.getReader()
-    // Sem o sinal o upstream nunca termina: ler `chunk1` prova o streaming.
+    // Without the signal the upstream never ends: reading `chunk1` proves the streaming.
     try {
       const first = await reader.read()
       expect(new TextDecoder().decode(first.value)).toBe('chunk1')
@@ -693,7 +738,7 @@ describe('plugin over a real Node app', () => {
       await reader.cancel()
       throw error
     } finally {
-      // Sempre libera o upstream, mesmo se a asserção falhar.
+      // Always releases the upstream, even if the assertion fails.
       emit('chunked:continue')
     }
     let rest = ''
@@ -717,7 +762,7 @@ describe('plugin over a real Node app', () => {
     expect(notModified.headers.get('etag')).toBe('"v1"')
     expect(await notModified.text()).toBe('')
     const cookies = await fetch(`${url}/api/cookies`)
-    // Linha sem `=` é repassada sem alteração (o user agent decide).
+    // A line without `=` is forwarded unchanged (the user agent decides).
     expect(cookies.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; HttpOnly', 'flag'])
     expect(logLines.filter((line) => line.startsWith('warn:'))).toEqual([])
     const gzip = await fetch(`${url}/api/gzip`)
@@ -754,7 +799,7 @@ describe('plugin over a real Node app', () => {
 
   test('a dot-segment path that normalizes into a prefix is still proxied', async () => {
     const { url } = await proxyApp({ routes: { '/api': upstreamUrl } })
-    // O `fetch` normalizaria `..`; um socket cru manda o path como está.
+    // `fetch` would normalize `..`; a raw socket sends the path as is.
     const { connect } = await import('net')
     const { port } = new URL(url)
     const raw = await new Promise<string>((resolve, reject) => {
@@ -848,7 +893,7 @@ describe('plugin over a real Node app', () => {
       }
     }
     await expect(attempt({ routes: { '/broken': 'http://' } })).rejects.toThrow('Invalid proxy target')
-    await expect(attempt({ routes: { '/ftp': 'ftp://x.test' } })).rejects.toThrow('protocol not allowed')
+    await expect(attempt({ routes: { '/ftp': 'ftp://x.test' } })).rejects.toThrow('it must be an absolute http:// or https:// URL')
     const configError = await attempt({ routes: { '/broken': 'http://' } }).catch((error: unknown) => error)
     expect(configError).not.toBeInstanceOf(ProxyError)
     expect((configError as Error).cause).toBeInstanceOf(ProxyError)
@@ -960,7 +1005,7 @@ describe.each(adapterTargets)('plugin over $name', (target) => {
 
   test('streams a POST body to the upstream (sha) and back', async () => {
     const url = await start()
-    // Fastify recusa tipos sem parser (415): texto puro é aceito por todos.
+    // Fastify rejects types without a parser (415): plain text is accepted by all.
     const data = new TextEncoder().encode('abcdefghij'.repeat(100_000))
     const echo = await json(await fetch(`${url}/api/upload?x=1`, { method: 'POST', body: data, headers: { 'content-type': 'text/plain' } }))
     expect(echo).toMatchObject({ method: 'POST', url: '/upload?x=1' })
@@ -991,7 +1036,7 @@ describe('plugin through dispatch (fetch Request raw)', () => {
     const make = (path: string, signal?: AbortSignal) => new (app.classes.get(Request))(new globalThis.Request(`http://client.test${path}`, { signal }) as never, {
       getBody: () => ({ a: 1 }),
       ...(signal ? { getSignal: () => signal } : {}),
-      getHeaders: () => ({ host: 'client.test' }),
+      getHeaders: () => ({ host: 'client.test', 'content-length': '7' }),
       getMethod: () => 'POST',
       getPathname: () => path
     })

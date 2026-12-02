@@ -1,8 +1,9 @@
-// Metade runtime de `.proxy(target)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+// Runtime half of `.proxy(target)`; the types are in `types/asterflow.d.ts`.
+import { RouteInspector } from '@asterflow/router'
 import type { ProxyTarget, ProxyTargetValue } from '../types/proxy'
 
-MethodClass.prototype.proxy = function (this: MethodClass, target: ProxyTargetValue | ProxyTarget) {
+RouteInspector.addMethod('proxy', function (target: ProxyTargetValue | ProxyTarget) {
   const options: ProxyTarget = typeof target === 'object' && !(target instanceof URL) ? target : { target }
-  return this.extend({ proxy: options })
-}
+  // `rawBody`: no other plugin may parse the body, which is streamed to the upstream.
+  return RouteInspector.extend(this, { proxy: options, servedBy: 'http-proxy', rawBody: true })
+})

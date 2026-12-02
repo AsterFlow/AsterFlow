@@ -1,59 +1,54 @@
 import type { FileHandle } from 'fs/promises'
 import type { ReadStream } from 'fs'
-
-/** Opções de `FileBody.open()`: faixa de bytes inclusiva, como em `fs.createReadStream`. */
-export interface FileBodyOptions {
-  start?: number
-  end?: number
-}
+import type { FileBodyOptions } from '../types/fileBody'
 
 /**
- * Corpo que é dono de um descritor de arquivo (`FileHandle`): o arquivo é
- * aberto uma vez (`FileBody.open`) e o fd é liberado no fim do envio, no
- * abort do cliente ou quando a resposta descarta o corpo (`HEAD`, 204/304),
- * sem reabrir pelo path. É um `AsyncIterable<Uint8Array>` com `destroy()`, então
- * `response.stream(body, { length: body.size })` funciona em todos os adapters
- * (Node/Express/Fastify: `pipeline`; Bun: vira `ReadableStream`).
+ * Body that owns a file descriptor (`FileHandle`): the file is
+ * opened once (`FileBody.open`) and the fd is released at the end of the send, on
+ * client abort or when the response discards the body (`HEAD`, 204/304),
+ * without reopening by path. It is an `AsyncIterable<Uint8Array>` with `destroy()`, so
+ * `response.stream(body, { length: body.size })` works on every adapter
+ * (Node/Express/Fastify: `pipeline`; Bun: becomes a `ReadableStream`).
  *
- * Bun: o sendfile do `Bun.serve` só vale para `Bun.file(path)`; um fd já aberto
- * é enviado por leitura em streaming. Para sendfile no Bun, use
- * `response.stream(Bun.file(body.path))` e `await body.close()`.
+ * Bun: `Bun.serve` sendfile only applies to `Bun.file(path)`; an already open fd
+ * is sent by a streaming read. For sendfile on Bun, use
+ * `response.stream(Bun.file(body.path))` and `await body.close()`.
  *
- * `size` é um retrato do `stat()` na abertura: se o arquivo for truncado
- * durante o envio, o stream termina antes do `Content-Length` declarado e a
- * conexão é encerrada (o cliente vê um corpo incompleto).
+ * `size` is a snapshot of `stat()` at open time: if the file is truncated
+ * during the send, the stream ends before the declared `Content-Length` and the
+ * connection is closed (the client sees an incomplete body).
  *
- * Entregue a `response.file()`/`stream()`, a resposta é dona do fd: se o
- * handler lançar depois, a resposta de erro troca o corpo e o fd é liberado.
- * Um `FileBody` aberto e nunca entregue à resposta não é liberado sozinho:
- * use `try/finally` com `await body.close()`. `whenClosed` resolve quando o
- * fd foi liberado.
+ * Once handed to `response.file()`/`stream()`, the response owns the fd: if the
+ * handler throws afterwards, the error response replaces the body and the fd is released.
+ * A `FileBody` opened and never handed to the response is not released by itself:
+ * use `try/finally` with `await body.close()`. `whenClosed` resolves when the
+ * fd has been released.
  */
 export class FileBody implements AsyncIterable<Uint8Array> {
   #stream: ReadStream | undefined = undefined
   #closed = false
   #closing: Promise<void> | undefined = undefined
   #markClosed!: () => void
-  /** Resolve quando o fd foi liberado (fim do envio, abort, `close()`/`destroy()`). Nunca rejeita. */
+  /** Resolves when the fd was released (end of send, abort, `close()`/`destroy()`). Never rejects. */
   readonly whenClosed: Promise<void> = new Promise<void>((resolve) => { this.#markClosed = resolve })
 
   private constructor(
     readonly path: string,
     readonly handle: FileHandle,
-    /** Bytes que serão enviados (já considerando `start`/`end`). */
+    /** Bytes that will be sent (already accounting for `start`/`end`). */
     readonly size: number,
     private readonly range: FileBodyOptions
   ) {}
 
-  /** Abre `path` e lê o tamanho. Rejeita com o erro original (ex.: ENOENT) sem deixar fd aberto. */
+  /** Opens `path` and reads the size. Rejects with the original error (e.g. ENOENT) without leaving an fd open. */
   static async open(path: string, options: FileBodyOptions = {}): Promise<FileBody> {
     const { open } = await import('fs/promises')
     return FileBody.fromHandle(path, await open(path, 'r'), options)
   }
 
   /**
-   * Assume a posse de um `FileHandle` já aberto (ex.: aberto por quem validou
-   * o arquivo). Se o `stat()` falhar, o handle é fechado e o erro repassado.
+   * Takes ownership of an already open `FileHandle` (e.g. opened by whoever validated
+   * the file). If `stat()` fails, the handle is closed and the error rethrown.
    */
   static async fromHandle(path: string, handle: FileHandle, options: FileBodyOptions = {}): Promise<FileBody> {
     try {
@@ -69,9 +64,9 @@ export class FileBody implements AsyncIterable<Uint8Array> {
   }
 
   /**
-   * Valida a faixa contra o tamanho `total`: inteiros não negativos, `start <= end`
-   * e `start` dentro do arquivo (um arquivo vazio aceita só a faixa padrão).
-   * Lança `RangeError` (o plugin static pode convertê-lo em 416).
+   * Validates the range against the `total` size: non-negative integers, `start <= end`
+   * and `start` inside the file (an empty file only accepts the default range).
+   * Throws `RangeError` (the static plugin can turn it into a 416).
    */
   static checkRange(start: number, end: number | undefined, total: number): void {
     const bad = (n: number) => !Number.isInteger(n) || n < 0
@@ -83,38 +78,38 @@ export class FileBody implements AsyncIterable<Uint8Array> {
     }
   }
 
-  /** Descritor numérico (para quem precisa de `fstat` etc.). */
+  /** Numeric descriptor (for whoever needs `fstat` etc.). */
   get fd(): number { return this.handle.fd }
 
-  /** `true` depois de o fd ser liberado. */
+  /** `true` after the fd was released. */
   get closed(): boolean { return this.#closed }
 
   [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
     if (this.#closing || this.#stream) throw new Error('[FileBody] Body was already consumed or closed')
-    // `autoClose`: o fd fecha no fim, no erro e no `destroy()` (abort do `pipeline`).
+    // `autoClose`: the fd closes at the end, on error and on `destroy()` (`pipeline` abort).
     this.#stream = this.handle.createReadStream({ ...this.range, autoClose: true })
     this.#stream.once('close', () => { this.#setClosed() })
     return this.#stream[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>
   }
 
   /**
-   * Libera o fd sem ler (chamado por `ResponseStream.discard`, no cancelamento
-   * e quando a resposta troca o corpo). Idempotente. `close()` nunca rejeita,
-   * então a promise descartada aqui não gera rejeição não observada.
+   * Releases the fd without reading (called by `ResponseStream.discard`, on cancellation
+   * and when the response replaces the body). Idempotent. `close()` never rejects,
+   * so the promise dropped here does not produce an unobserved rejection.
    */
   destroy(): void {
     void this.close()
   }
 
   /**
-   * Fecha o fd e resolve só depois que ele foi de fato liberado (com stream
-   * iniciado, no `'close'` do stream). Idempotente; seguro depois do fim do
-   * envio. Nunca rejeita (uma falha do `close()` do handle é ignorada).
+   * Closes the fd and resolves only after it was actually released (with a started
+   * stream, on the stream `'close'`). Idempotent; safe after the end of the
+   * send. Never rejects (a failure of the handle `close()` is ignored).
    */
   async close(): Promise<void> {
     const stream = this.#stream
     if (stream) {
-      // `#closed`/`whenClosed` mudam só no `'close'` do stream (ver o iterador); destroy() repetido é no-op.
+      // `#closed`/`whenClosed` change only on the stream `'close'` (see the iterator); a repeated destroy() is a no-op.
       stream.destroy()
       return this.whenClosed
     }
@@ -126,7 +121,7 @@ export class FileBody implements AsyncIterable<Uint8Array> {
     try {
       await this.handle.close()
     } catch {
-      // fd já fechado por fora (EBADF): nada mais a liberar
+      // fd already closed elsewhere (EBADF): nothing left to release
     }
     this.#setClosed()
   }

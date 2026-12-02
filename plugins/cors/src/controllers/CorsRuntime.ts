@@ -1,88 +1,100 @@
-import type { AnyAsterRequest, HookArgs, PluginLogger } from '@asterflow/plugin'
+import type { AnyAsterRequest, PluginLogger } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
-import type { Method, MethodProps } from '@asterflow/router'
-import type { AnyAsterflow, RouteEntry } from 'asterflow'
+import type { AnyAsterflow } from 'asterflow'
 import type { CorsHeaders, CorsOptions } from '../types/cors'
+import type { CorsHookArgs, CorsRouteEntry } from '../types/corsRuntime'
 import { CorsPolicy } from './CorsPolicy'
 
-type CorsRouteEntry = RouteEntry<string, Method<MethodProps>>
-type CorsHookArgs = HookArgs<AnyAsterflow, CorsOptions>
-
 /**
- * Ligação entre o plugin e o core (interno, não exportado pelo pacote).
+ * Glue between the plugin and the core (internal, not exported by the package).
  *
- * - `register` (beforeInitialize): valida as políticas global e por rota e loga avisos.
- * - `handle` (onRequest): calcula os cabeçalhos da requisição (guardados por
- *   requisição) e responde o preflight antes do lookup/404.
- * - `finalize` (`onSend` com `{ final: true }`): único ponto que grava os
- *   cabeçalhos, na resposta realmente enviada (200/404/422/500 do core,
- *   curto-circuito de outro plugin, 500 que substitui um `onSend` que lançou,
- *   500 do adapter); recalcula se o `onRequest` do plugin não rodou.
+ * - `register` (beforeInitialize): validates the global and per-route policies and logs warnings.
+ * - `handle` (onRequest): computes the request headers (kept per
+ *   request) and answers the preflight before the lookup/404.
+ * - `finalize` (`onSend` with `{ final: true }`): the only place that writes the
+ *   headers, on the response actually sent (core 200/404/422/500,
+ *   short-circuit of another plugin, 500 that replaces an `onSend` that threw,
+ *   adapter 500); recomputes if the plugin `onRequest` did not run.
  *
- * Cada instância guarda o estado de um app com o plugin (chaveada pela instância do app).
+ * Each instance keeps the state of one app with the plugin (keyed by the app instance).
  */
 export class CorsRuntime {
   static readonly #apps = new WeakMap<object, CorsRuntime>()
-  /** Cabeçalhos já calculados por requisição; `null` = CORS desligado na rota. */
+  /** Headers already computed per request; `null` = CORS off on the route. */
   static readonly #resolved = new WeakMap<object, CorsHeaders | null>()
-  /** Recusa tudo: usada quando o `.cors()` de uma rota registrada após o `listen()` é inválido. */
+  /** Refuses everything: used when the `.cors()` of a route registered after `listen()` is invalid. */
   static readonly #DENY = new CorsPolicy({ ...CorsPolicy.DEFAULTS, origin: /^(?!)$/ })
 
-  /** Avisos já logados (uma vez por app, mesmo vindos de políticas diferentes). */
+  /** Warnings already logged (once per app, even when coming from different policies). */
   readonly #warned = new Set<string>()
-  /** Políticas cujos avisos já foram vistos. */
+  /** Policies whose warnings were already seen. */
   readonly #checked = new WeakSet<CorsPolicy>()
-  /** Overrides de rota inválidos já reportados. */
+  /** Invalid route overrides already reported. */
   readonly #failed = new WeakSet<object>()
 
   private constructor(readonly options: CorsOptions, readonly logger: PluginLogger) {}
 
-  static register(app: AnyAsterflow, options: CorsOptions, logger: PluginLogger): void {
-    // Lança (e falha o `listen()`) se a config global ou o `.cors()` de alguma rota for inválido.
+  static register(instance: AnyAsterflow, options: CorsOptions, logger: PluginLogger): void {
+    // Throws (and fails `listen()`) if the global config or the `.cors()` of some route is invalid.
     const policies: (CorsPolicy | null)[] = [CorsPolicy.for(options)]
-    for (const entry of app.routes()) policies.push(CorsPolicy.for(options, entry.route.extensions.cors))
+    for (const entry of instance.routes()) policies.push(CorsPolicy.for(options, entry.definition.extensions.cors))
     const state = new CorsRuntime(options, logger)
-    CorsRuntime.#apps.set(app, state)
+    CorsRuntime.#apps.set(instance, state)
     for (const policy of policies) state.#warn(policy)
   }
 
-  static async handle({ instance, request, response, router }: CorsHookArgs): Promise<AsterResponse | undefined> {
+  /** `onRequest`: synchronous unless the origin matcher is async (no Promise per request otherwise). */
+  static handle({ instance, request, response, router }: CorsHookArgs): AsterResponse | undefined | Promise<AsterResponse | undefined> {
     const state = CorsRuntime.#apps.get(instance)
     if (!state) return
     const info = CorsPolicy.inspect(request)
-    // O preflight usa a política da rota que o navegador vai chamar (`Access-Control-Request-Method`).
+    // The preflight uses the policy of the route the browser is going to call (`Access-Control-Request-Method`).
     const entry = info.preflight ? instance.findRoute(info.routeMethod, request.url.getPathname()) : router
     const policy = state.#policyFor(entry)
     if (!policy) {
       CorsRuntime.#resolved.set(request, null)
       return
     }
-    CorsRuntime.#resolved.set(request, await policy.headers(info, state.logger))
-    if (info.preflight && !policy.preflightContinue) {
-      return policy.optionsSuccessStatus === 200 ? response.status(200).send('') : response.noContent(null)
-    }
+    const headers = policy.resolve(info, state.logger)
+    return headers instanceof Promise
+      ? headers.then((value) => CorsRuntime.#settle(policy, info.preflight, request, response, value))
+      : CorsRuntime.#settle(policy, info.preflight, request, response, headers)
   }
 
-  /** Grava os cabeçalhos da requisição na resposta final; recalcula se o `onRequest` do plugin não rodou. */
-  static async finalize({ instance, request, response }: CorsHookArgs): Promise<AsterResponse> {
+  /** Keeps the computed headers and answers the preflight when the plugin owns it. */
+  static #settle(policy: CorsPolicy, preflight: boolean, request: AnyAsterRequest, response: AsterResponse, headers: CorsHeaders): AsterResponse | undefined {
+    CorsRuntime.#resolved.set(request, headers)
+    if (preflight && !policy.preflightContinue) {
+      return policy.optionsSuccessStatus === 200 ? response.status(200).send('') : response.noContent(null)
+    }
+    return undefined
+  }
+
+  /** Writes the request headers on the final response; recomputes if the plugin `onRequest` did not run. */
+  static finalize({ instance, request, response }: CorsHookArgs): AsterResponse | Promise<AsterResponse> {
     const headers = CorsRuntime.#resolved.has(request)
       ? CorsRuntime.#resolved.get(request)
-      : await CorsRuntime.#recompute(instance, request)
+      : CorsRuntime.#recompute(instance, request)
+    if (headers instanceof Promise) return headers.then((value) => CorsRuntime.#write(response, value))
+    return CorsRuntime.#write(response, headers)
+  }
+
+  static #write(response: AsterResponse, headers: CorsHeaders | null | undefined): AsterResponse {
     if (headers) CorsPolicy.applyTo(response, headers)
     return response
   }
 
-  static async #recompute(app: AnyAsterflow, request: AnyAsterRequest): Promise<CorsHeaders | null> {
-    const state = CorsRuntime.#apps.get(app)
+  static #recompute(instance: AnyAsterflow, request: AnyAsterRequest): CorsHeaders | null | Promise<CorsHeaders> {
+    const state = CorsRuntime.#apps.get(instance)
     if (!state) return null
     const info = CorsPolicy.inspect(request)
-    const policy = state.#policyFor(app.findRoute(info.routeMethod, request.url.getPathname()))
-    return policy && policy.headers(info, state.logger)
+    const policy = state.#policyFor(instance.findRoute(info.routeMethod, request.url.getPathname()))
+    return policy && policy.resolve(info, state.logger)
   }
 
-  /** Política da rota; um `.cors()` inválido (rota registrada após o `listen()`) é logado uma vez e recusa tudo. */
+  /** Policy of the route; an invalid `.cors()` (route registered after `listen()`) is logged once and refuses everything. */
   #policyFor(entry: CorsRouteEntry | undefined): CorsPolicy | null {
-    const route = entry?.route.extensions.cors
+    const route = entry?.definition.extensions.cors
     try {
       const policy = CorsPolicy.for(this.options, route)
       this.#warn(policy)

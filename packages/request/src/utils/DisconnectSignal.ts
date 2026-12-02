@@ -1,35 +1,20 @@
-import type { IncomingMessage, ServerResponse } from 'http'
-
-/** `ServerResponse` visto estruturalmente (só o que o sinal usa). */
-type ClosableOutput = Pick<ServerResponse, 'writableFinished' | 'destroyed' | 'once'> & { closed?: boolean, socket?: { destroyed?: boolean } | null }
-/** `IncomingMessage` visto estruturalmente: aborta cedo quando o upload é cortado. */
-type ClosableInput = Pick<IncomingMessage, 'complete' | 'once'>
+import type { ClosableInput, ClosableOutput } from '../types/disconnectSignal'
 
 /**
- * `AbortSignal` abortado quando o cliente desconecta antes do fim da resposta
- * (adapters Node, Express e Fastify; o Bun usa `request.signal` nativo).
+ * `AbortSignal` aborted when the client disconnects before the end of the response
+ * (Node, Express and Fastify adapters; Bun uses the native `request.signal`).
  *
- * Só tem sentido antes do fim da resposta: depois que ela termina, o sinal não
- * aborta mais (no Bun, o sinal nativo pode abortar depois do envio; ignore-o aí).
+ * Only meaningful before the end of the response: after it finishes, the signal no longer
+ * aborts (on Bun, the native signal may abort after the send; ignore it there).
  */
-export class DisconnectSignal {
+export const DisconnectSignal = {
   /**
-   * Classe só com estáticos. O construtor explícito, chamado uma vez no
-   * carregamento, existe porque a cobertura de funções do Bun conta o
-   * construtor implícito como função nunca chamada (ver core-fixes.md).
+   * Signal bound to the `'close'` of `output`: aborts if the connection closes before
+   * `writableFinished`. A response already closed/destroyed (or with a destroyed
+   * socket) and not finished aborts at once, even when read late. With `input`,
+   * it also aborts on the request `'close'` with an incomplete body (cut upload).
    */
-  constructor() {}
-  // Só para a cobertura de funções do JSC/bun: sem uma instância, o construtor (classe só
-  // com statics) conta como função nunca chamada. Não remover (ver .handoff/core-fixes.md).
-  static { void new DisconnectSignal() }
-
-  /**
-   * Sinal ligado ao `'close'` de `output`: aborta se a conexão fecha antes de
-   * `writableFinished`. Uma resposta já fechada/destruída (ou com o socket
-   * destruído) e não terminada aborta na hora, mesmo lida tarde. Com `input`,
-   * também aborta no `'close'` do pedido com o corpo incompleto (upload cortado).
-   */
-  static from(output: ClosableOutput, input?: ClosableInput): AbortSignal {
+  from(output: ClosableOutput, input?: ClosableInput): AbortSignal {
     const controller = new AbortController()
     const abort = () => {
       if (!output.writableFinished && !controller.signal.aborted) controller.abort(new DOMException('The client closed the connection', 'AbortError'))
@@ -43,10 +28,10 @@ export class DisconnectSignal {
       if (!input.complete) abort()
     })
     return controller.signal
-  }
+  },
 
-  /** Sinal que nunca aborta (base sem `getSignal`). */
-  static never(): AbortSignal {
+  /** Signal that never aborts (base without `getSignal`). */
+  never(): AbortSignal {
     return new AbortController().signal
   }
 }

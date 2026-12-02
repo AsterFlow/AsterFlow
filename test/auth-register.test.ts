@@ -3,10 +3,10 @@ import { join } from 'node:path'
 import ts from 'typescript'
 
 /**
- * A augmentation `declare module '@asterflow/auth' { interface AuthRegister { user } }`
- * é global: num arquivo test-d/ ela vazaria para todo o programa do tsconfig raiz
- * (que inclui test-d/ e os outros testes de tipo). Aqui ela é compilada num
- * programa isolado, com as mesmas opções/paths do tsconfig raiz.
+ * The `declare module '@asterflow/auth' { interface AuthRegister { user } }` augmentation
+ * is global: in a test-d/ file it would leak into the whole program of the root tsconfig
+ * (which includes test-d/ and the other type tests). Here it is compiled in an
+ * isolated program, with the same options and paths as the root tsconfig.
  */
 const ROOT = join(import.meta.dir, '..')
 const VIRTUAL = join(ROOT, 'test', '__auth-register-virtual__.ts')
@@ -35,8 +35,8 @@ new Method({ path: '/maybe' }).auth({ optional: true }).handler(({ request, resp
   return response.success({})
 })
 
-// Controle negativo: prova que o assert falha quando os tipos divergem.
-// @ts-expect-error AuthUser não é { id: number }
+// Negative control: proves that the assert fails when the types differ.
+// @ts-expect-error AuthUser is not { id: number }
 assert<Equal<AuthUser, { id: number }>>()
 `
 

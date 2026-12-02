@@ -1,7 +1,9 @@
-import type { Runtime } from '@asterflow/adapter'
-import { Analyze } from '@asterflow/url-parser'
-import type { BaseBodyOptions, BodyState, GetBodyOptions, RequestAbstract, RequestLocals, RequestType } from '../types/request'
-import { BodyConsumedError, BodyLimit, BodyTooLargeError } from '../utils/BodyLimit'
+import type { BodySettings, DrainOptions } from '../types/bodyLimit'
+import type { Runtime } from '../types/runtime'
+import { Analyze } from 'url-ast'
+import type { BaseBodyOptions, BodyState, RequestUrl, GetBodyOptions, GetBodyStreamOptions, GetOriginOptions, RequestAbstract, RequestConstructor, RequestLocals, RequestType } from '../types/request'
+import { BodyTooLargeError } from './BodyReadError'
+import { BodyLimit, checkBodySetting, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
 import { HeaderMap } from '../utils/headers'
 import { DisconnectSignal } from '../utils/DisconnectSignal'
 import { ForwardedHeader } from '../utils/Forwarded'
@@ -9,141 +11,100 @@ import { ForwardedHeader } from '../utils/Forwarded'
 export class AsterRequest<
   const Drive extends Runtime = Runtime.Node,
   const Extension extends Record<string, unknown> = {}
-> implements RequestAbstract {
+> implements RequestAbstract, BodySettings {
   raw: RequestType[Drive]
-  url: Analyze<string, any>
+  #url: RequestUrl | undefined = undefined
+  /**
+   * Parsed URL: a plain analyzer, or one bound to the matched route template (see `RouteMatch`).
+   * Built lazily from `getPathname()` on first read, so requests that never read it skip the parse.
+   */
+  get url(): RequestUrl {
+    this.#url ??= new Analyze(this.getPathname(), { mode: 'url' })
+    return this.#url
+  }
+  set url(value: RequestUrl) { this.#url = value }
   #base!: RequestAbstract
-  /** A implementação do runtime. Trocar a base descarta os caches de cabeçalhos. */
+  /** The runtime implementation. Replacing the base drops the header and target caches. */
   private get base(): RequestAbstract { return this.#base }
   private set base(value: RequestAbstract) {
     this.#base = value
     this.#headers = undefined
     this.#rawHeaders = undefined
+    this.#target = undefined
+    this.#path = undefined
   }
-  /** Armazenamento por pedido, compartilhado entre hooks, middlewares e handler (ver `RequestLocals`). */
+  /** Per-request storage, shared by hooks, middlewares and handler (see `RequestLocals`). */
   readonly locals: RequestLocals = {}
   /**
-   * Limite do corpo em bytes (`AsterFlowOptions.maxBodyBytes`, definido pelo
-   * adapter). `getBodyStream()` e o `getBody()` dos adapters Node/Bun lançam
-   * `BodyTooLargeError` acima dele. `undefined`: sem limite.
+   * Body limit in bytes (`AsterFlowOptions.maxBodyBytes`, set by the adapter): above it
+   * `getBody()` and `getBodyStream()` fail with `BodyTooLargeError`. `undefined`:
+   * `DEFAULT_MAX_BODY_BYTES` (1 MiB); `Infinity`: no limit.
    */
   maxBodyBytes: number | undefined = undefined
+  /** Longest time (ms) `getBody()` waits for the body. `undefined`: 30 s; `Infinity`: no deadline. */
+  bodyTimeoutMs: number | undefined = undefined
   /**
-   * Drenagem após 413 por app (`AsterFlowOptions.body`, definida pelo
-   * adapter), em `getBody()` e `getBodyStream()` nos 4 adapters. Mesma ordem
-   * de `trustProxy`: este valor (app) > static da classe registrada >
-   * padrão de processo (`BodyLimit.drainCap`/`drainTimeoutMs` no stream do
-   * Bun; `IncomingBody.drainLimit`/`drainGraceMs` no Node/Express/Fastify).
-   * Ver `getDrainOptions()`.
+   * Bytes of an upload over the limit still read and discarded before it is cut
+   * (`AsterFlowOptions.body.drainCap`). `undefined`: 64 KiB on Node, Express and
+   * Fastify; 0 on Bun.
    */
   drainCap: number | undefined = undefined
+  /** Longest time (ms) of that discarding (`AsterFlowOptions.body.drainTimeoutMs`). `undefined`: 1 s. */
   drainTimeoutMs: number | undefined = undefined
-  /**
-   * Teto de bufferização de `getBody({ maxBytes })` sem `maxBodyBytes`
-   * (`AsterFlowOptions.body.maxBufferBytes`, definido pelo adapter). Com ele,
-   * a leitura memoizada usa este teto e `maxBytes` é conferido depois: a
-   * rejeição por chamada não envenena um `getBody()` seguinte.
-   */
-  maxBufferBytes: number | undefined = undefined
-  /**
-   * Padrão de `getOrigin({ trustProxy })` (`AsterFlowOptions.trustProxy`,
-   * definido pelo adapter). Precedência: opção da chamada > este valor >
-   * static `trustProxy` da classe > `false`.
-   */
+  /** Default of `getOrigin({ trustProxy })` (`AsterFlowOptions.trustProxy`, set by the adapter). */
   trustProxy: boolean | undefined = undefined
-  /** `'unread'` até a primeira leitura; `'streamed'` depois de um `getBodyStream()` não nulo. */
+  /** `'unread'` until the first read; `'streamed'` after a non-null `getBodyStream()`. */
   bodyState: BodyState = 'unread'
   private bodyRead = false
-  /** `true` quando a leitura memoizada falhou só pelo `maxBytes` de uma chamada (`readBounded`). */
-  private bodyConsumedByPerCall = false
   private bodyValue: unknown = undefined
   private searchParams: URLSearchParams | undefined = undefined
   private abortSignal: AbortSignal | undefined = undefined
+  /** Memoized `base.getPathname()` (the request target does not change). */
+  #target: string | undefined = undefined
+  /** Memoized `getPath()`. */
+  #path: string | undefined = undefined
 
   constructor(request: RequestType[Drive], base: RequestAbstract) {
     this.raw = request
-    this.url = new Analyze(base.getPathname())
     this.base = base
   }
 
   /**
-   * Corpo parseado, memoizado: chamadas seguintes devolvem o mesmo valor (a
-   * mesma `Promise`, quando a base é assíncrona) sem reler. Um erro síncrono
-   * da base não é memoizado.
+   * Parsed body (see `BodyParser` for the value of each `Content-Type`), memoized: every
+   * call returns the same value without reading again.
    *
-   * `options.maxBytes`: limite só desta chamada (nunca acima de
-   * `maxBodyBytes`). Um `Content-Length` declarado acima dele rejeita com
-   * `BodyTooLargeError(maxBytes)` sem ler nada. Sem `Content-Length`
-   * (chunked) e sem `maxBodyBytes`: com `maxBufferBytes` a leitura memoizada
-   * usa esse teto e `maxBytes` é pós-checagem (não memoiza); sem ele, usa
-   * `maxBytes` como limite e um `getBody()` seguinte rejeita com
-   * `BodyConsumedError` (ver `readBounded`). Com
-   * `maxBodyBytes`, o corpo é lido **com o limite global** (a leitura memoizada,
-   * compartilhada com os outros chamadores) e o tamanho lido
-   * (`RequestAbstract.getBodySize()`) é comparado com `maxBytes` depois: só
-   * esta chamada rejeita; um `getBody()` seguinte (ou concorrente) resolve
-   * normalmente. Custo: o corpo é bufferizado até `maxBodyBytes` antes de a
-   * chamada com limite menor falhar. Bases sem `getBodySize()` (e corpos já
-   * parseados por Express/Fastify como objeto) só têm o `Content-Length`
-   * conferido. Rejeições por `maxBytes` têm `BodyTooLargeError.perCall === true`.
+   * `options.maxBytes` is a lower limit for this call only. A `Content-Length` above it
+   * rejects without reading; a chunked body is read under the app limit, so the rejection
+   * does not affect other callers. Only with `maxBodyBytes: Infinity` the read itself stops
+   * at `maxBytes`, to keep the memory bounded, and then every later `getBody()` rejects too.
+   *
+   * @throws {TypeError} When `maxBytes` is not a number from 0 or `Infinity`.
+   * @throws {BodyTooLargeError} Above the limit (`perCall: true` when it was `maxBytes`).
+   * @throws {InvalidBodyError} For malformed JSON.
+   * @throws {BodyTimeoutError} When the body takes longer than `bodyTimeoutMs`.
+   * @throws {BodyAbortedError} When the connection ends before the body does.
    */
   getBody(options?: GetBodyOptions & BaseBodyOptions): Promise<unknown> | unknown {
-    // `limit` (forma de `RequestAbstract`, quando este request serve de base) vale como `maxBytes`.
-    const maxBytes = options?.maxBytes ?? options?.limit
-    if (maxBytes === undefined || (this.maxBodyBytes !== undefined && maxBytes >= this.maxBodyBytes)) return this.readPlain()
+    // `limit` (the `RequestAbstract` form, when this request is used as a base) counts as `maxBytes`.
+    const maxBytes = checkBodySetting('maxBytes', options?.maxBytes ?? options?.limit)
+    const appLimit = this.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
+    if (maxBytes === undefined || maxBytes >= appLimit) return this.readBody()
     try {
-      BodyLimit.checkDeclared(this.getHeaders()['content-length'], maxBytes)
-    } catch {
-      return Promise.reject(new BodyTooLargeError(maxBytes, { perCall: true }))
+      BodyLimit.checkDeclared(this.getHeaders()['content-length'], maxBytes, { perCall: true })
+    } catch (err) {
+      return Promise.reject(err)
     }
     const check = (body: unknown): unknown => {
       const size = this.base.getBodySize?.()
       if (size !== undefined && size > maxBytes) throw new BodyTooLargeError(maxBytes, { perCall: true })
       return body
     }
-    // Sem limite global e corpo ainda não lido: a leitura usa `maxBytes`
-    // como limite (a memória fica limitada também em corpo chunked).
-    // Com `maxBufferBytes` (e sem `maxBodyBytes`), a leitura memoizada usa o
-    // teto do app e `maxBytes` vira pós-checagem: nada por chamada é memoizado.
-    const bounded = this.maxBodyBytes === undefined && !this.bodyRead
-    const value = !bounded ? this.readBody()
-      : this.maxBufferBytes !== undefined ? this.readBody({ limit: Math.max(maxBytes, this.maxBufferBytes) }, false)
-        : this.readBounded(maxBytes)
+    const value = this.readBody(appLimit === Infinity ? { limit: maxBytes } : undefined)
     return value instanceof Promise ? value.then(check) : check(value)
   }
 
-  /**
-   * Leitura com `maxBytes` como limite quando não há `maxBodyBytes`. O limite
-   * vai explícito para a base (`RequestAbstract.getBody({ limit })`): nada no
-   * request é alterado, então um `getBodyStream()` concorrente não o herda.
-   * Uma base que ignora `limit` lê sem limite e `getBody()` ainda confere o
-   * tamanho lido. Uma falha aqui fica memoizada, com `perCall: true`: os bytes
-   * já foram consumidos e não há como reler o corpo, então um `getBody()`
-   * seguinte (mesmo sem `maxBytes`) rejeita com `BodyConsumedError`. Para
-   * evitar isso, defina `maxBodyBytes` ou `body.maxBufferBytes` no app.
-   */
-  private readBounded(maxBytes: number): Promise<unknown> | unknown {
-    this.bodyConsumedByPerCall = true
-    return this.readBody({ limit: maxBytes })
-  }
-
-  /**
-   * `getBody()` sem limite por chamada. Depois de uma leitura com `maxBytes`
-   * que falhou (sem `maxBodyBytes`/`maxBufferBytes`), rejeita com um erro
-   * distinto (`BodyConsumedError`, subclasse de `BodyTooLargeError` com
-   * `consumed: true`) em vez de repetir o 413 por chamada: o corpo foi
-   * consumido e não pode ser relido.
-   */
-  private readPlain(): Promise<unknown> | unknown {
-    const value = this.readBody()
-    if (!this.bodyConsumedByPerCall || !(value instanceof Promise)) return value
-    return value.catch((err: unknown) => {
-      throw BodyTooLargeError.is(err) && err.perCall ? new BodyConsumedError(err.limit) : err
-    })
-  }
-
-  /** Leitura memoizada usada por `getBody()`. `perCall`: marca um 413 da base como por chamada. */
-  private readBody(options?: BaseBodyOptions, perCall = true): Promise<unknown> | unknown {
+  /** Memoized read used by `getBody()`. A synchronous error of the base is not memoized. */
+  private readBody(options?: BaseBodyOptions): Promise<unknown> | unknown {
     if (this.bodyRead) return this.bodyValue
     if (this.bodyState === 'unread') this.bodyState = 'reading'
     let value: unknown
@@ -153,7 +114,7 @@ export class AsterRequest<
       this.bodyState = 'unread'
       throw err
     }
-    if (perCall && options?.limit !== undefined && value instanceof Promise) value = value.catch((err: unknown) => {
+    if (options && value instanceof Promise) value = value.catch((err: unknown) => {
       throw BodyTooLargeError.is(err) ? new BodyTooLargeError(err.limit, { perCall: true }) : err
     })
     this.bodyRead = true
@@ -165,53 +126,42 @@ export class AsterRequest<
     else settle()
     return value
   }
-  /**
-   * Cache de `getHeaders()`, ligado por padrão: a primeira leitura fica
-   * guardada no request (headers de um pedido não mudam) e é zerada quando
-   * `base` é trocada. `false` volta a ler a base a cada chamada.
-   * `getRawHeaders()`/`getHeaderAll()` sempre usam cache próprio.
-   */
-  static cacheHeaders = true
-  /**
-   * Padrão de drenagem para a classe (subclasse/mixin registrada no app via
-   * `this.classes`). Perde para o valor do app (`drainCap` da instância).
-   * `undefined` (padrão) usa o padrão de processo.
-   */
-  static drainCap: number | undefined = undefined
-  static drainTimeoutMs: number | undefined = undefined
-  /** Padrão de `trustProxy` em `getOrigin()` para a classe (subclasse/mixin). `undefined`: `false`. */
-  static trustProxy: boolean | undefined = undefined
   #headers: Record<string, string> | undefined = undefined
   #rawHeaders: Array<[string, string]> | undefined = undefined
 
   /**
-   * Headers com nomes minúsculos; valores repetidos unidos por `', '`. Para
-   * valores repetidos separados, use `getHeaderAll()`/`getRawHeaders()`.
-   * Ver `AsterRequest.cacheHeaders`. Com o cache, o objeto devolvido é o
-   * mesmo em toda chamada: trate-o como somente leitura (copie antes de mudar).
+   * Headers with lowercase names; repeated values are joined with `', '` (use
+   * `getHeaderAll()` for the separate values). The same object is returned on every
+   * call: treat it as read-only.
    */
   getHeaders(): Record<string, string> {
-    if (!(this.constructor as typeof AsterRequest).cacheHeaders) return this.base.getHeaders()
     this.#headers ??= this.base.getHeaders()
     return this.#headers
   }
   /**
-   * Linhas de header como recebidas (`[nome minúsculo, valor]`), sem juntar
-   * duplicados, quando o adapter tem acesso a elas (Node, Express, Fastify).
-   * Bun/Fetch: a Fetch API já juntou os duplicados, então vira um par por
-   * nome a partir de `getHeaders()`. Em cache depois da primeira chamada.
+   * Value of one header (name matched case-insensitively), or `undefined`. Reads
+   * the same map as `getHeaders()` (repeated values joined with `', '`).
+   */
+  getHeader(name: string): string | undefined {
+    return this.getHeaders()[name.toLowerCase()]
+  }
+  /**
+   * Header lines as received (`[lowercase name, value]`), without joining
+   * duplicates, when the adapter has access to them (Node, Express, Fastify).
+   * Bun/Fetch: the Fetch API already joined the duplicates, so it becomes one pair per
+   * name from `getHeaders()`. Cached after the first call.
    */
   getRawHeaders(): Array<[string, string]> {
     this.#rawHeaders ??= this.base.getRawHeaders?.() ?? Object.entries(this.getHeaders())
     return this.#rawHeaders
   }
   /**
-   * Todos os valores de `name`, um por linha recebida (Node, Express,
-   * Fastify). Bun/Fetch juntam linhas repetidas (a Fetch padrão com `', '`,
-   * o que quebra `Cookie`: a RFC 6265bis §4.2.1 manda `'; '`): para
-   * `cookie`, o valor juntado é re-separado pela heurística de
-   * `HeaderMap.splitMergedCookie`; outros nomes voltam como um valor só.
-   * Usa o cache de `getRawHeaders()`.
+   * Every value of `name`, one per received line (Node, Express,
+   * Fastify). Bun/Fetch join repeated lines (standard Fetch with `', '`,
+   * which breaks `Cookie`: RFC 6265bis §4.2.1 requires `'; '`): for
+   * `cookie`, the joined value is split again by the heuristic of
+   * `HeaderMap.splitMergedCookie`; other names come back as a single value.
+   * Uses the `getRawHeaders()` cache.
    */
   getHeaderAll(name: string): string[] {
     const lower = name.toLowerCase()
@@ -220,21 +170,21 @@ export class AsterRequest<
     return values.flatMap((value) => HeaderMap.splitMergedCookie(value))
   }
   /**
-   * Origem efetiva do pedido (`https://example.com:8443`), ou `undefined` sem
-   * `Host` válido. O protocolo padrão é `options.protocol`, senão o do socket
-   * (`RequestAbstract.getProtocol()`: TLS no Node/Express/Fastify, URL no
-   * Bun), senão `'http'`. Com `trustProxy: true` usa **ou** `Forwarded` (RFC
-   * 7239, primeiro elemento, quoted-strings respeitadas) quando ele traz
-   * `proto`/`host`, **ou** o par `X-Forwarded-Proto`/`X-Forwarded-Host`
-   * (primeiro valor), nunca uma mistura dos dois. O host passa por uma lista
-   * de permissão (`ForwardedHeader.isHost`). Só ligue `trustProxy` atrás de
-   * um proxy que reescreve esses cabeçalhos.
+   * Effective origin of the request (`https://example.com:8443`), or `undefined` without
+   * a valid `Host`. The default protocol is `options.protocol`, otherwise the socket one
+   * (`RequestAbstract.getProtocol()`: TLS on Node/Express/Fastify, URL on
+   * Bun), otherwise `'http'`. With `trustProxy: true` it uses **either** `Forwarded` (RFC
+   * 7239, first element, quoted-strings respected) when it carries
+   * `proto`/`host`, **or** the `X-Forwarded-Proto`/`X-Forwarded-Host` pair
+   * (first value), never a mix of both. The host goes through an
+   * allowlist (`ForwardedHeader.isHost`). Only turn `trustProxy` on behind
+   * a proxy that rewrites these headers.
    */
-  getOrigin(options: { trustProxy?: boolean, protocol?: 'http' | 'https' } = {}): string | undefined {
+  getOrigin(options: GetOriginOptions = {}): string | undefined {
     const headers = this.getHeaders()
     let protocol: string = options.protocol ?? this.base.getProtocol?.() ?? 'http'
     let host = headers.host
-    if (options.trustProxy ?? this.trustProxy ?? (this.constructor as typeof AsterRequest).trustProxy) {
+    if (options.trustProxy ?? this.trustProxy) {
       const pairs = ForwardedHeader.first(headers.forwarded ?? '')
       const fromForwarded = pairs.has('proto') || pairs.has('host')
       const proto = fromForwarded ? pairs.get('proto') : ForwardedHeader.firstValue(headers['x-forwarded-proto'])
@@ -246,87 +196,94 @@ export class AsterRequest<
     if (!host || (protocol !== 'http' && protocol !== 'https') || !ForwardedHeader.isHost(host)) return undefined
     return `${protocol}://${host.toLowerCase()}`
   }
-  /**
-   * Opções de drenagem após 413 efetivas neste pedido: app (`drainCap`/
-   * `drainTimeoutMs` da instância) > static da classe. `undefined` em um
-   * campo: quem drena usa o próprio padrão de processo.
-   */
-  getDrainOptions(): { cap?: number, timeoutMs?: number } {
-    const Ctor = this.constructor as typeof AsterRequest
-    return { cap: this.drainCap ?? Ctor.drainCap, timeoutMs: this.drainTimeoutMs ?? Ctor.drainTimeoutMs }
+  /** What happens to the rest of an upload over the limit (`drainCap`, `drainTimeoutMs`). */
+  getDrainOptions(): DrainOptions {
+    return { cap: this.drainCap, timeoutMs: this.drainTimeoutMs }
   }
+  /** HTTP method, in uppercase. */
   getMethod() { return this.base.getMethod() }
-  /** Alvo do pedido: path **com** a query string (`/users?page=2`). Ver `getPath()`/`getSearch()`. */
-  getPathname() { return this.base.getPathname() }
-  /** Só o path, sem `?query` nem `#fragmento` (`/users`). */
-  getPath(): string {
-    const target = this.base.getPathname()
-    const end = target.search(/[?#]/)
-    return end === -1 ? target : target.slice(0, end)
+  /** Request target: path **with** the query string (`/users?page=2`). See `getPath()`/`getSearch()`. */
+  getPathname(): string {
+    this.#target ??= this.base.getPathname()
+    return this.#target
   }
-  /** A query string com o `?` (`'?page=2'`), ou `''` quando não há. */
+  /** Only the path, without `?query` or `#fragment` (`/users`). */
+  getPath(): string {
+    if (this.#path !== undefined) return this.#path
+    const target = this.getPathname()
+    const end = target.search(/[?#]/)
+    this.#path = end === -1 ? target : target.slice(0, end)
+    return this.#path
+  }
+  /** The query string with the `?` (`'?page=2'`), or `''` when there is none. */
   getSearch(): string {
-    const full = this.base.getPathname()
+    const full = this.getPathname()
     const hash = full.indexOf('#')
     const target = hash === -1 ? full : full.slice(0, hash)
     const start = target.indexOf('?')
     return start === -1 || start === target.length - 1 ? '' : target.slice(start)
   }
-  /** Primeiro valor de `name` na query (decodificado), ou `undefined`. */
+  /** First value of `name` in the query (decoded), or `undefined`. */
   getQuery(name: string): string | undefined {
     return this.query().get(name) ?? undefined
   }
-  /** Todos os valores de `name` na query, na ordem (`?a=1&a=2` → `['1', '2']`). */
+  /** Every value of `name` in the query, in order (`?a=1&a=2` → `['1', '2']`). */
   getQueryAll(name: string): string[] {
     return this.query().getAll(name)
   }
   /**
-   * Abortado quando o cliente desconecta antes do fim da resposta (todos os
-   * adapters). Criado na primeira leitura; nunca `undefined` (sem suporte da
-   * base, é um sinal que nunca aborta).
+   * Aborted when the client disconnects before the end of the response (all
+   * adapters). Created on first read; never `undefined` (without support from the
+   * base, it is a signal that never aborts).
    */
   get signal(): AbortSignal {
     this.abortSignal ??= this.base.getSignal?.() ?? DisconnectSignal.never()
     return this.abortSignal
   }
-  /** Corpo cru em streaming (`null` se já consumido ou se o adapter não suporta). */
-  getBodyStream(): ReadableStream<Uint8Array> | null {
+  /**
+   * Raw body as a stream, without parsing; `null` when something else consumed it. After
+   * `getBody()` it replays the bytes; before it, a later `getBody()` rejects.
+   *
+   * @param options - `maxBytes` replaces `maxBodyBytes` for this stream (`Infinity`: no limit),
+   * for consumers that do not buffer the body or have their own limit.
+   */
+  getBodyStream(options?: GetBodyStreamOptions): ReadableStream<Uint8Array> | null {
+    const maxBytes = checkBodySetting('maxBytes', options?.maxBytes)
     const stream = this.base.getBodyStream?.() ?? null
     if (!stream) return null
     this.bodyState = 'streamed'
-    if (this.maxBodyBytes === undefined) return stream
-    return BodyLimit.stream(stream, this.maxBodyBytes, this.base.getHeaders()['content-length'], this.getDrainOptions())
+    const limit = maxBytes ?? this.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
+    return limit === Infinity ? stream : BodyLimit.stream(stream, limit, this.getHeaders()['content-length'], this.getDrainOptions())
   }
-  /** Endereço do socket do cliente (sem `X-Forwarded-For`). */
+  /** Client socket address (without `X-Forwarded-For`). */
   getIp(): string | undefined { return this.base.getIp?.() }
 
-  /** `URLSearchParams` da query, em cache. */
+  /** Cached `URLSearchParams` of the query. */
   private query(): URLSearchParams {
     this.searchParams ??= new URLSearchParams(this.getSearch())
     return this.searchParams
   }
 
-  extend<E extends Record<string, unknown>>(extension: E) {
-    Object.assign(this, extension)
-    return this as unknown as Request<Drive, Extension & E>
+  /**
+   * Assigns `extension` onto this request and types the request with it.
+   *
+   * @typeParam E - Members added to the request.
+   * @param extension - Members to assign.
+   * @returns This same request, typed with the merged extension.
+   */
+  extend<E extends Record<string, unknown>>(this: Request<Drive, Extension>, extension: E): Request<Drive, Extension & E> {
+    return Object.assign(this, extension)
   }
 }
 
 /**
- * `AsterRequest` de qualquer runtime: o tipo de `HookArgs.request`. Plugins
- * devem tipar parâmetros com ele (e não com `AsterRequest`, que é Node por
- * padrão) para receber o request dos hooks sem cast.
+ * `AsterRequest` with the extensions applied by `extend()` (merged with the `Request` constructor).
+ * Exception to the `types/` rule: the type must sit next to `const Request` so that the
+ * type+value merge comes from a single `export *` source in `index.ts` (two sources would be ambiguous).
  */
-export type AnyAsterRequest = AsterRequest<Runtime>
-
 export type Request<
   Drive extends Runtime = Runtime.Node,
   Extension extends Record<string, unknown> = {}
 > = AsterRequest<Drive, Extension> & Extension
 
-export const Request: {
-  new <Drive extends Runtime = Runtime.Node>(
-    request: RequestType[Drive],
-    base: RequestAbstract
-  ): Request<Drive, {}>
-} = AsterRequest
+export const Request: RequestConstructor = AsterRequest

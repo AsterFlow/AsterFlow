@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
@@ -9,9 +8,10 @@ import { Request, type AsterRequest } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { compressionPlugin } from '../plugins/compression/src/index'
 import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
+import { tempDir } from './helpers/temp-dir'
 
-// Interop @asterflow/static + @asterflow/compression: variantes pré-comprimidas,
-// Range (206/416), 304 condicionais e HEAD nunca são recodificados, nas duas ordens de registro.
+// @asterflow/static with @asterflow/compression: precompressed variants, Range (206/416),
+// conditional 304 and HEAD are never re-encoded, in both registration orders.
 
 const JS = `export const items = ${JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ id: i })))}\n`
 const JS_BR = zlib.brotliCompressSync(JS)
@@ -23,22 +23,19 @@ let warn: ReturnType<typeof spyOn<Logger, 'warn'>>
 
 beforeAll(async () => {
   warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
-  root = await mkdtemp(path.join(os.tmpdir(), 'aster-compression-static-'))
+  root = tempDir('aster-compression-static-')
   await writeFile(path.join(root, 'app.js'), JS)
   await writeFile(path.join(root, 'app.js.br'), JS_BR)
   await writeFile(path.join(root, 'app.js.gz'), JS_GZ)
   await writeFile(path.join(root, 'style.css'), CSS)
 })
 
-afterAll(async () => {
-  warn.mockRestore()
-  await rm(root, { recursive: true, force: true })
-})
+afterAll(() => { warn.mockRestore() })
 
 type Order = 'static-first' | 'compression-first'
 
 async function build(order: Order): Promise<AnyAsterflow> {
-  // ETag forte: o If-Range só casa com o ETag original, nunca com o enfraquecido.
+  // Strong ETag: If-Range only matches the original ETag, never the weakened one.
   const config: StaticConfig = { root, precompressed: true, etag: 'strong' }
   const app: AnyAsterflow = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
   if (order === 'static-first') app.use(staticPlugin, config).use(compressionPlugin)
@@ -74,7 +71,7 @@ describe.each<Order>(['static-first', 'compression-first'])('static + compressio
     expect(res.header('content-encoding')).toBe(encoding)
     expect(res.header('content-length')).toBe(String(file.byteLength))
     expect(Buffer.from(res.bytes).equals(file)).toBe(true)
-    // Strong ETag do static (com sufixo da variante): não enfraquecido pela compressão.
+    // Strong ETag of static (with the variant suffix), not weakened by compression.
     expect(res.header('etag')).toMatch(/^"[^"]+"$/)
     expect(res.header('accept-ranges')).toBe('bytes')
     expect(res.header('vary')).toBe('Accept-Encoding')
@@ -163,7 +160,7 @@ describe.each<Order>(['static-first', 'compression-first'])('static + compressio
     expect(res.status).toBe(304)
     expect(res.bytes.byteLength).toBe(0)
     expect(res.header('content-encoding')).toBeNull()
-    // Mesmo ETag que o 200 guardado pelo cliente (forte = identity/variante; W/ = gzip on-the-fly).
+    // The ETag of the 200 the client stored (strong = identity/variant; W/ = gzip on the fly).
     expect(res.header('etag')).toBe(weak ? `W/${strong}` : strong)
     expect(res.header('vary')).toBe('Accept-Encoding')
   })
@@ -174,7 +171,7 @@ describe.each<Order>(['static-first', 'compression-first'])('static + compressio
     const res = await call(app, '/style.css', { 'if-none-match': strong })
     expect(res.status).toBe(304)
     expect(res.header('etag')).toBe(strong)
-    // RFC 9110 §15.4.5: o 304 leva o mesmo Vary do 200 correspondente, mesmo sem coding negociado.
+    // RFC 9110 section 15.4.5: the 304 has the Vary of its 200, even when no coding was negotiated.
     expect(identity.header('vary')).toBe('Accept-Encoding')
     expect(res.header('vary')).toBe(identity.header('vary'))
   })

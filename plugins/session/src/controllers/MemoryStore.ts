@@ -1,27 +1,11 @@
 import { SessionError } from './SessionError'
-import type { SessionData, SessionRecord, SessionStore } from '../types/session'
-
-export interface MemoryStoreOptions {
-  /**
-   * Máximo de sessões. Ao exceder, os expirados saem primeiro e depois a menos
-   * recentemente gravada/tocada (LRU). Padrão 10_000. Cuidado: rotas que gravam
-   * sessão sem autenticação (ou `saveUninitialized: true`) deixam um cliente sem
-   * cookie despejar sessões reais; dimensione o limite ou use um store externo.
-   */
-  maxEntries?: number
-  /** Intervalo (ms) da varredura de expirados. Padrão 60_000; `0` desativa. */
-  cleanupInterval?: number
-}
-
-interface Entry<D extends object> {
-  record: SessionRecord<D>
-  until: number
-}
+import type { Entry, MemoryStoreOptions } from '../types/memoryStore'
+import type { SessionData, SessionRecord, SessionSetOptions, SessionStore } from '../types/session'
 
 /**
- * Store em memória limitado (TTL + `maxEntries`, LRU). Um processo só: para
- * vários processos/instâncias use um store compartilhado (Redis etc.).
- * Os valores são copiados com `structuredClone` na entrada e na saída.
+ * Bounded in-memory store (TTL + `maxEntries`, LRU). A single process only: for
+ * several processes/instances use a shared store (Redis etc.).
+ * Values are copied with `structuredClone` on the way in and out.
  */
 export class MemoryStore<D extends object = SessionData> implements SessionStore<D> {
   readonly maxEntries: number
@@ -38,7 +22,7 @@ export class MemoryStore<D extends object = SessionData> implements SessionStore
     this.maxEntries = maxEntries
     if (cleanupInterval > 0) {
       this.#timer = setInterval(() => this.sweep(), cleanupInterval)
-      // Não segura o processo vivo.
+      // Does not keep the process alive.
       this.#timer.unref?.()
     }
   }
@@ -47,30 +31,26 @@ export class MemoryStore<D extends object = SessionData> implements SessionStore
     return this.#entries.size
   }
 
-  /** Timer da varredura (`undefined` se desativada). */
+  /** Sweep timer (`undefined` if disabled). */
   get timer(): ReturnType<typeof setInterval> | undefined {
     return this.#timer
   }
 
   get(id: string): Promise<SessionRecord<D> | undefined> {
-    const entry = this.#entries.get(id)
-    if (!entry) return Promise.resolve(undefined)
-    if (entry.until <= Date.now()) {
-      this.#entries.delete(id)
-      return Promise.resolve(undefined)
-    }
-    return Promise.resolve(structuredClone(entry.record))
+    const entry = this.#live(id)
+    return Promise.resolve(entry && structuredClone(entry.record))
   }
 
-  set(id: string, record: SessionRecord<D>, ttl: number): Promise<void> {
+  set(id: string, record: SessionRecord<D>, ttl: number, { create }: SessionSetOptions): Promise<boolean> {
+    if (!create && !this.#live(id)) return Promise.resolve(false)
     this.#put(id, structuredClone(record), ttl)
-    return Promise.resolve()
+    return Promise.resolve(true)
   }
 
-  touch(id: string, record: SessionRecord<D>, ttl: number): Promise<void> {
-    const entry = this.#entries.get(id)
+  touch(id: string, record: SessionRecord<D>, ttl: number): Promise<boolean> {
+    const entry = this.#live(id)
     if (entry) this.#put(id, { ...entry.record, expiresAt: record.expiresAt }, ttl)
-    return Promise.resolve()
+    return Promise.resolve(entry !== undefined)
   }
 
   destroy(id: string): Promise<void> {
@@ -78,7 +58,7 @@ export class MemoryStore<D extends object = SessionData> implements SessionStore
     return Promise.resolve()
   }
 
-  /** Remove as entradas expiradas; devolve quantas saíram. */
+  /** Removes the expired entries; returns how many went. */
   sweep(): number {
     const now = Date.now()
     let removed = 0
@@ -99,7 +79,15 @@ export class MemoryStore<D extends object = SessionData> implements SessionStore
     clearInterval(this.#timer)
   }
 
-  /** Reinsere no fim (mais recente); cheio, varre expirados e então despeja a mais antiga. */
+  /** Entry within its TTL; an expired one is removed. */
+  #live(id: string): Entry<D> | undefined {
+    const entry = this.#entries.get(id)
+    if (!entry || entry.until > Date.now()) return entry
+    this.#entries.delete(id)
+    return undefined
+  }
+
+  /** Reinserts at the end (most recent); when full, sweeps expired ones and then evicts the oldest. */
   #put(id: string, record: SessionRecord<D>, ttl: number): void {
     this.#entries.delete(id)
     this.#entries.set(id, { record, until: Date.now() + ttl * 1000 })

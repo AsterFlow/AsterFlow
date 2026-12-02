@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
+import { ClientAddress } from '../plugins/rate-limit/src/controllers/ClientAddress'
+import { RateLimitHeaders } from '../plugins/rate-limit/src/controllers/RateLimitHeaders'
+import { RateLimitPolicy } from '../plugins/rate-limit/src/controllers/RateLimitPolicy'
 import {
-  ClientAddress,
   MemoryStore,
   RateLimiter,
-  RateLimitHeaders,
-  RateLimitPolicy,
   type RateLimitConfig,
   type RateLimitOptions,
   type RateLimitResult,
@@ -66,7 +66,7 @@ describe('MemoryStore', () => {
     expect(store.size).toBe(3)
     store.get('x')
     expect(store.size).toBe(1)
-    // Última entrada + fim da passada; a próxima só depois de mais um intervalo.
+    // Last entry + end of the sweep; the next one only after another interval.
     store.get('x')
     expect(store.size).toBe(0)
     store.increment('late', 10)
@@ -101,11 +101,11 @@ describe('MemoryStore', () => {
     expect(store.get('k6')).toBeUndefined()
     expect(store.get('k7')).toBe(1)
     expect(store.get('k9')).toBe(1)
-    // Chave existente não despeja ninguém.
+    // An existing key evicts no one.
     expect(store.increment('k7', 1_000)).toBe(2)
     expect(store.size).toBe(3)
 
-    // Chave expirada reinserida vai para o fim: deixa de ser a mais antiga.
+    // A reinserted expired key goes to the end: it is no longer the oldest.
     now = 2_000
     expect(store.increment('k7', 1_000)).toBe(1)
     store.increment('new', 1_000)
@@ -122,7 +122,7 @@ describe('MemoryStore', () => {
     store.increment('short', 100)
     store.increment('live', 10_000)
     now = 500
-    // `short` expirou mas não é a mais antiga: sai ela, não o contador vivo `live-old`.
+    // `short` expired but is not the oldest: it is evicted, not the live counter `live-old`.
     store.increment('new', 10_000)
     expect(store.get('live-old')).toBe(1)
     expect(store.get('live')).toBe(1)
@@ -139,7 +139,7 @@ describe('MemoryStore', () => {
     store.increment('short', 100)
     now = 500
     store.increment('new', 10_000)
-    // `short` (expirada) está além da janela de busca: a mais antiga viva sai.
+    // `short` (expired) is beyond the search window: the oldest live one is evicted.
     expect(store.get('live0')).toBeUndefined()
     expect(evicted).toEqual(['live0'])
     expect(store.size).toBe(max)
@@ -233,14 +233,14 @@ describe('ClientAddress', () => {
   })
 
   test('fromForwarded ignores separators inside quoted-strings', () => {
-    // `proto="a,b"` não cria um terceiro elemento: com trustProxy 2 o hop certo é 1.1.1.1.
+    // `proto="a,b"` does not create a third element: with trustProxy 2 the right hop is 1.1.1.1.
     const quoted = 'for=1.1.1.1;proto="a,b", for=2.2.2.2'
     expect(ClientAddress.fromForwarded(quoted, 2)).toBe('1.1.1.1')
     expect(ClientAddress.fromForwarded(quoted, 1)).toBe('2.2.2.2')
     expect(ClientAddress.fromForwarded('ext="x;y\\",z";for=3.3.3.3', true)).toBe('3.3.3.3')
     expect(ClientAddress.fromForwarded('for="1.1.1\\.1"', true)).toBe('1.1.1.1')
     expect(ClientAddress.fromForwarded('for="1.1.1.1\\', true)).toBe('1.1.1.1')
-    // O primeiro `for=` de um elemento vale.
+    // The first `for=` of an element applies.
     expect(ClientAddress.fromForwarded('for=4.4.4.4;for=5.5.5.5', true)).toBe('4.4.4.4')
   })
 
@@ -273,7 +273,7 @@ describe('ClientAddress', () => {
     expect(ClientAddress.normalize('1:2:3:4:5:6:7:8', false)).toBe('1:2:3:4:5:6:7:8')
     expect(ClientAddress.normalize('1:2:3:4:5:6:7:8', 64)).toBe('1:2:3:4::/64')
     expect(ClientAddress.normalize('1:0:1:0:0:1:0:0', false)).toBe('1:0:1::1:0:0')
-    // NAT64 (RFC 6052, 64:ff9b::/96): o IPv4 embutido, não o /56 do gateway.
+    // NAT64 (RFC 6052, 64:ff9b::/96): the embedded IPv4, not the gateway's /56.
     expect(ClientAddress.normalize('64:ff9b::1.2.3.4', false)).toBe('1.2.3.4')
     expect(ClientAddress.normalize('64:ff9b::102:304', 56)).toBe('1.2.3.4')
     expect(ClientAddress.normalize('64:ff9b:1::102:304', false)).toBe('64:ff9b:1::102:304')
@@ -285,11 +285,11 @@ describe('ClientAddress', () => {
     const headers = { 'forwarded': 'for=1.1.1.1', 'x-forwarded-for': '2.2.2.2' }
     expect(ClientAddress.resolve(makeRequest(raw, headers), { trustProxy: false, ipv6Subnet: 56 })).toBe('9.9.9.9')
     expect(ClientAddress.resolve(makeRequest(raw, headers), { trustProxy: 0, ipv6Subnet: 56 })).toBe('9.9.9.9')
-    // Padrão XFF: o `Forwarded` (que o cliente pode injetar) é ignorado.
+    // XFF default: `Forwarded` (which the client can inject) is ignored.
     expect(ClientAddress.resolve(makeRequest(raw, headers), { trustProxy: true, ipv6Subnet: 56 })).toBe('2.2.2.2')
     expect(ClientAddress.resolve(makeRequest(raw, { 'forwarded': 'for=9.9.9.9', 'x-forwarded-for': '5.5.5.5' }), { trustProxy: 1, ipv6Subnet: 56 })).toBe('5.5.5.5')
     expect(ClientAddress.resolve(makeRequest(raw, { forwarded: 'for=1.1.1.1' }), { trustProxy: 1, ipv6Subnet: 56, proxyHeader: 'x-forwarded-for' })).toBe('9.9.9.9')
-    // `forwarded`: só RFC 7239; inválido cai no socket, não no XFF.
+    // `forwarded`: RFC 7239 only; invalid falls back to the socket, not to XFF.
     expect(ClientAddress.resolve(makeRequest(raw, headers), { trustProxy: true, ipv6Subnet: 56, proxyHeader: 'forwarded' })).toBe('1.1.1.1')
     expect(ClientAddress.resolve(makeRequest(raw, { 'forwarded': 'for=unknown', 'x-forwarded-for': '2.2.2.2' }), { trustProxy: 1, ipv6Subnet: 56, proxyHeader: 'forwarded' })).toBe('9.9.9.9')
     expect(ClientAddress.resolve(makeRequest(raw, { 'forwarded': 'for=_hidden', 'x-forwarded-for': 'junk' }), { trustProxy: true, ipv6Subnet: 56 })).toBe('9.9.9.9')
@@ -378,7 +378,7 @@ describe('RateLimitPolicy', () => {
     expect(global.keyGenerator).toBe(keyGenerator)
 
     const route = RateLimitPolicy.from({ limit: 10, window: 1_000, algorithm: 'sliding-window', name: 'api', keyGenerator }, { limit: 1, window: 500 }, 'route:get:/x')
-    // Sem `name` na rota: nome derivado, distinto do global.
+    // No `name` on the route: derived name, distinct from the global one.
     expect(route).toMatchObject({ limit: 1, windowMs: 500, algorithm: 'sliding-window', name: 'api:get:/x', namespace: 'route:get:/x' })
     expect(route.keyGenerator).toBe(keyGenerator)
 
@@ -391,7 +391,7 @@ describe('RateLimitPolicy', () => {
     expect(bare).toMatchObject({ algorithm: 'fixed-window', name: 'default', quotedName: '"default"' })
     expect(bare.bucketKey('1.1.1.1', 7)).toBe('global|1.1.1.1|7')
     expect(RateLimitPolicy.from({ limit: 1, window: 1 }, { limit: 1, window: 1 }, 'route:get:/y').name).toBe('default:get:/y')
-    // `from` espera opções já validadas (validateConfig / `.rateLimit()`): não valida de novo.
+    // `from` expects already validated options (validateConfig / `.rateLimit()`): it does not validate again.
     expect(RateLimitPolicy.from({ limit: 1, window: 1 }, { limit: 1, window: 0 }).windowMs).toBe(0)
   })
 
@@ -525,7 +525,7 @@ describe('RateLimiter', () => {
     const { limiter, clock } = makeLimiter({ limit: 4, window: 10_000, algorithm: 'sliding-window' })
     for (let i = 0; i < 4; i++) await limiter.consume('k')
     clock.now = 12_000
-    // 4 * 0.8 + 1 = 4.2 > 4: espera até e' = 5000 (2 hits: 4 * 0.5 + 2 = 4).
+    // 4 * 0.8 + 1 = 4.2 > 4: waits until e' = 5000 (2 hits: 4 * 0.5 + 2 = 4).
     expect(await limiter.consume('k')).toMatchObject({ allowed: false, count: 1, retryAfterMs: 3_000 })
     clock.now = 15_000
     expect(await limiter.consume('k')).toMatchObject({ allowed: true, count: 2, remaining: 0 })
@@ -553,7 +553,7 @@ describe('RateLimiter', () => {
 
   test('reset(result) clears the counter of the policy that produced it', async () => {
     const { limiter } = makeLimiter({ limit: 10 })
-    const route: RateLimitRoute = { path: '/login', methods: ['post'], route: { extensions: { rateLimit: { limit: 1, window: 10_000 } } } }
+    const route: RateLimitRoute = { path: '/login', methods: ['post'], definition: { extensions: { rateLimit: { limit: 1, window: 10_000 } } } }
     const policy = limiter.policyFor(route)!
     const first = await limiter.consume('k', policy)
     expect(first.namespace).toBe('route:post:/login')
@@ -561,7 +561,7 @@ describe('RateLimiter', () => {
     await limiter.reset(first)
     expect((await limiter.consume('k', policy)).allowed).toBe(true)
 
-    // Explícito com a política da rota também funciona.
+    // Explicit with the route policy also works.
     await limiter.reset('k', policy)
     expect((await limiter.consume('k', policy)).allowed).toBe(true)
 
@@ -592,7 +592,7 @@ describe('RateLimiter', () => {
     expect(RateLimiter.ownerOf(request.rateLimit!)).toBe(limiter)
     expect(RateLimiter.ownerOf(request.rateLimit!)).not.toBe(makeLimiter().limiter)
 
-    // applyHeaders ignora resultados de outro limiter.
+    // applyHeaders ignores results from another limiter.
     const other = new AsterResponse()
     makeLimiter().limiter.applyHeaders(request, other)
     expect(other.context.header).toEqual({})
@@ -602,7 +602,7 @@ describe('RateLimiter', () => {
 
   test('reset(result) with the default staggerWindows: true uses the shifted window', async () => {
     const { limiter, clock } = makeLimiter({ limit: 1, window: 60_000, staggerWindows: true })
-    // Índice deslocado != índice alinhado neste instante.
+    // Offset index != aligned index at this instant.
     clock.now = 59_000
     expect(Math.floor((59_000 + RateLimiter.offset('k', 60_000)) / 60_000)).not.toBe(Math.floor(59_000 / 60_000))
     const result = await limiter.consume('k')
@@ -629,7 +629,7 @@ describe('RateLimiter', () => {
 
   test('policyFor resolves and caches per route entry', () => {
     const { limiter } = makeLimiter()
-    const route = (rateLimit?: RateLimitOptions | false): RateLimitRoute => ({ path: '/x', methods: ['get', 'post'], route: { extensions: rateLimit === undefined ? {} : { rateLimit } } })
+    const route = (rateLimit?: RateLimitOptions | false): RateLimitRoute => ({ path: '/x', methods: ['get', 'post'], definition: { extensions: rateLimit === undefined ? {} : { rateLimit } } })
 
     expect(limiter.policyFor()).toBe(limiter.global)
     expect(limiter.policyFor(route())).toBe(limiter.global)

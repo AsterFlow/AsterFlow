@@ -1,7 +1,7 @@
 /**
- * `request` de uma rota com `.jwt()`: `jwt` obrigatório, ou `| undefined`
- * com `{ optional: true }`. `ExtendedRequest` (em `@asterflow/router`) omite o
- * `jwt?` ambiente antes de cruzar este fragmento.
+ * `request` of a route with `.jwt()`: `jwt` required, or `| undefined`
+ * with `{ optional: true }`. `ExtendedRequest` (in `@asterflow/router`) omits the
+ * ambient `jwt?` before intersecting this fragment.
  */
 export type InferJWTRequestFragment<P, O> = {
   jwt: O extends { optional: true } ? P | undefined : P

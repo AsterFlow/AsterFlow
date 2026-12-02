@@ -1,11 +1,12 @@
 export * from './controllers/Request'
+export * from './controllers/BodyReadError'
 export * from './types/request'
+export * from './types/runtime'
+export type { BodyErrorCode, BodyLimitOptions, DrainOptions } from './types/bodyLimit'
 export * from './adapters/node'
 export * from './adapters/bun'
 export * from './adapters/express'
 export * from './adapters/fastify'
-export * from './utils/BodyLimit'
-export * from './utils/IncomingBody'
-export * from './utils/DisconnectSignal'
-/** `Runtime` de `@asterflow/adapter` (só tipo: o pacote não depende do adapter em runtime). */
-export type { Runtime } from '@asterflow/adapter'
+export { DEFAULT_MAX_BODY_BYTES } from './utils/BodyLimit'
+/** @internal Shared with the core. */
+export { checkBodySetting } from './utils/BodyLimit'

@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/websocket",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "WebSocket support for AsterFlow routes on Node, Bun, Express and Fastify, with typed messages and per-route handlers.",
   "keywords": [
     "asterflow",
@@ -37,15 +37,19 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/adapter": "workspace:../../packages/adapter",
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/request": "workspace:../../packages/request",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router",
+    "@asterflow/adapter": "workspace:*",
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*",
+    "url-ast": "^5.0.0",
     "ws": "^8.18.0"
   },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
+  },
   "devDependencies": {
-    "asterflow": "workspace:../../core",
+    "asterflow": "workspace:*",
     "@types/ws": "^8.18.1"
   }
 }

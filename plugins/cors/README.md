@@ -15,7 +15,7 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/cors
+bun add asterflow@next @asterflow/cors@next
 ```
 
 Register the plugin on an AsterFlow app - **before** plugins that reject requests (auth, rate-limit), because a preflight never carries credentials:
@@ -42,7 +42,7 @@ const app = new AsterFlow()
 - **Header hygiene** - `Access-Control-Request-Headers` is sanitized (valid tokens only, lowercased, deduped) before being reflected; `Authorization` is listed explicitly next to `*`, which never covers it.
 - **Every response** - CORS headers and `Vary: Origin` are added to 200, 404, 422 and 500 responses, to responses short-circuited by other plugins, and to the adapter's own 500. An existing `Vary` is merged (case-insensitive, deduped, `*` wins), never overwritten.
 - **Per-route policy** - `.cors({...})` overrides the global options on one route and `.cors(false)` disables CORS there. A preflight uses the policy of the route the browser is about to call.
-- **Fail fast** - invalid options (an origin with a path or fragment, a negative `maxAge`, a non-boolean flag, an `optionsSuccessStatus` other than 200/204, `'*'` with credentials...) throw on `listen()`; risky but valid ones (`origin: true` with credentials, an allowed `null` origin, a `RegExp` that is unanchored, has a top-level `|` or an unescaped `.`) are logged once as warnings. Write patterns as `^(?:...)$` with escaped dots.
+- **Fail fast** - unknown options (`origins` instead of `origin`) and invalid ones (an origin with a path or fragment, a negative `maxAge`, a non-boolean flag, an `optionsSuccessStatus` other than 200/204, `'*'` with credentials...) throw on `listen()`; risky but valid ones (`origin: true` with credentials, an allowed `null` origin, a `RegExp` that is unanchored, has a top-level `|` or an unescaped `.`) are logged once as warnings. Write patterns as `^(?:...)$` with escaped dots.
 - **Private Network Access** - `allowPrivateNetwork: true` answers `Access-Control-Request-Private-Network` preflights.
 
 ## ❓ How to Use
@@ -62,18 +62,35 @@ const app = new AsterFlow()
 
 With `credentials: true`, `origin` cannot be `'*'` (it throws); use an allowlist or `origin: true`.
 
-Override or disable CORS on a single route with `.cors(...)`:
+Override or disable CORS on a single route with `.cors(...)` (with `@asterflow/fs` the path comes from the file, e.g. `routes/public.ts`):
 
 ```ts
+// routes/public.ts
 import { Method } from '@asterflow/router'
 
-export const publicRoute = new Method({ path: '/public' })
+export default new Method()
+  .type(Method.GET)
   .cors({ origin: '*', credentials: false })
   .handler(({ response }) => response.success({ ok: true }))
+```
 
-export const internalRoute = new Method({ path: '/internal' })
+```ts
+// routes/internal.ts
+import { Method } from '@asterflow/router'
+
+export default new Method()
+  .type(Method.GET)
   .cors(false)
   .handler(({ response }) => response.success({ ok: true }))
+```
+
+Without `@asterflow/fs`, give the path in the constructor and register the route with `app.controller(...)`:
+
+```ts
+app.controller(new Method({ path: '/public' })
+  .type(Method.GET)
+  .cors({ origin: '*' })
+  .handler(({ response }) => response.success({ ok: true })))
 ```
 
 A disallowed origin is not rejected with `403`: the response simply carries no `Access-Control-Allow-*` headers (only `Vary`), and the browser blocks it - the server never reveals its allowlist.
@@ -83,7 +100,7 @@ A disallowed origin is not rejected with `403`: the response simply carries no `
 - **Plugin headers are authoritative.** On a route with an active policy, every `Access-Control-*` header set by the handler (any case) is always removed and only the headers the plugin computes for that request are sent; a denied origin therefore never leaks a handler-set `Access-Control-Allow-Origin` or `Access-Control-Allow-Credentials`. `Vary` is merged, not replaced. To manage `Access-Control-*` yourself on a route, use `.cors(false)`.
 - **Matcher failures.** A throwing or timed-out origin matcher denies the origin; the error is logged at most once per minute per policy, with a `Suppressed` count of the failures skipped since the previous log.
 - **`.cors(false)` and preflights.** The plugin does not answer a preflight for a route with `.cors(false)`: it falls through to your `OPTIONS` route or a 404. A preflight for a path (or requested method) with no route uses the global policy and gets `204`.
-- **Route overrides.** Keys set to `undefined` in `.cors({...})` are ignored (they never erase the global value). An invalid `.cors()` on a route registered after `listen()` is logged once and the route denies every origin.
+- **`undefined` options.** An option set to `undefined` keeps the default in `app.use(corsPlugin, {...})` and the global value in `.cors({...})`. An invalid `.cors()` on a route registered after `listen()` is logged once and the route denies every origin.
 - **Every outgoing response.** Headers are written by an `onSend` hook registered with `{ final: true }`, so they run last over the response actually sent: route responses, 404/422/500 from the core, short-circuits from other plugins' `onRequest`, the 500 that replaces another plugin's throwing `onSend`, and the adapter's fallback 500.
 - **Null-body statuses.** A `204`/`205`/`304` (including the plugin's preflight) is sent with no body and no default `Content-Type` by core serialization. A `200` preflight (`optionsSuccessStatus: 200`) has an empty body.
 - **Routing.** The policy for a request (or, on a preflight, for the requested method) uses the core's `app.findRoute`, including the `HEAD` to `GET` and `'all'` route fallbacks.

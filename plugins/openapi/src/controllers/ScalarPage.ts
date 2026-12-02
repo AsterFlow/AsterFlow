@@ -1,33 +1,25 @@
 import { createHash } from 'node:crypto'
+import type { ScalarPageOptions } from '../types/scalarPage'
 
-export interface ScalarPageOptions {
-  title: string
-  cdn: string
-  specUrl: string
-  /** Subresource Integrity do `cdn`; `false`/ausente omite o atributo. */
-  integrity?: string | false
-  configuration?: Record<string, unknown>
-}
-
-/** Página HTML da UI de docs (Scalar API Reference carregado do CDN). */
+/** HTML page of the docs UI (Scalar API Reference loaded from the CDN). */
 export class ScalarPage {
-  /** Gramática `base64-value` de um `nonce-source` (CSP3 §2.3.1). */
+  /** `base64-value` grammar of a `nonce-source` (CSP3 §2.3.1). */
   static readonly NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/
-  /** Token de SRI aceito como `hash-source` na CSP. */
+  /** SRI token accepted as a `hash-source` in the CSP. */
   static readonly INTEGRITY_HASH = /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/
 
-  /** Conteúdo exato do `<script>` inline (base do hash CSP). */
+  /** Exact content of the inline `<script>` (basis of the CSP hash). */
   readonly inlineScript: string
-  /** Fonte CSP `'sha256-...'` do script inline (alternativa ao nonce). */
+  /** CSP source `'sha256-...'` of the inline script (alternative to the nonce). */
   readonly inlineHash: string
   /**
-   * Fonte CSP do script do CDN: a URL completa (sem query/fragmento), não a
-   * origem (liberar `https://cdn.jsdelivr.net` inteiro libera qualquer pacote
-   * npm); só a origem se a URL não tiver path; `undefined` se for relativa ou
-   * não for http(s).
+   * CSP source of the CDN script: the full URL (without query/fragment), not the
+   * origin (allowing all of `https://cdn.jsdelivr.net` would allow any npm
+   * package); only the origin if the URL has no path; `undefined` if it is
+   * relative or not http(s).
    */
   readonly cdnSource: string | undefined
-  /** `script-src` sem nonce: CDN (ou `'self'`), hashes do SRI e do script inline. */
+  /** `script-src` without a nonce: CDN (or `'self'`), SRI hashes and the inline script hash. */
   readonly scriptSources: string
 
   constructor(readonly options: ScalarPageOptions) {
@@ -35,7 +27,7 @@ export class ScalarPage {
     this.inlineScript = `Scalar.createApiReference('#app', ${config})`
     this.inlineHash = `'sha256-${createHash('sha256').update(this.inlineScript).digest('base64')}'`
     this.cdnSource = ScalarPage.#source(options.cdn)
-    // CSP3 permite casar scripts externos com `integrity` por hash-source.
+    // CSP3 allows matching external scripts with `integrity` by hash-source.
     const integrity = typeof options.integrity === 'string'
       ? options.integrity.split(/\s+/).filter((token) => ScalarPage.INTEGRITY_HASH.test(token)).map((token) => `'${token}'`)
       : []
@@ -47,29 +39,29 @@ export class ScalarPage {
     const url = new URL(cdn)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
     if (url.pathname === '/') return url.origin
-    // `;` e `,` separam diretivas/políticas: precisam ir percent-encoded.
+    // `;` and `,` separate directives/policies: they must be percent-encoded.
     return `${url.origin}${url.pathname.replace(/;/g, '%3B').replace(/,/g, '%2C')}`
   }
 
-  /** `true` se `nonce` segue a gramática `base64-value` da CSP. */
+  /** `true` if `nonce` follows the CSP `base64-value` grammar. */
   static isValidNonce(nonce: string): boolean {
     return ScalarPage.NONCE.test(nonce)
   }
 
-  /** Escapa texto para conteúdo/atributo HTML. */
+  /** Escapes text for HTML content/attributes. */
   static escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
   }
 
   /**
-   * JSON seguro dentro de `<script>`: `<`, `>`, `&` e U+2028/U+2029 viram
-   * escapes `\uXXXX`, impedindo `</script>` de fechar a tag (OWASP).
+   * JSON safe inside `<script>`: `<`, `>`, `&` and U+2028/U+2029 become
+   * `\uXXXX` escapes, keeping `</script>` from closing the tag (OWASP).
    */
   static escapeJson(value: unknown): string {
     return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
   }
 
-  /** HTML da página; `nonce` vai nas duas tags `<script>`. */
+  /** HTML of the page; `nonce` goes into both `<script>` tags. */
   render(nonce?: string): string {
     const { title, cdn, integrity } = this.options
     const nonceAttr = nonce ? ` nonce="${ScalarPage.escapeHtml(nonce)}"` : ''

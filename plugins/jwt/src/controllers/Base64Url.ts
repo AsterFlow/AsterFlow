@@ -1,7 +1,7 @@
-import { JWTErrorCodes } from '../types/jwt'
 import { JWTError } from './JWTError'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
-/** base64url sem padding (RFC 7515 §2), estrito: o `Buffer` ignora caracteres inválidos em silêncio. */
+/** Unpadded base64url (RFC 7515 §2), strict: `Buffer` silently ignores invalid characters. */
 export class Base64Url {
   static readonly PATTERN = /^[A-Za-z0-9_-]+$/
   static readonly #encoder = new TextEncoder()
@@ -12,7 +12,11 @@ export class Base64Url {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64url')
   }
 
-  /** Rejeita vazio, `+`, `/`, `=`, espaços e codificações não canônicas (bits de sobra). */
+  /**
+   * Rejects empty, `+`, `/`, `=`, spaces and non-canonical encodings (leftover bits).
+   * Returns the decoded `Buffer` itself (a `Uint8Array` view, possibly over the shared
+   * pool): honor `byteOffset`/`byteLength` instead of reading `.buffer` whole.
+   */
   static decode(input: string): Uint8Array {
     if (typeof input !== 'string' || !Base64Url.PATTERN.test(input)) {
       throw new JWTError('Invalid base64url segment', JWTErrorCodes.TOKEN_MALFORMED)
@@ -21,14 +25,14 @@ export class Base64Url {
     if (buffer.toString('base64url') !== input) {
       throw new JWTError('Non-canonical base64url segment', JWTErrorCodes.TOKEN_MALFORMED)
     }
-    return new Uint8Array(buffer)
+    return buffer
   }
 
   static encodeJSON(value: unknown): string {
     return Base64Url.encode(JSON.stringify(value))
   }
 
-  /** UTF-8 estrito (RFC 8725 §3.7) + JSON; qualquer falha vira `TOKEN_MALFORMED`. */
+  /** Strict UTF-8 (RFC 8725 §3.7) + JSON; any failure becomes `TOKEN_MALFORMED`. */
   static decodeJSON<T = unknown>(input: string): T {
     const bytes = Base64Url.decode(input)
     try {
@@ -38,7 +42,7 @@ export class Base64Url {
     }
   }
 
-  /** Bytes ASCII/UTF-8 de uma string (entrada de assinatura). */
+  /** ASCII/UTF-8 bytes of a string (signing input). */
   static bytes(input: string): Uint8Array {
     return Base64Url.#encoder.encode(input)
   }

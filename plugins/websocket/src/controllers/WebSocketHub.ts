@@ -1,14 +1,12 @@
 import type { WebSocketOutgoing } from '../types/websocket'
 import { WebSocketConnection } from './WebSocketConnection'
 import { WebSocketCloseCode, WebSocketMessage } from './WebSocketMessage'
-
-/** Qualquer conexão do hub (params e data apagados). */
-export type AnyWebSocketConnection = WebSocketConnection<Record<string, unknown>, object>
+import type { AnyWebSocketConnection } from '../types/websocketHub'
 
 /**
- * Chaves das operações de runtime do hub (`add`/`remove`/`join`/`leave`).
- * Ficam fora da API pública: só `WebSocketConnection` as usa, mantendo a
- * associação conexão <-> sala num único lugar (o hub).
+ * Keys of the hub runtime operations (`add`/`remove`/`join`/`leave`).
+ * They stay out of the public API: only `WebSocketConnection` uses them, keeping the
+ * connection <-> room association in a single place (the hub).
  */
 const HUB_ADD: unique symbol = Symbol('WebSocketHub.add')
 const HUB_REMOVE: unique symbol = Symbol('WebSocketHub.remove')
@@ -20,19 +18,19 @@ export const HubInternal = Object.freeze({ add: HUB_ADD, remove: HUB_REMOVE, joi
 const EMPTY_MEMBERS: ReadonlySet<AnyWebSocketConnection> = Object.freeze(new Set<AnyWebSocketConnection>())
 const EMPTY_ROOMS: ReadonlySet<string> = Object.freeze(new Set<string>())
 
-/** Uma sala do hub (`hub.room('lobby')`): visão leve, sem estado próprio. */
+/** A hub room (`hub.room('lobby')`): a light view, without its own state. */
 export class WebSocketRoom {
   constructor(private readonly hub: WebSocketHub, readonly name: string) {}
 
   get size(): number { return this.hub.members(this.name).size }
 
-  /** Envia a todos os membros abertos (menos `except`); devolve quantos receberam. */
+  /** Sends to every open member (except `except`); returns how many received it. */
   send(data: WebSocketOutgoing, options: { except?: AnyWebSocketConnection } = {}): number {
     return WebSocketHub.deliver(this.hub.members(this.name), data, options.except)
   }
 }
 
-/** Registro de conexões e salas de um app (`app.websocket`). */
+/** Registry of connections and rooms of an app (`app.websocket`). */
 export class WebSocketHub {
   static readonly #hubs = new WeakMap<object, WebSocketHub>()
 
@@ -40,17 +38,17 @@ export class WebSocketHub {
   readonly #rooms = new Map<string, Set<AnyWebSocketConnection>>()
   readonly #memberships = new Map<AnyWebSocketConnection, Set<string>>()
 
-  // Construtor explícito: o implícito nunca aparece como executado no coverage de funções do Bun
+  // Explicit constructor: the implicit one never shows up as executed in Bun's function coverage
   constructor() {}
 
-  /** Hub do app (criado no primeiro acesso; um por app). */
+  /** Hub of the app (created on first access; one per app). */
   static for(app: object): WebSocketHub {
     let hub = WebSocketHub.#hubs.get(app)
     if (!hub) WebSocketHub.#hubs.set(app, hub = new WebSocketHub())
     return hub
   }
 
-  /** Envia o mesmo dado (serializado uma vez) a cada conexão aberta. */
+  /** Sends the same data (serialized once) to each open connection. */
   static deliver(targets: Iterable<AnyWebSocketConnection>, data: WebSocketOutgoing, except?: AnyWebSocketConnection): number {
     const payload = WebSocketMessage.serialize(data)
     let count = 0
@@ -68,22 +66,22 @@ export class WebSocketHub {
     return this.#connections.values()
   }
 
-  /** Nomes das salas com membros. */
+  /** Names of the rooms with members. */
   rooms(): IterableIterator<string> {
     return this.#rooms.keys()
   }
 
-  /** Membros de uma sala (vazio se ela não existe). */
+  /** Members of a room (empty if it does not exist). */
   members(room: string): ReadonlySet<AnyWebSocketConnection> {
     return this.#rooms.get(room) ?? EMPTY_MEMBERS
   }
 
-  /** Salas de uma conexão. */
+  /** Rooms of a connection. */
   roomsOf(conn: AnyWebSocketConnection): ReadonlySet<string> {
     return this.#memberships.get(conn) ?? EMPTY_ROOMS
   }
 
-  /** Visão de uma sala: `hub.room('lobby').send(...)`. */
+  /** View of a room: `hub.room('lobby').send(...)`. */
   room(name: string): WebSocketRoom {
     return new WebSocketRoom(this, name)
   }
@@ -93,8 +91,8 @@ export class WebSocketHub {
   }
 
   /**
-   * Fecha todas as conexões (padrão 1001) e espera o handshake de fechamento
-   * por até `timeoutMs`; as que não fecharem são derrubadas. O timer não segura o processo.
+   * Closes every connection (default 1001) and waits for the closing handshake
+   * for up to `timeoutMs`; the ones that do not close are dropped. The timer does not keep the process alive.
    */
   async closeAll(code: number = WebSocketCloseCode.GOING_AWAY, reason = 'Server shutting down', timeoutMs = 5_000): Promise<void> {
     const pending = [...this.#connections]
@@ -116,12 +114,12 @@ export class WebSocketHub {
     }
   }
 
-  /** Runtime: conexão aberta. */
+  /** Runtime: connection opened. */
   [HubInternal.add](conn: AnyWebSocketConnection): void {
     this.#connections.add(conn)
   }
 
-  /** Runtime: conexão fechada (sai de todas as salas). */
+  /** Runtime: connection closed (leaves every room). */
   [HubInternal.remove](conn: AnyWebSocketConnection): void {
     for (const room of [...this.roomsOf(conn)]) this[HubInternal.leave](conn, room)
     this.#connections.delete(conn)
@@ -136,7 +134,7 @@ export class WebSocketHub {
     rooms.add(room)
   }
 
-  /** Salas e associações vazias são removidas. */
+  /** Empty rooms and associations are removed. */
   [HubInternal.leave](conn: AnyWebSocketConnection, room: string): void {
     const members = this.#rooms.get(room)
     if (!members) return

@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- valores usados apenas pelo tstyche */
+/* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 
 import { Adapter, Runtime } from '@asterflow/adapter'
-import { Method } from '@asterflow/router'
+import { Method, type PropsOf } from '@asterflow/router'
 import {
   AsterFlow,
   type AnyAsterflow,
@@ -51,7 +51,7 @@ describe('AsterFlow types', () => {
     expect<Entry['path']>().type.toBe<'/users'>()
     expect<Entry['methods']>().type.toBe<readonly ['get', 'post']>()
     expect<Entry['url']['input']>().type.toBe<'/users'>()
-    expect<Entry['route']>().type.toBe<typeof route>()
+    expect<PropsOf<Entry['route']>>().type.toBe<PropsOf<typeof route>>()
   })
 })
 

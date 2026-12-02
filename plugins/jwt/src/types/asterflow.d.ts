@@ -2,28 +2,33 @@ import type { DefaultMethodProps, MergeProps, MethodProps } from '@asterflow/rou
 import type { InferJWTRequestFragment } from './inferRequest'
 import type { JWTRegisteredPayload, JWTRouteOptions } from './jwt'
 
-/** Fallback ambiente para rotas sem `.jwt()` (middleware, verificação manual): opcional, mas tipado pelo registro. */
+/** Ambient fallback for routes without `.jwt()` (middleware, manual verification): optional, but typed by the registry. */
 declare module '@asterflow/request' {
+  /** AsterFlow request with the verified JWT payload. */
   interface AsterRequest {
-    /** Payload verificado. Só definido em rotas com `.jwt()`. */
+    /** Verified payload. Only set on routes with `.jwt()`. */
     jwt?: JWTRegisteredPayload
   }
 }
 
-/**
- * `.jwt(options)` no builder (some após `.handler(...)`, como os demais elos).
- * Sobrecargas pelo argumento: `optional: true` dá `P | undefined`, ausente ou
- * `false` dá `P`, e um `boolean` não literal cai no caso seguro `P | undefined`.
- * Assim `.jwt<Claims>({ optional: true })` funciona sem um segundo genérico.
- */
+/** Augmentations of `@asterflow/router`: the `jwt` route extension and the `.jwt()` builder link. */
 declare module '@asterflow/router' {
+  /** Extensions registered on the route. */
   interface RouteExtensions {
+    /** `.jwt()` options registered on the route (read by the JWTGuard). */
     jwt?: JWTRouteOptions<object>
   }
 
+  /** Method builder: gets the `.jwt()` link. */
   interface MethodClass<
     Props extends MethodProps = DefaultMethodProps
   > {
+    /**
+     * `.jwt(options)` on the builder (gone after `.handler(...)`, like the other links).
+     * Overloads by argument: `optional: true` gives `P | undefined`, absent or
+     * `false` gives `P`, and a non-literal `boolean` falls into the safe `P | undefined` case.
+     * That way `.jwt<Claims>({ optional: true })` works without a second generic.
+     */
     jwt<P extends object = JWTRegisteredPayload>(
       options: JWTRouteOptions<P> & { optional: true }
     ): MethodClass<MergeProps<Props, { requestExt: Props['requestExt'] & InferJWTRequestFragment<P, { optional: true }> }>>

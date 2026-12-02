@@ -1,40 +1,39 @@
 import type { AnyAsterRequest } from '@asterflow/request'
-import { DEFAULT_COOKIE_OPTIONS, type CookieConfig, type CookieLocals, type UnsignResult } from '../types/cookie'
+import type { CookieConfig, CookieLocals, UnsignResult } from '../types/cookie'
+import type { ResolvedCookieState } from '../types/cookieState'
+import type { CookieLine } from '../types/cookieStore'
+import { DEFAULT_COOKIE_OPTIONS } from './cookieDefaults'
 import { CookieError } from './CookieError'
 import { CookieParser } from './CookieParser'
 import { CookieSerializer } from './CookieSerializer'
 import { CookieSigner } from './CookieSigner'
-import type { ResolvedCookieState } from './CookieState'
-
-/** Linha `Set-Cookie` registrada em `headerLines` (a própria tupla: trocada por identidade). */
-export type CookieLine = [string, string]
 
 /**
- * Estado dos mixins: por app (prototypes das classes compiladas), por
- * requisição (`request.locals.cookie`) e por resposta (WeakMap: o `Response`
- * não tem `locals`; coreRequest `response.locals` em .handoff/plugin-cookie.md).
+ * Mixin state: per app (prototypes of the compiled classes), per
+ * request (`request.locals.cookie`) and per response (WeakMap: the `Response`
+ * has no `locals`; coreRequest `response.locals` in .handoff/plugin-cookie.md).
  *
- * @internal Usado só pelos mixins e pelo `cookiePlugin`; não é exportado pelo pacote.
+ * @internal Used only by the mixins and the `cookiePlugin`; not exported by the package.
  */
 export class CookieStore {
-  /** Estado de cada app, associado aos prototypes das classes compiladas dele. */
+  /** State of each app, bound to the prototypes of its compiled classes. */
   static readonly #states = new WeakMap<object, ResolvedCookieState>()
-  /** Linhas `Set-Cookie` do plugin por resposta, chaveadas por nome + domínio + path. */
+  /** `Set-Cookie` lines of the plugin per response, keyed by name + domain + path. */
   static readonly #lines = new WeakMap<object, Map<string, CookieLine>>()
 
   /**
-   * Valida os segredos (falha no `listen()`, não na primeira requisição), mescla
-   * os defaults e associa o estado aos prototypes informados. Fica fora do
-   * `CookieState` exportado: código de fora do pacote não troca o signer de um app.
-   * Um prototype já associado é rejeitado (`STATE_BOUND`), então nem uma segunda
-   * chamada interna sobrescreve o estado de um app.
+   * Validates the secrets (fails on `listen()`, not on the first request), merges
+   * the defaults and binds the state to the given prototypes. It stays out of the
+   * exported `CookieState`: code outside the package cannot swap an app's signer.
+   * An already bound prototype is rejected (`STATE_BOUND`), so not even a second
+   * internal call overwrites the state of an app.
    */
   static install(config: CookieConfig, ...prototypes: object[]): ResolvedCookieState {
     if (prototypes.some((prototype) => CookieStore.#states.has(prototype))) {
       throw new CookieError('Cookie state is already bound to this class', 'STATE_BOUND')
     }
     const state: ResolvedCookieState = Object.freeze({
-      signer: config.secrets === undefined ? undefined : new CookieSigner(config.secrets),
+      signer: config.secrets === undefined ? undefined : new CookieSigner(config.secrets, config),
       defaults: Object.freeze(CookieSerializer.mergeOptions(DEFAULT_COOKIE_OPTIONS, config.defaults))
     })
     for (const prototype of prototypes) CookieStore.#states.set(prototype, state)
@@ -42,15 +41,15 @@ export class CookieStore {
   }
 
   /**
-   * Estado já associado a `request` (o prototype da classe compilada de request
-   * do app) ou, na primeira chamada, `install` com `config`. Idempotente: o hook
-   * do plugin e `CookieState.for` (outros plugins) podem rodar em qualquer ordem.
+   * State already bound to `request` (the prototype of the app's compiled request
+   * class) or, on the first call, `install` with `config`. Idempotent: the plugin
+   * hook and `CookieState.for` (other plugins) can run in any order.
    */
   static bind(config: CookieConfig, request: object, response: object): ResolvedCookieState {
     return CookieStore.#states.get(request) ?? CookieStore.install(config, request, response)
   }
 
-  /** Estado do app que criou `target` (percorre a cadeia de prototypes; subclasses também enxergam). */
+  /** State of the app that created `target` (walks the prototype chain; subclasses see it too). */
   static state(target: object): ResolvedCookieState | undefined {
     for (let proto = Object.getPrototypeOf(target) as object | null; proto; proto = Object.getPrototypeOf(proto) as object | null) {
       const state = CookieStore.#states.get(proto)
@@ -59,7 +58,7 @@ export class CookieStore {
     return undefined
   }
 
-  /** Cookies crus de `request`, parseados uma vez (resultado congelado). */
+  /** Raw cookies of `request`, parsed once (frozen result). */
   static raw(request: AnyAsterRequest): Readonly<Record<string, string>> {
     const locals = CookieStore.#locals(request)
     locals.raw ??= CookieParser.parse(request.getHeaders().cookie)
@@ -67,15 +66,15 @@ export class CookieStore {
   }
 
   /**
-   * `unsign` em cache por requisição. `signer` (ou a função que o resolve) só é
-   * usado quando o nome ainda não está no cache: um resultado em cache implica
-   * que o signer já existia, e resolver o do app percorre a cadeia de prototypes.
+   * Per-request cached `unsign`. `signer` (or the function that resolves it) is only
+   * used when the name is not cached yet: a cached result implies
+   * the signer already existed, and resolving the app one walks the prototype chain.
    */
   static unsign(request: AnyAsterRequest, name: string, signer: CookieSigner | (() => CookieSigner)): UnsignResult | undefined {
     const locals = CookieStore.#locals(request)
     const cache = locals.unsigned ??= new Map()
     if (cache.has(name)) return cache.get(name)
-    // Resolve antes de olhar o header: sem `secrets` lança `SECRET_MISSING` mesmo com o cookie ausente.
+    // Resolves before looking at the header: without `secrets` it throws `SECRET_MISSING` even with the cookie absent.
     const resolved = typeof signer === 'function' ? signer() : signer
     const raw = CookieStore.raw(request)[name]
     const result = raw === undefined ? undefined : resolved.unsign(name, raw)
@@ -83,7 +82,7 @@ export class CookieStore {
     return result
   }
 
-  /** Linhas `Set-Cookie` pendentes de `response` (criadas no primeiro uso). */
+  /** Pending `Set-Cookie` lines of `response` (created on first use). */
   static lines(response: object): Map<string, CookieLine> {
     let lines = CookieStore.#lines.get(response)
     if (!lines) {
@@ -93,12 +92,12 @@ export class CookieStore {
     return lines
   }
 
-  /** Linhas já registradas (sem criar o mapa), na ordem de registro. */
+  /** Lines already registered (without creating the map), in registration order. */
   static peekLines(response: object): CookieLine[] {
     return [...CookieStore.#lines.get(response)?.values() ?? []]
   }
 
-  /** Estado do plugin em `request.locals.cookie` (criado no primeiro uso). */
+  /** Plugin state in `request.locals.cookie` (created on first use). */
   static #locals(request: AnyAsterRequest): CookieLocals {
     return request.locals.cookie ??= {}
   }

@@ -4,7 +4,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
 import { AsterRequest, BodyTooLargeError, Request, createBunRequest, createExpressRequest, createFastifyRequest, createNodeRequest } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter, type MethodClass } from '../packages/router/src/index'
+import { Method, RouteInspector, type AnyRouter, type MethodClass } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import {
   CSRF_FAILURE_CODES,
@@ -14,8 +14,8 @@ import {
   type CsrfConfig,
   type CsrfSessionStore
 } from '../plugins/csrf/src/index'
-// Internos (não exportados pelo pacote).
-import { CsrfFailures } from '../plugins/csrf/src/types/csrf'
+// Internals (not exported by the package).
+import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfFailures'
 import { CsrfFetchMetadata } from '../plugins/csrf/src/controllers/CsrfFetchMetadata'
 import { CsrfGuard } from '../plugins/csrf/src/controllers/CsrfGuard'
 import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
@@ -31,7 +31,7 @@ const OLD_SECRET = 'an-older-secret-with-at-least-32-bytes!!'
 const HOST = 'app.test'
 const ORIGIN = `https://${HOST}`
 
-type Handler = (args: { request: AsterRequest, response: AsterResponse }) => AsterResponse
+type Handler = (args: { request: AsterRequest, response: AsterResponse }) => AsterResponse | Promise<AsterResponse>
 type App = ReturnType<typeof makeApp>
 
 const ALL = ['get', 'post', 'put', 'patch', 'delete'] as const
@@ -50,7 +50,7 @@ function makeApp(config: Partial<CsrfConfig> = { secrets: SECRET }, routes: AnyR
   return app
 }
 
-// Plugin falso que publica `request.session` (simula `@asterflow/session`).
+// Fake plugin that publishes `request.session` (simulates `@asterflow/session`).
 function fakeSession(session: () => unknown) {
   return Plugin.create({ name: 'fake-session' }).on('onRequest', ({ request }) => {
     const value = session()
@@ -65,7 +65,7 @@ interface Call {
   headers?: Record<string, string>
   body?: unknown
   bodyThrows?: boolean
-  /** Conta leituras na base (abaixo da memoização do core). */
+  /** Counts reads on the base (below the core's memoization). */
   onRead?: () => void
 }
 
@@ -90,7 +90,7 @@ async function call(app: App, path: string, init?: Call) {
 
 const statusOf = (response: AsterResponse) => response.getOutgoing().status
 const json = (response: AsterResponse) => JSON.parse(String(response.getOutgoing().body)) as Record<string, unknown>
-/** `'ok'` no 200, senão o código estável do erro. */
+/** `'ok'` on 200, otherwise the stable error code. */
 const outcome = (response: AsterResponse) => statusOf(response) === 200 ? 'ok' : json(response).code
 const setCookies = (response: AsterResponse) => response.getOutgoing().headers.getSetCookie()
 const cookieValue = (line: string) => decodeURIComponent(line.split(';')[0]!.split('=').slice(1).join('='))
@@ -107,12 +107,12 @@ afterAll(() => {
   for (const spy of Object.values(logs)) spy.mockRestore()
 })
 
-/** App double-submit com `/form` (emite o token) e `/submit`. */
+/** Double-submit app with `/form` (issues the token) and `/submit`. */
 async function standard(config: Partial<CsrfConfig> = {}, extra: AnyRouter[] = []) {
   const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, ...config }, [
-    route('/form', ({ request, response }) => {
-      const first = request.csrfToken()
-      return response.success({ token: first, same: first === request.csrfToken() })
+    route('/form', async ({ request, response }) => {
+      const first = await request.csrfToken()
+      return response.success({ token: first, same: first === (await request.csrfToken()) })
     }),
     route('/submit'),
     ...extra
@@ -137,8 +137,8 @@ describe('plugin shape', () => {
     expect(defaultExport).toBe(csrfPlugin)
     expect(csrfPlugin.name).toBe('csrf')
     expect(csrfPlugin.mixins).toEqual([CsrfRequest, CsrfResponse])
-    expect(new Method({ path: '/a' }).csrf(false).extensions.csrf).toBe(false)
-    expect(new Method({ path: '/a' }).csrf({ header: 'X-A' }).extensions.csrf).toEqual({ header: 'X-A' })
+    expect(RouteInspector.inspect(new Method({ path: '/a' }).csrf(false)).extensions.csrf).toBe(false)
+    expect(RouteInspector.inspect(new Method({ path: '/a' }).csrf({ header: 'X-A' })).extensions.csrf).toEqual({ header: 'X-A' })
     expect(DEFAULT_CSRF_CONFIG.ignoredMethods).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
     expect(CSRF_FAILURE_CODES.TOKEN_MISSING).toBe('CSRF_TOKEN_MISSING')
   })
@@ -159,7 +159,7 @@ describe('configuration', () => {
     await expect(listen(makeApp({ secrets: SECRET, trustedOrigins: ['file:///x'] }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, selfOrigin: 'nope' }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, maxBodyBytes: -1 }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
-    // `__Host-` sem Secure viola o prefixo (validado pelo CookieSerializer).
+    // `__Host-` without Secure violates the prefix (validated by CookieSerializer).
     await expect(listen(makeApp({ secrets: SECRET, cookie: { name: '__Host-x', secure: false } }))).rejects.toThrow()
   })
 
@@ -167,10 +167,12 @@ describe('configuration', () => {
     const self = { selfOrigin: ORIGIN }
     logs.warn.mockClear()
     await listen(makeApp({ secrets: SECRET, sessionId: () => 's', ...self }))
-    await listen(makeApp({ mode: 'synchronizer', ...self }))
-    await listen(makeApp({ mode: 'synchronizer', originCheck: false }))
+    await listen(makeApp({ mode: 'synchronizer', session: () => new Map<string, unknown>(), ...self }))
+    await listen(makeApp({ mode: 'synchronizer', session: () => new Map<string, unknown>(), originCheck: false }))
     expect(logs.warn).not.toHaveBeenCalled()
-    await listen(makeApp({ secrets: 'short', sessionId: () => 's', ...self }))
+    await expect(listen(makeApp({ secrets: 'short', sessionId: () => 's', ...self }))).rejects.toMatchObject({ code: 'SECRET_TOO_SHORT' })
+    expect(logs.warn).not.toHaveBeenCalled()
+    await listen(makeApp({ secrets: 'short', allowWeakSecrets: true, sessionId: () => 's', ...self }))
     expect(logs.warn).toHaveBeenCalledTimes(1)
     logs.warn.mockClear()
     await listen(makeApp({ secrets: SECRET, ...self }))
@@ -181,8 +183,10 @@ describe('configuration', () => {
     expect(String(logs.warn.mock.calls[0]?.[0])).toContain('__Host-')
     logs.warn.mockClear()
     await listen(makeApp({ mode: 'synchronizer' }))
-    expect(logs.warn).toHaveBeenCalledTimes(1)
-    expect(String(logs.warn.mock.calls[0]?.[0])).toContain('selfOrigin not set')
+    expect(logs.warn.mock.calls.map(([message]: unknown[]) => String(message))).toEqual([
+      expect.stringContaining('selfOrigin not set'),
+      expect.stringContaining('synchronizer mode found no session')
+    ])
   })
 
   test('resolved settings', () => {
@@ -198,7 +202,7 @@ describe('configuration', () => {
     expect([...policy.trusted.exact]).toEqual(['https://a.test'])
     expect(CsrfSettings.route(s, { header: 'Y' }).trusted).toBe(s.trusted)
     expect(CsrfSettings.resolve({ mode: 'synchronizer' }).signer).toBeUndefined()
-    // `undefined` explícito não apaga o padrão.
+    // An explicit `undefined` does not erase the default.
     expect(CsrfSettings.resolve({ secrets: SECRET, header: undefined }).header).toBe('x-csrf-token')
     expect(CsrfSettings.resolve({ secrets: SECRET, selfOrigin: ['https://a.test:443', 'http://b.test'] }).selfOrigins).toEqual(new Set(['https://a.test', 'http://b.test']))
   })
@@ -224,7 +228,7 @@ describe('double-submit tokens', () => {
     const again = await issue(app, { cookie: first.cookie })
     expect(again.token).toBe(first.token)
     expect(again.line).toBeUndefined()
-    // Cookie inválido: reemite.
+    // Invalid cookie: reissues.
     const bad = await issue(app, { cookie: '__Host-csrf=garbage' })
     expect(bad.token).not.toBe('garbage')
     expect(bad.line).toBeDefined()
@@ -266,16 +270,16 @@ describe('double-submit tokens', () => {
     expect(reissued.token).not.toBe(old)
     expect(reissued.line).toBeDefined()
     expect(cookieValue(reissued.line!)).toBe(reissued.token)
-    // O novo cookie é assinado pelo segredo primário (sem `rotated`).
+    // The new cookie is signed by the primary secret (no `rotated`).
     expect(CsrfTokens.verify(new CookieSigner(SECRET), '__Host-csrf', undefined, reissued.token)).toEqual({ rotated: false })
     expect(CsrfTokens.verify(new CookieSigner(OLD_SECRET), '__Host-csrf', undefined, reissued.token)).toBeUndefined()
   })
 
   test('csrfRotate() always issues a new signed cookie', async () => {
-    const app = await standard({}, [route('/login', ({ request, response }) => {
-      const before = request.csrfToken()
-      const after = request.csrfRotate()
-      return response.success({ before, after, now: request.csrfToken() })
+    const app = await standard({}, [route('/login', async ({ request, response }) => {
+      const before = await request.csrfToken()
+      const after = await request.csrfRotate()
+      return response.success({ before, after, now: await request.csrfToken() })
     })])
     const { cookie } = await issue(app)
     const res = await call(app, '/login', { headers: { cookie } })
@@ -327,7 +331,7 @@ describe('double-submit tokens', () => {
         if (request.getMethod() === 'POST') seen.push(await request.getBody())
       }))
       .use(csrfPlugin, { secrets: SECRET })
-    ordered.controller(route('/form', ({ request, response }) => response.success({ token: request.csrfToken() })))
+    ordered.controller(route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() })))
     ordered.controller(route('/submit', (async ({ request, response }: Parameters<Handler>[0]) => {
       seen.push(await request.getBody())
       return response.success({ ok: true })
@@ -351,7 +355,7 @@ describe('double-submit tokens', () => {
 })
 
 describe('body limits and token shape', () => {
-  /** Conta leituras do corpo para provar que ele não é lido à toa. */
+  /** Counts body reads to prove it is not read needlessly. */
   async function counting(config: Partial<CsrfConfig> = {}) {
     const app = await standard(config)
     const { token, cookie } = await issue(app)
@@ -390,21 +394,21 @@ describe('body limits and token shape', () => {
     expect(small.length).toBeLessThanOrEqual(300)
     const big = JSON.stringify({ _csrf: token, pad: 'x'.repeat(400) })
 
-    // Chunked (sem Content-Length) pequeno: lido contando bytes.
+    // Small chunked body (no Content-Length): read while counting bytes.
     const chunked = await send(small)
     expect(outcome(chunked.res)).toBe('ok')
-    // O limite da config vale só para a leitura do plugin.
+    // The config limit applies only to the plugin's read.
     expect(chunked.request.maxBodyBytes).toBeUndefined()
-    // Chunked grande e Content-Length declarado acima do limite: BodyTooLargeError → não inspecionado.
+    // Large chunked body and declared Content-Length above the limit: BodyTooLargeError → not inspected.
     for (const res of [(await send(big)).res, (await send(small, { 'content-length': '301' })).res]) {
       expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
     }
-    // Header continua valendo para corpos grandes (o corpo nem é lido).
+    // The header still works for large bodies (the body is not even read).
     expect(outcome((await send(big, { 'x-csrf-token': token })).res)).toBe('ok')
   })
 
   test('maxBodyBytes never raises the app limit', async () => {
-    const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, maxBodyBytes: 10_000 }, [route('/form', ({ request, response }) => response.success({ token: request.csrfToken() })), route('/submit')])
+    const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, maxBodyBytes: 10_000 }, [route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() })), route('/submit')])
     app.driver.maxBodyBytes = 20
     await listen(app)
     const { token, cookie } = await issue(app)
@@ -423,10 +427,10 @@ describe('body limits and token shape', () => {
   test('request.locals carries the response and the issued token', async () => {
     let same = false
     let cached: string | undefined
-    const app = await standard({}, [route('/locals', ({ request, response }) => {
+    const app = await standard({}, [route('/locals', async ({ request, response }) => {
       same = request.locals.csrfResponse === response
-      const token = request.csrfToken()
-      cached = request.locals.csrfToken
+      const token = await request.csrfToken()
+      cached = request.locals.csrfToken?.token
       return response.success({ token })
     })])
     const res = await call(app, '/locals')
@@ -467,7 +471,7 @@ describe('adapters', () => {
     return { token, cookie, Ctor, dispatch }
   }
 
-  // Header repetido chega como array (Node/Express/Fastify) e vira `a, b`.
+  // A repeated header arrives as an array (Node/Express/Fastify) and becomes `a, b`.
   const incoming = (token: string, cookie: string, extra: Record<string, unknown> = {}) => ({
     method: 'POST',
     url: '/submit',
@@ -511,7 +515,7 @@ describe('adapters', () => {
     expect(await dispatch(createBunRequest(viaBody, Ctor))).toBe('ok')
     const joined = new globalThis.Request(`https://${HOST}/submit`, { method: 'POST', headers: { ...Object.fromEntries(headers), 'x-csrf-token': `${token}, ${token}` } })
     expect(await dispatch(createBunRequest(joined, Ctor))).toBe('CSRF_TOKEN_MALFORMED')
-    // Método minúsculo do runtime: o core entrega em maiúsculas (PATCH é verificado, get é seguro).
+    // Lowercase method from the runtime: the core delivers it uppercased (PATCH is checked, get is safe).
     const patch = new globalThis.Request(`https://${HOST}/submit`, { method: 'patch', headers: Object.fromEntries(headers) })
     expect(await dispatch(createBunRequest(patch, Ctor))).toBe('CSRF_TOKEN_MISSING')
     expect(await dispatch(createNodeRequest({ ...incoming('', ''), method: 'get' } as never, Ctor))).toBe('ok')
@@ -529,15 +533,15 @@ describe('Fetch Metadata and Origin', () => {
     expect(await post({ 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' })).toBe('CSRF_FETCH_SITE_REJECTED')
     expect(await post({ 'sec-fetch-site': 'same-site', origin: 'https://other.app.test' })).toBe('CSRF_FETCH_SITE_REJECTED')
     expect(await post({ 'sec-fetch-site': 'same-site', origin: 'https://admin.app.test' })).toBe('ok')
-    // A RegExp tem `/g`: chamadas repetidas e com outros subdomínios não podem
-    // depender de `lastIndex` (o plugin recompila sem `g`/`y`).
+    // The RegExp has `/g`: repeated calls and calls with other subdomains must not
+    // depend on `lastIndex` (the plugin recompiles without `g`/`y`).
     expect(await post({ 'sec-fetch-site': 'cross-site', origin: 'https://x.partner.test' })).toBe('ok')
     expect(await post({ 'sec-fetch-site': 'cross-site', origin: 'https://x.partner.test' })).toBe('ok')
     expect(await post({ 'sec-fetch-site': 'cross-site', origin: 'https://yz.partner.test' })).toBe('ok')
-    // Mais estrito que o W3C: `same-site` só passa com `Origin` da allowlist.
+    // Stricter than the W3C: `same-site` only passes with an allowlisted `Origin`.
     expect(await post({ 'sec-fetch-site': 'same-site', origin: 'https://x.partner.test' })).toBe('ok')
     expect(await post({ 'sec-fetch-site': 'same-site', origin: 'null' })).toBe('CSRF_FETCH_SITE_REJECTED')
-    // Valor desconhecido segue o caminho da allowlist.
+    // An unknown value follows the allowlist path.
     expect(await post({ 'sec-fetch-site': 'bogus', origin: 'https://admin.app.test' })).toBe('ok')
     expect(await post({ 'sec-fetch-site': 'bogus', origin: 'https://evil.test' })).toBe('CSRF_FETCH_SITE_REJECTED')
     expect(await post({ 'sec-fetch-site': 'none' })).toBe('ok')
@@ -589,7 +593,7 @@ describe('Fetch Metadata and Origin', () => {
     expect(CsrfOrigin.isSelf('https://app.test', req('app.test:443'))).toBe(true)
     expect(CsrfOrigin.isSelf('https://app.test', req())).toBe(false)
     expect(CsrfOrigin.isSelf('https://app.test', req('a b'))).toBe(false)
-    // Fallback ignora o esquema; com `selfOrigin` o esquema conta (RFC 6454).
+    // The fallback ignores the scheme; with `selfOrigin` the scheme counts (RFC 6454).
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'))).toBe(true)
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'), new Set(['https://app.test']))).toBe(false)
     expect(CsrfOrigin.parse('nope')).toBeUndefined()
@@ -661,14 +665,14 @@ describe('synchronizer mode', () => {
     const store = new Map<string, unknown>()
     let session: unknown = store
     const app = makeApp({ mode: 'synchronizer' }, [
-      route('/form', ({ request, response }) => response.success({ token: request.csrfToken(), again: request.csrfToken() })),
+      route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken(), again: await request.csrfToken() })),
       route('/submit')
     ], () => session)
     await listen(app)
     const issued = json(await call(app, '/form')) as { token: string, again: string }
     expect(issued.again).toBe(issued.token)
     expect(store.get('_csrf')).toBe(issued.token)
-    // Reaproveita o token da sessão.
+    // Reuses the session token.
     expect((json(await call(app, '/form')) as { token: string }).token).toBe(issued.token)
     expect(setCookies(await call(app, '/form'))).toEqual([])
 
@@ -691,7 +695,7 @@ describe('synchronizer mode', () => {
 
   test('csrfRotate() replaces the session token', async () => {
     const store = new Map<string, unknown>([['_csrf', 'old-token']])
-    const app = makeApp({ mode: 'synchronizer' }, [route('/login', ({ request, response }) => response.success({ token: request.csrfRotate() }))], () => store)
+    const app = makeApp({ mode: 'synchronizer' }, [route('/login', async ({ request, response }) => response.success({ token: await request.csrfRotate() }))], () => store)
     await listen(app)
     const { token } = json(await call(app, '/login')) as { token: string }
     expect(token).not.toBe('old-token')
@@ -700,7 +704,7 @@ describe('synchronizer mode', () => {
 
   test('custom session resolver', async () => {
     const store: CsrfSessionStore = new Map<string, unknown>()
-    const app = makeApp({ mode: 'synchronizer', session: () => store, sessionKey: 'k' }, [route('/form', ({ request, response }) => response.success({ token: request.csrfToken() }))])
+    const app = makeApp({ mode: 'synchronizer', session: () => store, sessionKey: 'k' }, [route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() }))])
     await listen(app)
     const { token } = json(await call(app, '/form')) as { token: string }
     expect(store.get('k')).toBe(token)
@@ -719,40 +723,49 @@ describe('units', () => {
     expect(CsrfTokens.verify(signer, 'n', 's', CsrfTokens.sign(signer, 'n', 's'))).toEqual({ rotated: false })
   })
 
-  test('CsrfSession detection', () => {
+  test('CsrfSession detection', async () => {
     expect(CsrfSession.isStore(new Map())).toBe(true)
     expect(CsrfSession.isStore(null)).toBe(false)
     expect(CsrfSession.isStore({ get() {} })).toBe(false)
-    expect(CsrfSession.detect({})).toBeUndefined()
+    const request = (session?: unknown) => Object.assign(Object.create(AsterRequest.prototype), { session }) as AsterRequest
+    expect(await CsrfSession.detect(request())).toBeUndefined()
+    expect(await CsrfSession.detect(request(() => Promise.resolve('x')))).toBeUndefined()
+    const store = Object.assign(new Map<string, unknown>(), { id: 'sid' })
+    expect(await CsrfSession.detect(request(store))).toBe(store)
+    expect(await CsrfSession.detect(request(async () => store))).toBe(store)
+    expect(await CsrfSession.id(request(store))).toBe('sid')
+    expect(await CsrfSession.id(request(Object.assign(new Map(), { id: 'sid', isPersistent: false })))).toBeUndefined()
+    expect(CsrfSession.isInstalled({ session() {} })).toBe(true)
+    expect(CsrfSession.isInstalled({})).toBe(false)
   })
 
-  test('CsrfGuard.reject uses errorBody', () => {
+  test('CsrfGuard.reject uses the standard error body', () => {
     const res = CsrfGuard.reject(new AsterResponse(), { status: 403, code: 'CSRF_TOKEN_INVALID', message: 'm' })
     expect(statusOf(res)).toBe(403)
     expect(res.body).toEqual({ error: 'FORBIDDEN', code: 'CSRF_TOKEN_INVALID', message: 'm' } as never)
   })
 
   test('csrfToken() outside an app or without a response throws', async () => {
-    const proto = CsrfRequest.prototype as unknown as { csrfToken(this: object): string }
-    expect(() => proto.csrfToken.call(Object.create(AsterRequest.prototype))).toThrow(CsrfError)
+    const proto = CsrfRequest.prototype as unknown as { csrfToken(this: object): Promise<string> }
+    await expect(proto.csrfToken.call(Object.create(AsterRequest.prototype))).rejects.toBeInstanceOf(CsrfError)
     const app = await standard()
     const bare = makeRequest(app, '/x')
-    expect(() => bare.csrfToken()).toThrow(expect.objectContaining({ code: 'STATE_MISSING' }))
-    expect(() => bare.csrfRotate()).toThrow(expect.objectContaining({ code: 'STATE_MISSING' }))
+    await expect(bare.csrfToken()).rejects.toMatchObject({ code: 'STATE_MISSING' })
+    await expect(bare.csrfRotate()).rejects.toMatchObject({ code: 'STATE_MISSING' })
     expect(Object.isFrozen(CsrfFailures.TOKEN_MISSING)).toBe(true)
   })
 
   test('requests from apps without the plugin are ignored by the hook', async () => {
     const app = await standard()
-    // Hook direto com um request de fora do app.
-    const hook = csrfPlugin.hooks.onRequest![0]!
+    // Direct hook call with a request from outside the app.
+    const hook = csrfPlugin.hooks.onRequest[0]!.handler
     expect(await hook({ request: new AsterRequest({} as never, { getBody: () => 1, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/' }) } as never)).toBeUndefined()
     expect(app).toBeDefined()
   })
 })
 
 describe('round-2 hardening', () => {
-  /** POST contando leituras do corpo. */
+  /** POST counting body reads. */
   async function counted(app: App, headers: Record<string, string>, body: unknown) {
     let reads = 0
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers }, body, onRead: () => reads++ })
@@ -779,7 +792,7 @@ describe('round-2 hardening', () => {
   test('an unread body says why (same stable code)', async () => {
     const app = await standard({ maxBodyBytes: 10 })
     const { token, cookie } = await issue(app)
-    // A base falsa não aplica limite: simula o `BodyTooLargeError` do core.
+    // The fake base applies no limit: simulates the core's `BodyTooLargeError`.
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' }, body: { _csrf: token } })
     request.getBody = () => Promise.reject(new BodyTooLargeError(10))
     const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
@@ -788,7 +801,7 @@ describe('round-2 hardening', () => {
   })
 
   test('maxBodyBytes below the app limit: every adapter rejects with 403 (never 413) and restores the app limit', async () => {
-    // Guarda a premissa de CsrfGuard.#read: cada adapter lê `maxBodyBytes` de forma síncrona ao iniciar `getBody()`.
+    // Guards CsrfGuard.#read's premise: each adapter reads `maxBodyBytes` synchronously when `getBody()` starts.
     const app = await standard({ maxBodyBytes: 50 })
     app.driver.maxBodyBytes = 10_000
     const { token, cookie } = await issue(app)
@@ -831,11 +844,11 @@ describe('round-2 hardening', () => {
       }
       const res = await app.driver.dispatch(create(parsed as never, Ctor) as never, (r) => r) as AsterResponse
       expect(statusOf(res)).toBe(200)
-      // Negativo: mesmo corpo pré-parseado com token errado prova que o corpo foi inspecionado.
+      // Negative: the same pre-parsed body with a wrong token proves the body was inspected.
       const wrong = { ...parsed, body: { _csrf: 'wrong' } }
       const bad = await app.driver.dispatch(create(wrong as never, Ctor) as never, (r) => r) as AsterResponse
       expect(json(bad).code).toBe('CSRF_TOKEN_INVALID')
-      // Content-Length acima do limite: o core confere o declarado nos dois (corpo não inspecionado).
+      // Content-Length above the limit: the core checks the declared value in both (body not inspected).
       const over = { ...parsed, headers: { ...parsed.headers, 'content-length': '5000' } }
       const big = await app.driver.dispatch(create(over as never, Ctor) as never, (r) => r) as AsterResponse
       expect(outcome(big)).toBe('CSRF_TOKEN_MISSING')
@@ -856,7 +869,7 @@ describe('round-2 hardening', () => {
     for (const mode of ['double-submit', 'synchronizer'] as const) {
       const store = new Map<string, unknown>()
       const app = makeApp({ mode, secrets: SECRET, allowUnboundTokens: true, mask: true }, [
-        route('/form', ({ request, response }) => response.success({ a: request.csrfToken(), b: request.csrfToken(), r: request.csrfRotate() })),
+        route('/form', async ({ request, response }) => response.success({ a: await request.csrfToken(), b: await request.csrfToken(), r: await request.csrfRotate() })),
         route('/submit')
       ], () => store)
       await listen(app)
@@ -880,13 +893,13 @@ describe('round-2 hardening', () => {
 
   test('the csrf Set-Cookie is not duplicated when one with the same name exists', async () => {
     const app = makeApp({ secrets: SECRET, allowUnboundTokens: true }, [
-      route('/form', ({ request, response }) => {
-        const token = request.csrfToken()
-        return response.setCookie('__Host-csrf', 'mine').success({ token })
+      route('/form', async ({ request, response }) => {
+        const token = await request.csrfToken()
+        return response.setCookie('__Host-csrf', 'mine', { secure: true, path: '/' }).success({ token })
       }),
       route('/submit')
     ])
-    // `logs.warn` (beforeAll) já silencia e captura os avisos: sem spy local para restaurar.
+    // `logs.warn` (beforeAll) already silences and captures the warnings: no local spy to restore.
     logs.warn.mockClear()
     await listen(app)
     const res = await call(app, '/form')
@@ -896,14 +909,14 @@ describe('round-2 hardening', () => {
     const lines = setCookies(res)
     expect(lines.filter((l) => l.startsWith('__Host-csrf='))).toEqual([expect.stringContaining('mine')])
     expect(warnings.some((w) => w.includes('reserved for the csrf plugin'))).toBe(true)
-    // Desync explícito: o token devolvido não casa com o cookie que o navegador guarda.
+    // Explicit desync: the returned token does not match the cookie the browser keeps.
     const post = await call(app, '/submit', { method: 'POST', headers: safeHeaders(token, '__Host-csrf=mine') })
     expect(json(post).code).toBe('CSRF_TOKEN_INVALID')
   })
 
   test('mask at the largest tokenBytes still fits MAX_LENGTH', async () => {
     const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, mask: true, tokenBytes: CsrfTokens.MAX_BYTES }, [
-      route('/form', ({ request, response }) => response.success({ token: request.csrfToken() })),
+      route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() })),
       route('/submit')
     ])
     await listen(app)

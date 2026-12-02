@@ -15,7 +15,7 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/rate-limit
+bun add asterflow@next @asterflow/rate-limit@next
 ```
 
 Register the plugin on an AsterFlow app:
@@ -63,7 +63,7 @@ const app = new AsterFlow()
 | `onMissingKey` | `'shared'` | What to do when the default key resolver finds no client address. `'shared'` counts all such requests in one common bucket, `'reject'` answers `400` with code `RATE_LIMIT_NO_KEY`, and `'allow'` lets them through uncounted. It does not apply when your own `keyGenerator` returns no key; that is treated as a deliberate exemption. |
 | `clock` | `Date.now` | Time source in milliseconds, so tests can control time. |
 
-An invalid option throws a `TypeError` when `app.listen()` runs, so a misconfigured app fails at startup, not on its first request.
+An option set to `undefined` keeps its default, so conditional configs such as `{ limit: env.VALUE }` are safe. An invalid or unknown option (`max`, `windowMs`) throws a `TypeError` when `app.listen()` runs, so a misconfigured app fails at startup, not on its first request.
 
 The client address comes from the adapter's `request.getIp()`, then from the raw request's `socket.remoteAddress`, then from the raw `ip`. On Node, Express and Fastify, `getIp()` is the socket address (`socket.remoteAddress`), so Express's `trust proxy` and Fastify's `trustProxy` settings have no effect: configure proxy trust with this plugin's `trustProxy` only. On Bun it is `server.requestIP()`.
 
@@ -75,33 +75,62 @@ The `w` parameter of `RateLimit-Policy` is a whole number of seconds. When `wind
 
 ### Per-route policies
 
-Call `.rateLimit(...)` before `.handler(...)`:
+Call `.rateLimit(...)` before `.handler(...)`. With `@asterflow/fs` the route declares no path (it comes from the file, e.g. `routes/login.ts`). Without fs, see [Without @asterflow/fs](#without-asterflowfs) below. No `.openapi()` call is needed: with `@asterflow/openapi` on the instance every route is documented automatically.
 
 ```ts
+// routes/login.ts
 import { Method } from '@asterflow/router'
 
-export const login = new Method({ path: '/login', methods: ['post'] })
+export default new Method()
+  .type(Method.POST)
   .rateLimit({ limit: 5, window: 60_000, algorithm: 'sliding-window' })
   .handler(({ request, response }) => response.success({
     message: 'Logged in',
     data: { remaining: request.rateLimit?.remaining }
   }))
+```
 
-export const health = new Method({ path: '/health' })
+```ts
+// routes/health.ts (a separate file)
+import { Method } from '@asterflow/router'
+
+export default new Method()
+  .type(Method.GET)
   .rateLimit(false)
   .handler(({ response }) => response.success({ ok: true }))
 ```
 
-A route policy **replaces** the global one; the two limits do not add up. The route gets its own counter, so its requests do not use up the global quota. `algorithm` and `keyGenerator` that the route leaves out are taken from the global config. Without a `name`, the route policy is named after the global name and the route (for example `"default:post:/login"`), so two different policies never share a name in the headers. Invalid route options throw when the route is defined.
+A route policy **replaces** the global one; the two limits do not add up. The route gets its own counter, so its requests do not use up the global quota. `algorithm` and `keyGenerator` that the route leaves out are taken from the global config. Without a `name`, the route policy is named after the global name and the route (for example `"default:post:/login"`), so two different policies never share a name in the headers. Invalid or unknown route options throw when the route is defined. A route with `.rateLimit({...})` in an app without `rateLimitPlugin` makes `listen()` fail, because nothing would limit it.
 
 Requests to unknown paths are limited by the global policy too, so the plugin also slows down 404 scans.
+
+#### Without @asterflow/fs
+
+The builder has no public `.path()`, so without fs the path goes in the `Method` options, and you register the route on the instance with `app.controller(...)`. A route that has no path and is not mounted by fs is skipped at registration with a warning.
+
+```ts
+import { AsterFlow } from 'asterflow'
+import { Method } from '@asterflow/router'
+import { rateLimitPlugin } from '@asterflow/rate-limit'
+
+const login = new Method({ path: '/login' })
+  .type(Method.POST)
+  .rateLimit({ limit: 5, window: 60_000 })
+  .handler(({ response }) => response.success({ message: 'Logged in' }))
+
+const app = new AsterFlow().use(rateLimitPlugin).controller(login)
+```
 
 ### Inside the handler
 
 `request.rateLimit` holds the result for the current request: `key`, `policy`, `namespace`, `limit`, `remaining`, `count`, `resetMs`, `retryAfterMs` and `allowed`. To clear the client's quota, for example after a successful login, call `request.resetRateLimit()`. It clears the counter of the policy that limited this request, so on a route with `.rateLimit({...})` it clears that route's counter, not the global one:
 
 ```ts
-export const login = new Method({ path: '/login', methods: ['post'] })
+// routes/login.ts
+import { Method } from '@asterflow/router'
+
+export default new Method()
+  .type(Method.POST)
   .rateLimit({ limit: 5, window: 60_000 })
   .handler(async ({ request, response }) => {
     // ...check the credentials...
@@ -125,7 +154,11 @@ The method is optional in the types (`?.`) because it is added by a per-app mixi
 
 Prefer the typed options: `request.resetRateLimit?.()` or `await RateLimiter.reset(request)` (both throw if `request.rateLimit` did not come from a limiter).
 
-> Advanced: to reset by a raw key, the limiter is on the handler's (still untyped) `plugins.rateLimiter`; `reset(key, policy?)` defaults to the global policy.
+To reset by a raw key, outside a request for example, use the limiter in the plugin context (`reset(key, policy?)` defaults to the global policy):
+
+```ts
+await app.plugin(rateLimitPlugin)?.rateLimiter.reset('203.0.113.7')
+```
 
 ### Rejected requests
 
@@ -158,7 +191,7 @@ new AsterFlow()
   .use(multipartPlugin)
 ```
 
-The rate-limit headers are added in `onSend`, which also runs in registration order. A plugin whose `onSend` replaces the response should be registered before this one.
+The rate-limit headers are added by a final `onSend` hook, which runs after the `onSend` hooks of every other plugin. They are on the response that is sent even when another plugin replaced it or its hook failed with a 500, in any registration order.
 
 You can also skip preflight requests explicitly: `skip: (request) => request.getMethod() === 'OPTIONS'`.
 
@@ -168,15 +201,13 @@ You can also skip preflight requests explicitly: `skip: (request) => request.get
 - **Client disconnects before the hook**: the adapters read `socket.remoteAddress` lazily. If an earlier plugin's async `onRequest` runs long enough for the client to close the socket, the address is gone when this plugin runs. In that case the request is dropped with a `499` (see above), never let through. Registering the plugin early keeps this window small.
 - **NAT64**: only the well-known prefix `64:ff9b::/96` is turned back into IPv4. Clients behind a network-specific NAT64 prefix (for example `64:ff9b:1::/48`) are grouped by the `ipv6Subnet` prefix, so they share one bucket per gateway.
 - **Response-based options**: options such as `skipFailedRequests` and `skipSuccessfulRequests` are not supported. The hit is counted in `onRequest`, before the handler runs, and `RateLimitStore` has no `decrement`. Supporting them would need an `onSend` hook that reads the final status plus a `decrement` on every store.
-- **Headers and replaced responses**: `onSend` hooks run in plugin registration order. If another plugin's `onSend` returns a new response, register that plugin **before** this one so the rate-limit headers land on the final response. If an `onSend` hook throws, the core replaces the response with a 500 and skips the remaining `onSend` hooks, so that 500 has no rate-limit headers.
-- **Shared context**: handler `plugins` is one flat object shared by all plugins. If you register the plugin twice on the same app, the second `rateLimiter` replaces the first there.
 
 ## 🔗 Related Packages
 
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - built as a plugin with `Plugin.create()`
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.rateLimit(...)` to `Method` through declaration merging
 - [@asterflow/request](https://www.npmjs.com/package/@asterflow/request) - adds `request.rateLimit` through `.extend()`
-- [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - sends the `429` with `errorBody`; the headers are set on the final response in `onSend`
+- [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - sends the `429` with the standard error body; the headers are set on the final response in `onSend`
 
 ## 📄 License
 

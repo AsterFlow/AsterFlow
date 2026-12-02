@@ -5,17 +5,17 @@ import { CookieState } from './CookieState'
 import { CookieStore } from './CookieStore'
 
 /**
- * Cookies no `Request`, adicionados por mixin uma vez por app.
+ * Cookies on `Request`, added by a mixin once per app.
  *
- * - `cookies` é lazy: o header só é lido/parseado no primeiro acesso e o
- *   resultado (congelado) vira propriedade própria da instância. O setter mantém
- *   `request.extend({ cookies })` funcionando (atribuir a um getter sem setter lança).
- * - Numa rota com `.cookies(schema)`, `cookies` passa a ser a saída do schema
- *   (assinados já verificados, chaves fora do schema removidas pelo zod).
- * - `getCookie`/`getSignedCookie`/`unsignCookie` sempre leem o header cru (um
- *   objeto congelado guardado fora da instância), então outros plugins (ex.:
- *   `@asterflow/auth`) enxergam todos os cookies em qualquer rota e escrever em
- *   `request.cookies` não muda o que eles leem.
+ * - `cookies` is lazy: the header is only read/parsed on first access and the
+ *   (frozen) result becomes an own property of the instance. The setter keeps
+ *   `request.extend({ cookies })` working (assigning to a getter without a setter throws).
+ * - On a route with `.cookies(schema)`, `cookies` becomes the schema output
+ *   (signed cookies already verified, keys outside the schema stripped by zod).
+ * - `getCookie`/`getSignedCookie`/`unsignCookie` always read the raw header (a
+ *   frozen object stored outside the instance), so other plugins (e.g.
+ *   `@asterflow/auth`) see every cookie on any route, and writing to
+ *   `request.cookies` does not change what they read.
  */
 @Mixin.target(AsterRequest, { name: 'CookieRequest' })
 export class CookieRequest extends Mixin.of(AsterRequest) {
@@ -25,32 +25,32 @@ export class CookieRequest extends Mixin.of(AsterRequest) {
     return cookies
   }
 
-  /** Grava `cookies` como propriedade própria (cache por requisição / visão tipada do schema). */
+  /** Stores `cookies` as an own property (per-request cache / typed view of the schema). */
   set cookies(value: Readonly<Record<string, string>>) {
     Object.defineProperty(this, 'cookies', { value, writable: true, configurable: true, enumerable: true })
   }
 
-  /** Valor cru (decodificado) do header `Cookie`, independente do schema da rota. */
+  /** Raw (decoded) value from the `Cookie` header, regardless of the route schema. */
   getCookie(name: string): string | undefined {
     return CookieStore.raw(this)[name]
   }
 
   /**
-   * Verifica um cookie assinado do header (em cache por requisição; resultado
-   * congelado): `value`, `rotated` (segredo antigo: reemita com
-   * `response.resignCookie`) e `expiresAt`. `undefined` se ausente, adulterado
-   * ou expirado. Sem `secrets` lança `SECRET_MISSING`.
+   * Verifies a signed cookie from the header (cached per request; frozen
+   * result): `value`, `rotated` (old secret: reissue with
+   * `response.resignCookie`) and `expiresAt`. `undefined` if missing, tampered with
+   * or expired. Throws `SECRET_MISSING` without `secrets`.
    */
   unsignCookie(name: string): UnsignResult | undefined {
     return CookieStore.unsign(this, name, () => CookieState.signer(this))
   }
 
-  /** Valor de um cookie assinado, ou `undefined` se ausente/adulterado/expirado. Sem `secrets` lança `SECRET_MISSING`. */
+  /** Value of a signed cookie, or `undefined` if missing/tampered/expired. Throws `SECRET_MISSING` without `secrets`. */
   getSignedCookie(name: string): string | undefined {
     return this.unsignCookie(name)?.value
   }
 
-  /** `true` se o cookie assinado é válido mas foi assinado por um segredo antigo (reemita com `resignCookie`). */
+  /** `true` if the signed cookie is valid but was signed with an old secret (reissue with `resignCookie`). */
   isCookieRotated(name: string): boolean {
     return this.unsignCookie(name)?.rotated === true
   }

@@ -1,21 +1,20 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
+import { connect } from 'node:net'
 import { PassThrough, Readable } from 'node:stream'
 import type { ServerResponse } from 'node:http'
 import zlib from 'node:zlib'
 import { z } from 'zod'
 import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
+import { Adapter, adapters, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
 import defaultExport, {
-  AcceptEncoding,
   CompressibleType,
   Compressor,
   compressionPlugin,
-  type CompressionOptions,
-  type Encoding
+  type CompressionOptions
 } from '../plugins/compression/src/index'
 
 const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
@@ -67,7 +66,7 @@ const routes = (): AnyRouter[] => [
   new Method({ path: '/no-transform' }).handler(({ response }) => response.setHeader('Cache-Control', 'public, No-Transform').success(BIG)),
   new Method({ path: '/sse' }).handler(({ response }) => response.setHeader('Content-Type', 'text/event-stream').send(TEXT)),
   new Method({ path: '/etag' }).handler(({ response }) => response.setHeader('ETag', '"abc"').success(BIG)),
-  // O core não roteia HEAD para handlers GET (404); rota explícita para exercitar o caminho HEAD.
+  // The core does not route HEAD to GET handlers (404); explicit route to exercise the HEAD path.
   new Method({ path: '/head-etag', methods: ['get', 'head'] }).handler(({ response }) => response.setHeader('ETag', '"abc"').success(BIG)),
   new Method({ path: '/weak' }).handler(({ response }) => response.setHeader('ETag', 'W/"abc"').success(BIG)),
   new Method({ path: '/vary' }).handler(({ response }) => response.setHeader('Vary', 'Origin').success(BIG)),
@@ -149,67 +148,7 @@ function decode(encoding: string | null, bytes: Uint8Array): string {
   }
 }
 
-describe('AcceptEncoding', () => {
-  const all: Encoding[] = ['br', 'gzip', 'deflate', 'zstd']
-  test.each([
-    [undefined, 'identity'],
-    ['', 'identity'],
-    ['gzip', 'gzip'],
-    ['GZIP', 'gzip'],
-    ['x-gzip', 'gzip'],
-    ['gzip;q=0, br', 'br'],
-    ['gzip;q=0', 'identity'],
-    ['*;q=0', null],
-    ['*;q=0, identity', 'identity'],
-    ['identity;q=0', null],
-    ['*', 'br'],
-    ['*;q=0.5', 'br'],
-    ['gzip, br', 'br'],
-    ['gzip;q=1, br;q=0.5', 'gzip'],
-    ['deflate , gzip ; q=0.9', 'deflate'],
-    ['gzip;q=abc, deflate', 'deflate'],
-    ['gzip;q=2', 'identity'],
-    ['gzip;q=0.5, identity', 'identity'],
-    ['gzip;q=0.5, identity;q=0.5', 'gzip'],
-    ['lz4', 'identity'],
-    ['gzip;level=1', 'gzip'],
-    [',, ;q=1, gzip', 'gzip'],
-    ['zstd', 'zstd']
-  ] as const)('%p → %p', (header, expected) => {
-    expect(AcceptEncoding.negotiate(header, all)).toBe(expected)
-  })
-
-  test('parse keeps the highest q of repeated codings', () => {
-    expect(AcceptEncoding.parse('gzip;q=0.2, gzip;q=0.8, br;q=0.123')).toEqual(new Map([['gzip', 0.8], ['br', 0.123]]))
-    expect(AcceptEncoding.parse('gzip;q=0.1234').size).toBe(0)
-  })
-
-  test('parse is bounded in length and members', () => {
-    const many = Array.from({ length: 100 }, (_, i) => `c${i}`).join(',')
-    expect(AcceptEncoding.parse(many).size).toBe(AcceptEncoding.MAX_MEMBERS)
-    expect(AcceptEncoding.parse(`${' '.repeat(AcceptEncoding.MAX_LENGTH)}, gzip`).size).toBe(0)
-    expect(AcceptEncoding.parse(`${'x'.repeat(AcceptEncoding.MAX_LENGTH + 5)}`).size).toBe(0)
-  })
-
-  test('a member straddling MAX_LENGTH is dropped, not truncated', () => {
-    const straddle = `gzip${' '.repeat(AcceptEncoding.MAX_LENGTH - 7)},br;q=0`
-    expect(AcceptEncoding.parse(straddle)).toEqual(new Map([['gzip', 1]]))
-    expect(AcceptEncoding.negotiate(straddle, ['br', 'gzip'])).toBe('gzip')
-    expect(AcceptEncoding.negotiate(`${' '.repeat(AcceptEncoding.MAX_LENGTH - 3)},br;q=0`, ['br'])).toBe('identity')
-  })
-})
-
 describe('CompressibleType', () => {
-  test('byExtension maps compressible extensions only', () => {
-    expect(CompressibleType.byExtension('.js')).toBe('text/javascript')
-    expect(CompressibleType.byExtension('CSS')).toBe('text/css')
-    expect(CompressibleType.byExtension('.png')).toBeUndefined()
-    expect(CompressibleType.byExtension('constructor')).toBeUndefined()
-    for (const ext of Object.keys(CompressibleType.EXTENSIONS)) {
-      expect(CompressibleType.test(CompressibleType.byExtension(ext))).toBe(true)
-    }
-  })
-
   test.each([
     ['application/json', true],
     ['text/html; charset=utf-8', true],
@@ -244,6 +183,14 @@ describe('CompressibleType', () => {
 })
 
 describe('compressionPlugin', () => {
+  test.each(['br', 'gzip', 'deflate', 'zstd'])('bodies from `syncThreshold` on are compressed outside the event loop: %s', async (encoding) => {
+    const app = await listen(makeApp({ syncThreshold: 0, encodings: ['br', 'gzip', 'deflate', 'zstd'] }))
+    const res = await call(app, '/big', accept(encoding))
+    expect(res.headers.get('content-encoding')).toBe(encoding)
+    expect(res.headers.get('content-length')).toBe(String(res.bytes.byteLength))
+    expect(decode(encoding, res.bytes)).toBe(BIG_JSON)
+  })
+
   test.each([
     [{ threshold: -1 }, /threshold/],
     [{ threshold: Number.NaN }, /threshold/],
@@ -364,7 +311,7 @@ describe('compressionPlugin', () => {
     expect(JSON.parse(decode('gzip', bin.bytes))).toEqual(BIG)
   })
 
-  test('304 revalidado mantém Content-Type sem extensão no path: elegível pelo header', async () => {
+  test('revalidated 304 keeps Content-Type with no extension in the path: eligible by header', async () => {
     const app = await listen(makeApp())
     const res = await call(app, '/revalidate', { headers: { 'accept-encoding': 'gzip', 'if-none-match': 'W/"rv"' } })
     expect(res.status).toBe(304)
@@ -388,7 +335,7 @@ describe('compressionPlugin', () => {
   ])('skips %s', async (path, vary) => {
     const app = await listen(makeApp())
     const res = await call(app, path, accept('gzip'))
-    // Parciais levam o Vary do 200 (RFC 9110 §15.3.7) sem recodificar o corpo.
+    // Partials carry the 200's Vary (RFC 9110 §15.3.7) without re-encoding the body.
     expect(res.headers.get('vary')).toBe(vary)
     if (vary) expect(new TextDecoder().decode(res.bytes)).toBe(TEXT)
     if (path !== '/encoded') expect(res.headers.get('content-encoding')).toBeNull()
@@ -505,7 +452,7 @@ describe('compressionPlugin', () => {
 
   for (const encoding of ['gzip', 'deflate'] as const) {
     test(`${encoding} level 0 vs 9 changes the size and is passed to zlib`, async () => {
-      const spy = spyOn(zlib, encoding)
+      const spy = spyOn(zlib, `${encoding}Sync`)
       try {
         const size = async (level: number) => {
           const app = await listen(makeApp({ encodings: [encoding], [encoding]: { level } }))
@@ -522,7 +469,7 @@ describe('compressionPlugin', () => {
   }
 
   test.skipIf(!Compressor.supports('zstd'))('zstd level is passed to zlib', async () => {
-    const spy = spyOn(zlib, 'zstdCompress')
+    const spy = spyOn(zlib, 'zstdCompressSync')
     try {
       const size = async (level: number) => {
         const res = await call(await listen(makeApp({ encodings: ['zstd'], zstd: { level } })), '/big', accept('zstd'))
@@ -538,7 +485,7 @@ describe('compressionPlugin', () => {
   })
 
   test('brotli picks TEXT mode case-insensitively for text-like types', async () => {
-    const spy = spyOn(zlib, 'brotliCompress')
+    const spy = spyOn(zlib, 'brotliCompressSync')
     try {
       const modeFor = async (type: string) => {
         const response = new AsterResponse().setHeader('Content-Type', type).send(TEXT)
@@ -652,7 +599,7 @@ describe('compressionPlugin', () => {
   })
 
   test('zlib failure falls back to identity', async () => {
-    const gzip = spyOn(zlib, 'gzip').mockImplementation(((_input: unknown, _opts: unknown, cb: (err: Error) => void) => cb(new Error('zlib down'))) as never)
+    const gzip = spyOn(zlib, 'gzipSync').mockImplementation(() => { throw new Error('zlib down') })
     try {
       const app = await listen(makeApp())
       const res = await call(app, '/big', accept('gzip'))
@@ -682,7 +629,7 @@ describe('compressionPlugin', () => {
     await new Compressor().apply(request, response)
     expect(response.getHeader('content-encoding')).toBe('gzip')
     const broken = new AsterResponse().setHeader('Content-Type', 'text/plain').send(TEXT)
-    const gzip = spyOn(zlib, 'gzip').mockImplementation(((_i: unknown, _o: unknown, cb: (err: Error) => void) => cb(new Error('down'))) as never)
+    const gzip = spyOn(zlib, 'gzipSync').mockImplementation(() => { throw new Error('down') })
     try {
       await new Compressor().apply(request, broken)
       expect(broken.getHeader('content-encoding')).toBeUndefined()
@@ -693,7 +640,7 @@ describe('compressionPlugin', () => {
 })
 
 describe.each(['compression-first', 'mutator-first'] as const)('onSend order independence (%s)', (order) => {
-  // Plugin que reescreve o corpo e define um ETag forte no onSend (sem opções de ordem).
+  // Plugin that rewrites the body and sets a strong ETag in onSend (no ordering options).
   const mutator = Plugin.create({ name: 'body-mutator' })
     .on('onSend', ({ response }) => {
       response.replaceBody(TEXT, { contentType: 'text/plain', length: TEXT.length })
@@ -713,4 +660,39 @@ describe.each(['compression-first', 'mutator-first'] as const)('onSend order ind
     expect(headers.get('content-length')).toBe(String(bytes.byteLength))
     expect(decode('gzip', Buffer.from(bytes))).toBe(TEXT)
   })
+})
+
+describe('route extension (builder style)', () => {
+  test('.compression() stores options in extensions and keeps the builder surface clean', () => {
+    const route = new Method({ path: '/x' }).type(Method.GET).compression({ threshold: 0 })
+    const def = RouteInspector.inspect(route)
+    expect(def.extensions.compression).toEqual({ threshold: 0 })
+    expect(def.methods).toContain(Method.GET)
+    expect(Object.keys(route)).not.toContain('extensions')
+    expect('extensions' in route).toBe(false)
+  })
+})
+
+test('HEAD over the Bun server does not announce an empty resource', async () => {
+  const app = new AsterFlow({ driver: adapters.bun }).use(compressionPlugin)
+    .controller(new Method({ path: '/big' }).handler(({ response }) => response.success(BIG)))
+    .controller(new Method({ path: '/chunks' }).handler(({ response }) => response.stream(chunks(), { contentType: 'text/plain' })))
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
+  try {
+    for (const path of ['/big', '/chunks']) {
+      const raw = await new Promise<string>((resolve, reject) => {
+        const socket = connect(app.driver.server!.port!, '127.0.0.1', () => socket.write(`HEAD ${path} HTTP/1.1\r\nHost: h\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n`))
+        let text = ''
+        socket.on('data', (chunk) => { text += chunk.toString() })
+        socket.on('close', () => resolve(text))
+        socket.on('error', reject)
+      })
+      expect(raw).toMatch(/^HTTP\/1\.1 200/)
+      expect(raw).toMatch(/content-encoding: gzip/i)
+      expect(raw).not.toMatch(/content-length/i)
+      expect(raw).toEndWith('\r\n\r\n')
+    }
+  } finally {
+    await app.close({ force: true })
+  }
 })

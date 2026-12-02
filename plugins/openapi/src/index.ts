@@ -3,24 +3,37 @@ import * as pkg from '../package.json'
 import './controllers/openapiExtension'
 import { OpenApiService } from './controllers/OpenApiService'
 import './types/asterflow.d.ts'
-import type { OpenApiConfig } from './types/openapi'
+/*
+ * Explicit imports so the .d.ts emitter references './types/openapi' in the inferred type
+ * of `openapiPlugin`, instead of `import("./index.ts")` auto-imports.
+ */
+/* eslint-disable @typescript-eslint/no-unused-vars */
+import type {
+  ExternalDocumentationObject,
+  InfoObject,
+  OpenApiAuthorize,
+  OpenApiConfig,
+  OpenApiDocsConfig,
+  OpenApiHeaders,
+  SchemaConvertHook,
+  SecurityRequirementObject,
+  SecuritySchemeObject,
+  ServerObject,
+  TagObject
+} from './types/openapi'
+/* eslint-enable @typescript-eslint/no-unused-vars */
 
-export * from './controllers/OpenApiBuilder'
-export * from './controllers/OpenApiOptions'
-export * from './controllers/OpenApiService'
-export * from './controllers/RoutePath'
-export * from './controllers/ScalarPage'
-export * from './controllers/SchemaConverter'
+export type { OpenApiService } from './controllers/OpenApiService'
 export type * from './types/openapi'
 
 export const openapiPlugin = Plugin
-  .create({ name: 'openapi' })
+  .create({ name: 'openapi', flatten: false })
   .decorate('creator', 'Ashu11-A')
   .decorate('version', pkg.version)
-  // Defaults ficam em `OpenApiOptions.resolve` (fonte única); o contexto só leva o que o usuário passou.
+  // Defaults live in `OpenApiOptions.resolve` (single source); the context only carries what the user passed.
   .config<OpenApiConfig>({})
-  .extends((app, context, logger) => ({ openapi: OpenApiService.attach(app, context, logger) }))
-  // Serve o JSON e a UI antes do roteamento: não viram rotas nem aparecem no documento.
+  .extends(({ instance, context, logger }) => ({ openapi: OpenApiService.attach(instance, context, logger) }))
+  // Serves the JSON and the UI before routing: they do not become routes nor show up in the document.
   .on('onRequest', ({ request, response, context }) => OpenApiService.from(context)?.handle(request, response))
 
 export default openapiPlugin

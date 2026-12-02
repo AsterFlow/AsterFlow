@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { CallbackInfo, ClassRegistry, Mixin, MixinConflictError } from '../packages/plugin/src/index'
+import { CallbackInfo, ClassRegistry, Mixin, MixinConflictError, MixinPhaseError } from '../packages/plugin/src/index'
 
 class Greeter {
   private prefix = 'Hello'
@@ -62,6 +62,66 @@ describe('ClassRegistry', () => {
     expect(await loaded).toBe(5)
   })
 
+  describe('async inject callbacks', () => {
+    class Vault {
+      calls: string[] = []
+      async read(id: number) { this.calls.push(`read ${id}`); return `secret ${id}` }
+      name() { this.calls.push('name'); return 'vault' }
+    }
+    const vaultWith = (...mixins: Mixin<Vault>[]) => new (compile(...mixins as unknown as Parameters<typeof compile>).get(Vault))()
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 1))
+
+    test('cancel() after an await keeps the original and the next callbacks from running', async () => {
+      const vault = vaultWith(
+        Mixin.into(Vault).inject('read', 'before', async (info) => { await tick(); info.cancel('denied') }),
+        Mixin.into(Vault).inject('read', 'before', (info) => { (info.target as Vault).calls.push('second') })
+      )
+      expect(await vault.read(1)).toBe('denied')
+      expect(vault.calls).toEqual([])
+    })
+
+    test('a rejected callback rejects the call and the original does not run', async () => {
+      const vault = vaultWith(Mixin.into(Vault).inject('read', 'before', async () => { await tick(); throw new Error('auth failed') }))
+      await expect(vault.read(1)).rejects.toThrow('auth failed')
+      expect(vault.calls).toEqual([])
+    })
+
+    test('callbacks are awaited in order and may change the arguments and the result', async () => {
+      const vault = vaultWith(Mixin.into(Vault)
+        .inject('read', 'before', async (info) => { await tick(); info.args[0] += 1 })
+        .inject('read', 'before', async (info) => { info.args[0] *= 10 })
+        .inject('read', 'after', async (info) => { await tick(); info.returnValue = `${info.returnValue}!` })
+        .inject('read', 'after', (info) => { info.returnValue = info.returnValue?.toUpperCase() }))
+      expect(await vault.read(1)).toBe('SECRET 20!')
+    })
+
+    test('a cancellation between async callbacks skips the rest', async () => {
+      const vault = vaultWith(Mixin.into(Vault)
+        .inject('read', 'before', async () => { await tick() })
+        .inject('read', 'before', (info) => info.cancel('stopped'))
+        .inject('read', 'before', (info) => { (info.target as Vault).calls.push('third') }))
+      expect(await vault.read(1)).toBe('stopped')
+      expect(vault.calls).toEqual([])
+    })
+
+    test('on a synchronous method they fail with the method name', async () => {
+      const asyncCallback = (async () => { throw new Error('ignored') }) as never
+      expect(() => vaultWith(Mixin.into(Vault).inject('name', 'after', asyncCallback)).name()).toThrow('async inject(after) callback was used on Vault.name(), which is synchronous')
+      const before = vaultWith(Mixin.into(Vault).inject('name', 'before', (async () => {}) as never))
+      await expect(before.name() as unknown as Promise<string>).rejects.toThrow('async inject(before) callback was used on Vault.name()')
+    })
+  })
+
+  test('accessors need another field name and a free property', () => {
+    expect(() => Mixin.into(Greeter).accessor('late', 'late')).toThrow('needs the name of the field it mirrors')
+    expect(() => (Mixin.into(Greeter).accessor as (property: string) => unknown)('late')).toThrow(TypeError)
+    expect(() => {
+      class Bad extends Mixin.of(Greeter) { @Mixin.accessor('late') accessor late: unknown }
+      return Bad
+    }).toThrow('needs the name of the field it mirrors')
+    expect(() => compile(Mixin.into(Greeter).accessor('greet', 'prefix'))).toThrow('adds the accessor Greeter.greet, which already exists')
+  })
+
   test('around nests by priority (higher is outermost)', () => {
     const calls: string[] = []
     const registry = compile(
@@ -107,8 +167,31 @@ describe('ClassRegistry', () => {
     expect(shared.greet('Ana')).toBe('Hello, Ana')
   })
 
+  test('once: equal mixins of one plugin apply once, those of another plugin still conflict', () => {
+    const wave = () => Mixin.into(Greeter, { once: true, name: 'wave' }).add({ wave() { return 'o/' } })
+    const registry = new ClassRegistry()
+    registry.register(wave(), 'a')
+    registry.register(wave(), 'a')
+    expect(registry.size).toBe(1)
+    registry.register(wave(), 'b')
+    expect(() => registry.lock()).toThrow(MixinConflictError)
+  })
+
+  test('Mixin.context reads the context of the app that compiled the class', () => {
+    const registry = compile(Mixin.into(Greeter).add({ wave() { return 'o/' } }))
+    const greeter = new (registry.get(Greeter))()
+    expect(Mixin.context(greeter, 'demo')).toBeUndefined()
+    registry.bindContext((owner) => ({ owner }))
+    expect(Mixin.context(greeter, 'demo')).toEqual({ owner: 'demo' } as never)
+    expect(Mixin.context(greeter, { name: 'other' } as never)).toEqual({ owner: 'other' } as never)
+    expect(Mixin.context(new Greeter(), 'demo')).toBeUndefined()
+    class Foreign { static [Mixin.REGISTRY] = 1 }
+    expect(Mixin.context(new Foreign(), 'demo')).toBeUndefined()
+  })
+
   test('register after lock throws', () => {
     const registry = compile()
+    expect(() => registry.register(Mixin.into(Greeter), 'late')).toThrow(MixinPhaseError)
     expect(() => registry.register(Mixin.into(Greeter), 'late')).toThrow(/before listen/)
   })
 })
@@ -202,7 +285,16 @@ describe('mixins applied per app', async () => {
   test('use() after listen() with mixins throws', async () => {
     const app = makeApp()
     await listen(app)
+    expect(() => app.use(stampPlugin)).toThrow(MixinPhaseError)
     expect(() => app.use(stampPlugin)).toThrow(/before listen/)
+  })
+
+  test('use() after listen() throws for a plugin without mixins too', async () => {
+    const app = makeApp()
+    await listen(app)
+    const late = Plugin.create({ name: 'late' }).decorate('tag', 'x').on('onRequest', () => {})
+    expect(() => app.use(late)).toThrow('Cannot use the plugin "late" after listen()')
+    expect(app.plugin(late)).toBeUndefined()
   })
 
   test('plugin classes (MultipartParser) can be rewritten for one app', async () => {

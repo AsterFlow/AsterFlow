@@ -1,13 +1,22 @@
 import pkg from '../../package.json'
+import type { PackageMeta } from '../types/helpers'
 
 const REGISTRY_URL = 'https://registry.npmjs.org'
 const FETCH_TIMEOUT_MS = 5000
 
-const [CLI_MAJOR = 0, CLI_MINOR = 0] = pkg.version.split('.').map(Number)
+/** Version of this CLI, which every AsterFlow package shares. */
+export const CLI_VERSION: string = pkg.version
 
-interface PackageMeta {
-  versions?: Record<string, unknown>
-  'dist-tags'?: { latest?: string }
+const [CLI_MAJOR = 0, CLI_MINOR = 0] = CLI_VERSION.split('.').map(Number)
+
+/**
+ * Major version a dependency range asks for, when it is another than the one of this CLI.
+ * `undefined` for the same major and for what has no version to compare (`latest`, `workspace:*`, a path).
+ */
+export function otherMajor(range: string): number | undefined {
+  const majors = range.split('||').map((part) => /^\s*[\^~=v]*(\d+)(?![^.\sx*-])/.exec(part)?.[1])
+  if (majors.includes(undefined) || majors.includes(String(CLI_MAJOR))) return undefined
+  return Number(majors[0])
 }
 
 /** Abbreviated metadata (what npm/corepack request internally) - dist-tags/versions only, no readme. `undefined` when offline or on any registry error. */
@@ -19,7 +28,7 @@ async function fetchMeta(packageName: string): Promise<PackageMeta | undefined> 
     })
     if (response.ok) return JSON.parse(await response.text())
   } catch {
-    // offline: quem chama cai no fallback
+    // offline: the caller falls back
   }
 }
 
@@ -31,8 +40,8 @@ async function fetchMeta(packageName: string): Promise<PackageMeta | undefined> 
  * minor bump can break types, a major can break runtime - so floating past the CLI's
  * own X.Y would risk reintroducing the exact cross-package mismatch (e.g. scaffolding
  * `asterflow@0.0.5` next to `@asterflow/fs@1.0.7`) this resolver exists to prevent.
- * Falls back to the CLI's own version when the registry can't be reached, so scaffolding
- * still works offline - just without picking up any patch released since this CLI build.
+ * Falls back to the CLI's own version when that line has no stable release yet (a prerelease
+ * CLI gives `^3.0.0-beta.0`, whatever `latest` points to) or the registry can't be reached.
  */
 export async function resolveAsterflowVersion(packageName: string): Promise<string> {
   const versions = Object.keys((await fetchMeta(packageName))?.versions ?? {})
@@ -40,13 +49,13 @@ export async function resolveAsterflowVersion(packageName: string): Promise<stri
   let latestPatch = -1
   for (const version of versions) {
     const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
-    if (!match) continue // skip prereleases/build metadata - never scaffold onto those
+    if (!match) continue // skip prereleases and build metadata
     const [, majorStr, minorStr, patchStr] = match
     if (Number(majorStr) !== CLI_MAJOR || Number(minorStr) !== CLI_MINOR) continue
     latestPatch = Math.max(latestPatch, Number(patchStr))
   }
 
-  return `^${latestPatch >= 0 ? `${CLI_MAJOR}.${CLI_MINOR}.${latestPatch}` : pkg.version}`
+  return `^${latestPatch >= 0 ? `${CLI_MAJOR}.${CLI_MINOR}.${latestPatch}` : CLI_VERSION}`
 }
 
 /**

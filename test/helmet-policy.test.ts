@@ -4,11 +4,11 @@ import { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, type CspDirectives,
 
 const csp = (directives: CspDirectives, extra: object = {}) => new ContentSecurityPolicy({ directives, ...extra })
 const NONCE = ContentSecurityPolicy.NONCE
-/** Digests com o tamanho certo (32 e 48 bytes em base64). */
+/** Digests of the right size (32 and 48 bytes in base64). */
 const SHA256 = `'sha256-${'a'.repeat(43)}='`
 const SHA384 = `'sha384-${'x/y+'.repeat(16)}'`
 
-// A paridade com o helmet v8 (cópia única dos defaults escritos à mão) está em test/helmet.test.ts.
+// Parity with helmet v8 (the only hand-written copy of the defaults) is checked in test/helmet.test.ts.
 
 describe('ContentSecurityPolicy: building', () => {
   test('defaults, header name and no nonce', () => {
@@ -36,7 +36,7 @@ describe('ContentSecurityPolicy: building', () => {
   test('DANGEROUSLY_DISABLE_DEFAULT_SRC removes default-src', () => {
     const policy = csp({ defaultSrc: ContentSecurityPolicy.DANGEROUSLY_DISABLE_DEFAULT_SRC })
     expect(policy.value()).toStartWith('base-uri \'self\';')
-    // Um override por cima herda a desativação; um default-src explícito a desfaz.
+    // An override on top inherits the opt-out; an explicit default-src undoes it.
     expect(new ContentSecurityPolicy({ directives: { imgSrc: ['\'none\''] } }, policy).directives.has('default-src')).toBe(false)
     expect(new ContentSecurityPolicy({ directives: { defaultSrc: ['\'self\''] } }, policy).value()).toContain('default-src \'self\'')
   })
@@ -63,9 +63,9 @@ describe('ContentSecurityPolicy: building', () => {
     expect(policy.value()).toContain(';script-src \'self\';')
     expect(policy.value()).toContain(`;style-src 'self' ${SHA256}`)
     expect(policy.value()).not.toContain('unsafe-inline')
-    // Com nonce, ele fica (fallback CSP1; navegadores CSP2+ o ignoram).
+    // With a nonce it stays (CSP1 fallback; CSP2+ browsers ignore it).
     expect(policy.value('abc')).toContain(';script-src \'self\' \'unsafe-inline\' \'nonce-abc\';')
-    // Diretiva sem NONCE não muda (o default style-src mantém 'unsafe-inline').
+    // A directive without NONCE does not change (the default style-src keeps 'unsafe-inline').
     expect(csp({ scriptSrc: [NONCE] }).value()).toContain(';style-src \'self\' https: \'unsafe-inline\'')
   })
 
@@ -86,10 +86,10 @@ describe('ContentSecurityPolicy: building', () => {
     expect(merged.headerName).toBe('Content-Security-Policy-Report-Only')
     const strict = new ContentSecurityPolicy({ useDefaults: false, directives: { defaultSrc: ['\'none\''] } }, base)
     expect(strict.value()).toBe('default-src \'none\'')
-    // useDefaults: false ignora a base inteira, inclusive o reportOnly: a rota é aplicada.
+    // useDefaults: false ignores the whole base, reportOnly included: the route policy is enforced.
     expect(strict.headerName).toBe('Content-Security-Policy')
     expect(new ContentSecurityPolicy({ useDefaults: false, reportOnly: true, directives: { defaultSrc: ['\'none\''] } }, base).headerName).toBe('Content-Security-Policy-Report-Only')
-    // Uma rota pode desligar o report-only herdado.
+    // A route can turn off an inherited report-only.
     expect(new ContentSecurityPolicy({ reportOnly: false }, base).headerName).toBe('Content-Security-Policy')
   })
 })
@@ -260,12 +260,12 @@ describe('ContentSecurityPolicy: validation', () => {
     expect(csp({ scriptSrc: ['\'self\'', '\'nonce-abc\''] }).warnings).toEqual([
       'a static \'nonce-...\' in script-src is the same on every response; use ContentSecurityPolicy.NONCE'
     ])
-    // O default `style-src ... 'unsafe-inline'` sem nonce/hash não avisa.
+    // The default `style-src ... 'unsafe-inline'` without nonce/hash does not warn.
     expect(csp({}).warnings).toEqual([])
   })
 
   test('NONCE only in default-src warns for each script/style directive that does not inherit it (CSP3 §6.8.1)', () => {
-    // Com os defaults, script-src e style-src sempre existem.
+    // With the defaults, script-src and style-src always exist.
     expect(csp({ defaultSrc: ['\'self\'', NONCE] }).warnings).toEqual([
       'NONCE in default-src is not used for script-src; add ContentSecurityPolicy.NONCE to script-src',
       'NONCE in default-src is not used for style-src; add ContentSecurityPolicy.NONCE to style-src'
@@ -274,7 +274,7 @@ describe('ContentSecurityPolicy: validation', () => {
       'NONCE in default-src is not used for script-src-elem; add ContentSecurityPolicy.NONCE to script-src-elem',
       'NONCE in default-src is not used for style-src-elem; add ContentSecurityPolicy.NONCE to style-src-elem'
     ])
-    // Sem script-src/style-src o fallback funciona: nada a avisar.
+    // Without script-src/style-src the fallback works: nothing to warn about.
     expect(csp({ defaultSrc: [NONCE] }, { useDefaults: false }).warnings).toEqual([])
     expect(csp({ defaultSrc: [NONCE], scriptSrc: [NONCE], styleSrc: [NONCE] }).warnings).toEqual([])
   })
@@ -294,12 +294,12 @@ describe('HelmetHeaders', () => {
     expect(() => HelmetHeaders.strictTransportSecurity({ maxage: 1 } as never)).toThrow('Did you mean "maxAge"?')
     expect(() => HelmetHeaders.strictTransportSecurity({ includeSubdomains: true } as never)).toThrow('Did you mean "includeSubDomains"?')
     expect(() => HelmetHeaders.strictTransportSecurity({ preload: true, maxAge: 300 })).toThrow('hstspreload.org')
-    // Limite exato do hstspreload.org; frações são truncadas antes da checagem.
+    // The exact hstspreload.org limit; fractions are truncated before the check.
     expect(HelmetHeaders.strictTransportSecurity({ preload: true, maxAge: 31536000 })?.[1]).toBe('max-age=31536000; includeSubDomains; preload')
     expect(HelmetHeaders.strictTransportSecurity({ preload: true, maxAge: 31536000.5 })?.[1]).toBe('max-age=31536000; includeSubDomains; preload')
     expect(() => HelmetHeaders.strictTransportSecurity({ preload: true, maxAge: 31535999 })).toThrow('hstspreload.org')
     expect(() => HelmetHeaders.strictTransportSecurity({ preload: true, maxAge: 31535999.9 })).toThrow('hstspreload.org')
-    // RFC 6797 §6.1.1: delta-seconds = 1*DIGIT; `1e21` viraria `max-age=1e+21`.
+    // RFC 6797 section 6.1.1: delta-seconds = 1*DIGIT; `1e21` would become `max-age=1e+21`.
     expect(HelmetHeaders.strictTransportSecurity({ maxAge: Number.MAX_SAFE_INTEGER })?.[1]).toBe(`max-age=${Number.MAX_SAFE_INTEGER}; includeSubDomains`)
     for (const maxAge of [1e21, Number.MAX_SAFE_INTEGER + 2, -0.5]) {
       expect(() => HelmetHeaders.strictTransportSecurity({ maxAge })).toThrow('Please choose a positive integer')
@@ -322,7 +322,7 @@ describe('HelmetHeaders', () => {
     expect(HelmetHeaders.referrerPolicy()).toEqual(['Referrer-Policy', 'no-referrer'])
     expect(HelmetHeaders.referrerPolicy({ policy: '' })?.[1]).toBe('')
     expect(HelmetHeaders.referrerPolicy({ policy: [''] })?.[1]).toBe('')
-    // '' numa lista daria `,origin` / `no-referrer,`: valor malformado.
+    // '' in a list would give `,origin` / `no-referrer,`: a malformed value.
     expect(() => HelmetHeaders.referrerPolicy({ policy: ['', 'origin'] })).toThrow('can only be "" on its own')
     expect(() => HelmetHeaders.referrerPolicy({ policy: ['no-referrer', ''] })).toThrow('can only be "" on its own')
     expect(HelmetHeaders.referrerPolicy({ policy: ['origin', 'unsafe-url'] })?.[1]).toBe('origin,unsafe-url')
@@ -364,7 +364,7 @@ describe('HelmetHeaders', () => {
     expect(HelmetHeaders.permissionsPolicy({ camera: false, microphone: true, usb: ['self'], 'publickey-credentials-get': ['*', 'http://a.test:8080'] })).toEqual([
       'Permissions-Policy', 'camera=(), microphone=*, usb=(self), publickey-credentials-get=(* "http://a.test:8080")'
     ])
-    // `src` só existe no atributo `allow` do iframe (Permissions Policy §5.2).
+    // `src` only exists in the iframe `allow` attribute (Permissions Policy section 5.2).
     expect(() => HelmetHeaders.permissionsPolicy({ camera: ['src' as 'self'] })).toThrow('is not "self", "*" or a serialized http(s) origin')
     expect(() => HelmetHeaders.permissionsPolicy({ Camera: [] })).toThrow('invalid feature name')
     expect(() => HelmetHeaders.permissionsPolicy({ camera: 'self' as never })).toThrow('must be a list')
@@ -407,11 +407,11 @@ describe('HelmetPolicy', () => {
     expect(route.csp?.directives.get('script-src')).toEqual(['https://a.test'])
     expect(route.csp?.directives.has('img-src')).toBe(false)
     expect(route.removePoweredBy).toBe(false)
-    // Rota sem CSP herda a instância do app; `true` volta aos defaults; `false` desliga.
+    // A route without CSP inherits the app instance; `true` goes back to the defaults; `false` turns it off.
     expect(HelmetPolicy.for(app, { xFrameOptions: false }).csp).toBe(base.csp)
     expect(HelmetPolicy.for(app, { contentSecurityPolicy: true }).csp?.value()).toBe(HelmetHeaders.DEFAULTS['Content-Security-Policy'])
     expect(HelmetPolicy.for(app, { contentSecurityPolicy: false }).csp).toBeNull()
-    // App sem CSP: um objeto na rota parte dos defaults.
+    // App without CSP: an object on the route starts from the defaults.
     const noCsp: HelmetOptions = { contentSecurityPolicy: false }
     expect(HelmetPolicy.for(noCsp, { contentSecurityPolicy: { directives: { sandbox: [] } } }).csp?.value()).toEndWith(';sandbox')
   })

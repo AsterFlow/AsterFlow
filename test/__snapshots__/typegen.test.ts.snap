@@ -1,0 +1,765 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`RouteTypeExtractor manifest is deterministic and matches the snapshot 1`] = `
+[
+  "put /admin",
+  "get /admin/stats",
+  "delete /admin/users/:uid",
+  "get /api/echo",
+  "post /api/echo",
+  "get /broken",
+  "get /files",
+  "get /health",
+  "get /legacy",
+  "get /pets",
+  "get /pets/:id",
+  "post /pets/create",
+  "get /ping",
+  "get /secure",
+]
+`;
+
+exports[`RouteTypeExtractor manifest is deterministic and matches the snapshot 2`] = `
+{
+  "$defs": {
+    "Money": {
+      "properties": {
+        "amount": {
+          "type": "string",
+        },
+        "currency": {
+          "const": "BRL",
+          "type": "string",
+        },
+      },
+      "required": [
+        "amount",
+        "currency",
+      ],
+      "type": "object",
+    },
+    "Mood": {
+      "enum": [
+        "happy",
+        "grumpy",
+      ],
+      "type": "string",
+    },
+    "Owner": {
+      "properties": {
+        "legacyId": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "legacyId",
+      ],
+      "type": "object",
+    },
+    "Page_Owner": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/src_types_Owner",
+          },
+          "type": "array",
+        },
+        "total": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "items",
+        "total",
+      ],
+      "type": "object",
+    },
+    "Page_Pet": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Pet",
+          },
+          "type": "array",
+        },
+        "total": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "items",
+        "total",
+      ],
+      "type": "object",
+    },
+    "Page_string": {
+      "properties": {
+        "items": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+        "total": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "items",
+        "total",
+      ],
+      "type": "object",
+    },
+    "Pet": {
+      "properties": {
+        "birth": {
+          "format": "date-time",
+          "type": "string",
+        },
+        "code": {
+          "anyOf": [
+            {
+              "const": "none",
+              "type": "string",
+            },
+            {
+              "type": "number",
+            },
+          ],
+        },
+        "flag": {
+          "enum": [
+            "x",
+            true,
+          ],
+        },
+        "id": {
+          "type": "string",
+        },
+        "impossible": {
+          "not": {},
+        },
+        "kind": {
+          "enum": [
+            "dog",
+            "cat",
+          ],
+          "type": "string",
+        },
+        "labels": {
+          "$ref": "#/$defs/Page_string",
+        },
+        "meta": {
+          "additionalProperties": {
+            "type": "number",
+          },
+          "properties": {},
+          "type": "object",
+        },
+        "mixed": {
+          "enum": [
+            1,
+            "a",
+          ],
+        },
+        "mood": {
+          "$ref": "#/$defs/Mood",
+        },
+        "name": {
+          "type": "string",
+        },
+        "nickname": {
+          "anyOf": [
+            {
+              "type": "null",
+            },
+            {
+              "type": "string",
+            },
+          ],
+        },
+        "owner": {
+          "$ref": "#/$defs/src_types_Owner",
+        },
+        "position": {
+          "items": false,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number",
+            },
+            {
+              "type": "number",
+            },
+          ],
+          "type": "array",
+        },
+        "scores": {
+          "items": {
+            "type": "number",
+          },
+          "minItems": 1,
+          "prefixItems": [
+            {
+              "type": "string",
+            },
+          ],
+          "type": "array",
+        },
+        "single": {
+          "const": 7,
+          "type": "number",
+        },
+        "size": {
+          "$ref": "#/$defs/Size",
+        },
+        "tag": {
+          "type": "string",
+        },
+        "tags": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "size",
+        "mood",
+        "single",
+        "nickname",
+        "birth",
+        "tags",
+        "position",
+        "meta",
+        "scores",
+        "mixed",
+        "flag",
+        "impossible",
+        "labels",
+        "code",
+      ],
+      "type": "object",
+    },
+    "Size": {
+      "enum": [
+        0,
+        1,
+        2,
+      ],
+      "type": "integer",
+    },
+    "Tree": {
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/Tree",
+          },
+          "type": "array",
+        },
+        "value": {
+          "type": "number",
+        },
+      },
+      "required": [
+        "value",
+        "children",
+      ],
+      "type": "object",
+    },
+    "src_types_Owner": {
+      "properties": {
+        "email": {
+          "type": "string",
+        },
+        "name": {
+          "type": "string",
+        },
+      },
+      "required": [
+        "name",
+      ],
+      "type": "object",
+    },
+  },
+  "hash": "b96cd1fdac7fb31b143d5c2f26a108eefe1d0f9f",
+  "routes": [
+    {
+      "method": "put",
+      "params": [],
+      "path": "/admin",
+      "responses": {
+        "202": {
+          "properties": {
+            "queued": {
+              "type": "number",
+            },
+          },
+          "required": [
+            "queued",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/admin/index.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/admin/stats",
+      "responses": {
+        "200": {
+          "properties": {
+            "big": {
+              "type": "string",
+            },
+            "counts": {
+              "additionalProperties": {
+                "type": "number",
+              },
+              "properties": {},
+              "type": "object",
+            },
+          },
+          "required": [
+            "counts",
+            "big",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/admin/index.ts",
+    },
+    {
+      "method": "delete",
+      "params": [
+        "uid",
+      ],
+      "path": "/admin/users/:uid",
+      "responses": {
+        "204": {
+          "not": {},
+        },
+      },
+      "source": "src/routes/admin/index.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/api/echo",
+      "responses": {
+        "200": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+            },
+          },
+          "required": [
+            "ok",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/main.ts",
+    },
+    {
+      "method": "post",
+      "params": [],
+      "path": "/api/echo",
+      "responses": {
+        "200": {
+          "properties": {
+            "ok": {
+              "type": "boolean",
+            },
+          },
+          "required": [
+            "ok",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/main.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/broken",
+      "responses": {},
+      "source": "src/main.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/files",
+      "responses": {
+        "200": {
+          "format": "binary",
+          "type": "string",
+        },
+      },
+      "source": "src/routes/files.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/health",
+      "responses": {
+        "200": {
+          "anyOf": [
+            {
+              "type": "null",
+            },
+            {
+              "$ref": "#/$defs/Tree",
+            },
+          ],
+        },
+      },
+      "source": "src/main.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/legacy",
+      "responses": {
+        "200": {
+          "const": "pong",
+          "type": "string",
+        },
+        "429": {
+          "properties": {
+            "retry": {
+              "type": "boolean",
+            },
+          },
+          "required": [
+            "retry",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/legacy.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/pets",
+      "responses": {
+        "200": {
+          "items": {
+            "$ref": "#/$defs/Pet",
+          },
+          "type": "array",
+        },
+        "404": {
+          "properties": {
+            "error": {
+              "const": "NO_PETS",
+              "type": "string",
+            },
+          },
+          "required": [
+            "error",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/pets/index.ts",
+    },
+    {
+      "method": "get",
+      "params": [
+        "id",
+      ],
+      "path": "/pets/:id",
+      "responses": {
+        "200": {
+          "properties": {
+            "birth": {
+              "format": "date-time",
+              "type": "string",
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "const": "none",
+                  "type": "string",
+                },
+                {
+                  "type": "number",
+                },
+              ],
+            },
+            "ext": {
+              "properties": {
+                "label": {
+                  "type": "string",
+                },
+                "next": {},
+              },
+              "required": [
+                "label",
+              ],
+              "type": "object",
+            },
+            "flag": {
+              "enum": [
+                "x",
+                true,
+              ],
+            },
+            "id": {
+              "type": "string",
+            },
+            "impossible": {
+              "not": {},
+            },
+            "kind": {
+              "enum": [
+                "dog",
+                "cat",
+              ],
+              "type": "string",
+            },
+            "labels": {
+              "$ref": "#/$defs/Page_string",
+            },
+            "legacy": {
+              "$ref": "#/$defs/Owner",
+            },
+            "meta": {
+              "additionalProperties": {
+                "type": "number",
+              },
+              "properties": {},
+              "type": "object",
+            },
+            "mixed": {
+              "enum": [
+                1,
+                "a",
+              ],
+            },
+            "mood": {
+              "$ref": "#/$defs/Mood",
+            },
+            "name": {
+              "type": "string",
+            },
+            "nickname": {
+              "anyOf": [
+                {
+                  "type": "null",
+                },
+                {
+                  "type": "string",
+                },
+              ],
+            },
+            "owner": {
+              "$ref": "#/$defs/src_types_Owner",
+            },
+            "owners": {
+              "$ref": "#/$defs/Page_Owner",
+            },
+            "position": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number",
+                },
+                {
+                  "type": "number",
+                },
+              ],
+              "type": "array",
+            },
+            "price": {
+              "$ref": "#/$defs/Money",
+            },
+            "related": {
+              "$ref": "#/$defs/Page_Pet",
+            },
+            "scores": {
+              "items": {
+                "type": "number",
+              },
+              "minItems": 1,
+              "prefixItems": [
+                {
+                  "type": "string",
+                },
+              ],
+              "type": "array",
+            },
+            "single": {
+              "const": 7,
+              "type": "number",
+            },
+            "size": {
+              "$ref": "#/$defs/Size",
+            },
+            "tag": {
+              "type": "string",
+            },
+            "tags": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "price",
+            "owners",
+            "related",
+            "legacy",
+            "ext",
+            "id",
+            "name",
+            "kind",
+            "size",
+            "mood",
+            "single",
+            "nickname",
+            "birth",
+            "tags",
+            "position",
+            "meta",
+            "scores",
+            "mixed",
+            "flag",
+            "impossible",
+            "labels",
+            "code",
+          ],
+          "type": "object",
+        },
+        "404": {
+          "properties": {
+            "error": {
+              "const": "NOT_FOUND",
+              "type": "string",
+            },
+          },
+          "required": [
+            "error",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/pets/$id.ts",
+    },
+    {
+      "method": "post",
+      "params": [],
+      "path": "/pets/create",
+      "responses": {
+        "201": {
+          "properties": {
+            "age": {
+              "type": "number",
+            },
+            "id": {
+              "type": "number",
+            },
+            "name": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+            "id",
+          ],
+          "type": "object",
+        },
+        "400": {
+          "properties": {
+            "issues": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "issues",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/pets/create.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/ping",
+      "responses": {
+        "200": {
+          "properties": {
+            "pong": {
+              "type": "boolean",
+            },
+          },
+          "required": [
+            "pong",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/main.ts",
+    },
+    {
+      "method": "get",
+      "params": [],
+      "path": "/secure",
+      "responses": {
+        "200": {
+          "properties": {
+            "id": {
+              "type": "number",
+            },
+            "raw": {},
+          },
+          "required": [
+            "id",
+            "raw",
+          ],
+          "type": "object",
+        },
+        "401": {
+          "properties": {
+            "error": {
+              "const": "MISSING_TOKEN",
+              "type": "string",
+            },
+          },
+          "required": [
+            "error",
+          ],
+          "type": "object",
+        },
+        "403": {
+          "properties": {
+            "error": {
+              "const": "BANNED",
+              "type": "string",
+            },
+          },
+          "required": [
+            "error",
+          ],
+          "type": "object",
+        },
+      },
+      "source": "src/routes/secure.ts",
+    },
+  ],
+  "version": 1,
+}
+`;

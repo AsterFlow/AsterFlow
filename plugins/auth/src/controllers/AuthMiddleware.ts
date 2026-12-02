@@ -1,22 +1,17 @@
-import type { AsterRequest } from '@asterflow/request'
 import type { Responders } from '@asterflow/response'
 import { Middleware } from '@asterflow/router'
-import { DEFAULT_AUTH_CONFIG, type AuthInfo, type AuthPluginConfig, type AuthRouteOptions, type AuthUser } from '../types/auth'
-import { AuthGuard, type AuthLogger } from './AuthGuard'
-import type { AuthStrategy } from './AuthStrategy'
-
-/** Fonte das estratégias do middleware: um guard pronto (`app.auth`), uma lista de estratégias ou uma config. */
-export type AuthMiddlewareSource = AuthGuard | readonly AuthStrategy<unknown>[] | Partial<AuthPluginConfig>
-
-/** Contexto que o middleware entrega ao handler (`{ user, auth }`). */
-export type AuthMiddlewareContext<User> = { user: User, auth: AuthInfo }
+import { DEFAULT_AUTH_CONFIG } from './authConfig'
+import type { AuthPluginConfig, AuthRouteOptions, AuthUser } from '../types/auth'
+import { AuthGuard } from './AuthGuard'
+import type { AuthLogger } from '../types/guard'
+import type { AuthMiddlewareContext, AuthMiddlewareSource } from '../types/middleware'
 
 /**
- * Autenticação como `Middleware` (`new Method({ use: [new AuthMiddleware(...)] })`)
- * para rotas sem `.auth()`. Mesmo comportamento do guard: 401/403/400/503 e
- * `request.user`, além de `user`/`auth` no contexto do handler. A config é
- * validada na construção (estratégia duplicada, desconhecida ou ausente lança).
- * Sem `logger` (e sem `app.auth` como fonte), usa `AuthGuard.defaultLogger`.
+ * Authentication as a `Middleware` (`new Method().use(new AuthMiddleware(...))`)
+ * for routes without `.auth()`. Same behavior as the guard: 401/403/400/503 and
+ * `request.user`, plus `user`/`auth` in the handler context. The config is
+ * validated at construction (a duplicated, unknown or missing strategy throws).
+ * Without `logger` (and without `app.auth` as the source), it uses `AuthGuard.defaultLogger`.
  */
 export class AuthMiddleware<User = AuthUser> extends Middleware<Responders, 'auth', AuthMiddlewareContext<User>> {
   readonly guard: AuthGuard
@@ -27,7 +22,7 @@ export class AuthMiddleware<User = AuthUser> extends Middleware<Responders, 'aut
     super({
       name: 'auth',
       async onRun({ request, response, next }) {
-        const result = await guard.guard(request as AsterRequest, response, options)
+        const result = await guard.guard(request, response, options)
         if (result.denied) return result.denied
         const { user, ...auth } = result.success
         return next({ user, auth })

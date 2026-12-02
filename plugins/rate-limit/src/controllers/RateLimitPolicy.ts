@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { assertKnownOptions } from '@asterflow/plugin'
 import type {
   RateLimitAlgorithm,
   RateLimitConfig,
@@ -9,17 +10,25 @@ import type {
 } from '../types/rateLimit'
 import { RateLimitHeaders } from './RateLimitHeaders'
 
-/** ASCII imprimível: o que cabe numa sf-string (RFC 9651 §3.3.3). */
+/** Printable ASCII: what fits in an sf-string (RFC 9651 §3.3.3). */
 const PRINTABLE_ASCII = /^[\x20-\x7E]+$/
 
+const ROUTE_OPTIONS: readonly (keyof RateLimitOptions)[] = ['limit', 'window', 'algorithm', 'name', 'keyGenerator']
+const OPTIONS: readonly (keyof RateLimitConfig)[] = [
+  'limit', 'window', 'algorithm', 'name', 'keyGenerator', 'skip', 'store', 'headers', 'legacyHeaders', 'trustProxy',
+  'proxyHeader', 'ipv6Subnet', 'staggerWindows', 'message', 'failOpen', 'onMissingKey', 'clock'
+]
+/** Names other rate limiters use. */
+const ALIASES: Readonly<Record<string, string>> = { max: 'limit', windowMs: 'window', timeWindow: 'window', duration: 'window', standardHeaders: 'headers' }
+
 /**
- * Política compilada: limite, janela, algoritmo, nome e o namespace dos
- * contadores. A global usa `global`; cada rota com `.rateLimit({...})` tem o
- * próprio namespace (substitui a global, não soma) e, sem `name`, um nome
- * próprio derivado da rota.
+ * Compiled policy: limit, window, algorithm, name and the counters'
+ * namespace. The global one uses `global`; each route with `.rateLimit({...})` has its
+ * own namespace (replaces the global one, does not add to it) and, without `name`, its own
+ * name derived from the route.
  */
 export class RateLimitPolicy implements RateLimitHeaderPolicy {
-  /** Defaults do plugin (`app.use(rateLimitPlugin, { ... })` sobrescreve campo a campo). Congelado: compartilhado por todos os apps. */
+  /** Plugin defaults (`app.use(rateLimitPlugin, { ... })` overrides field by field). Frozen: shared by every app. */
   static readonly DEFAULTS: Readonly<RateLimitConfig> = Object.freeze({
     limit: 60,
     window: 60_000,
@@ -48,7 +57,7 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
   readonly namespace: string
   readonly quotedName: string
   readonly windowSeconds: number | undefined
-  /** Namespace escapado: nunca contém `|`, o separador do `bucketKey`. */
+  /** Escaped namespace: never contains `|`, the `bucketKey` separator. */
   readonly #prefix: string
 
   private constructor(options: Required<Omit<RateLimitOptions, 'keyGenerator'>> & Pick<RateLimitOptions, 'keyGenerator'>, namespace: string) {
@@ -58,21 +67,21 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
     this.name = options.name
     this.keyGenerator = options.keyGenerator
     this.namespace = namespace
-    // Fixos por política: calculados uma vez, não a cada requisição.
+    // Fixed per policy: computed once, not on every request.
     this.quotedName = RateLimitHeaders.sfString(options.name)
-    // `w` (draft-ietf-httpapi-ratelimit-headers) é um inteiro em segundos: omitido se arredondaria.
+    // `w` (draft-ietf-httpapi-ratelimit-headers) is an integer in seconds: omitted if it would be rounded.
     this.windowSeconds = options.window % 1_000 === 0 ? options.window / 1_000 : undefined
     this.#prefix = RateLimitPolicy.escape(namespace)
   }
 
   /**
-   * Política a partir da base (config global) e, opcionalmente, do override
-   * da rota: `algorithm` e `keyGenerator` omitidos herdam da base; `name`
-   * omitido vira `<nome base>:<rota>`, para duas políticas não dividirem um nome.
+   * Policy from the base (global config) and, optionally, the route
+   * override: omitted `algorithm` and `keyGenerator` inherit from the base; an omitted
+   * `name` becomes `<base name>:<route>`, so two policies never share a name.
    *
-   * Espera opções **já validadas** (não valida de novo): a config global passa
-   * por `validateConfig` no construtor do `RateLimiter`, e as da rota por
-   * `validate` em `.rateLimit(...)`. Chamando direto, valide antes com `validate`.
+   * Expects **already validated** options (does not validate again): the global config goes
+   * through `validateConfig` in the `RateLimiter` constructor, and route options through
+   * `validateRoute` in `.rateLimit(...)`. When calling directly, validate first with `validate`.
    */
   static from(base: RateLimitOptions, override?: RateLimitOptions, namespace = 'global'): RateLimitPolicy {
     const source = override ?? base
@@ -88,8 +97,8 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
   }
 
   /**
-   * Nome de uma política de rota sem `name`: `<base>:<métodos>:<path>`, ou
-   * `<base>:<hash>` quando o path tem caracteres fora do ASCII imprimível.
+   * Name of a route policy without `name`: `<base>:<methods>:<path>`, or
+   * `<base>:<hash>` when the path has characters outside printable ASCII.
    */
   static deriveName(baseName: string, namespace: string): string {
     const label = namespace.replace(/^route:/, '')
@@ -99,7 +108,7 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
       : `${baseName}:${createHash('sha256').update(namespace).digest('base64url').slice(0, 12)}`
   }
 
-  /** Lança `TypeError` se `limit`, `window`, `algorithm`, `name` ou `keyGenerator` forem inválidos. */
+  /** Throws `TypeError` if `limit`, `window`, `algorithm`, `name` or `keyGenerator` is invalid. */
   static validate(options: RateLimitOptions): void {
     const { limit, window, algorithm, name, keyGenerator } = options
     if (!Number.isInteger(limit) || limit < 0) {
@@ -119,8 +128,15 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
     }
   }
 
-  /** Valida a config inteira do plugin (política global + opções gerais). */
+  /** `validate` for the options of `.rateLimit({...})`, which also refuses an unknown name. */
+  static validateRoute(options: RateLimitOptions): void {
+    assertKnownOptions('rate-limit: .rateLimit()', options, ROUTE_OPTIONS, ALIASES)
+    RateLimitPolicy.validate(options)
+  }
+
+  /** Validates the whole plugin config (global policy + general options). */
   static validateConfig(config: RateLimitConfig): void {
+    assertKnownOptions('rate-limit', config, OPTIONS, ALIASES)
     RateLimitPolicy.validate(config)
     const { headers, legacyHeaders, trustProxy, proxyHeader, ipv6Subnet, staggerWindows, message, failOpen, onMissingKey, store, skip, clock } = config
     if (headers !== false && headers !== 'draft-11' && headers !== 'draft-6') {
@@ -151,16 +167,18 @@ export class RateLimitPolicy implements RateLimitHeaderPolicy {
   }
 
   /**
-   * Chave do contador: `<namespace>|<cliente>|<índice da janela>`, com namespace
-   * e cliente escapados, então pares (rota, cliente) diferentes nunca caem no
-   * mesmo contador.
+   * Counter key: `<namespace>|<client>|<window index>`, with namespace
+   * and client escaped, so different (route, client) pairs never land in the
+   * same counter.
    */
   bucketKey(clientKey: string, windowIndex: number): string {
     return `${this.#prefix}|${RateLimitPolicy.escape(clientKey)}|${windowIndex}`
   }
 
-  /** `%` → `%25` e `|` → `%7C`: injetivo e nunca lança (ao contrário de `encodeURIComponent` com surrogates soltos). */
+  /** `%` -> `%25` and `|` -> `%7C`: injective and never throws (unlike `encodeURIComponent` with lone surrogates). */
   static escape(value: string): string {
+    // Fast path: addresses and most keys contain neither character (no new string).
+    if (!value.includes('%') && !value.includes('|')) return value
     return value.replaceAll('%', '%25').replaceAll('|', '%7C')
   }
 }

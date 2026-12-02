@@ -65,10 +65,10 @@ describe('Bun request adapter', () => {
     expect(await request.getBody()).toEqual({})
   })
 
-  test('fails with a clear error when the body was already consumed', async () => {
+  test('a body that foreign code consumed is {}', async () => {
     const raw = new Request('http://localhost/', { method: 'POST', body: 'hello' })
     await raw.text()
-    await expect(createBunRequest(raw).getBody()).rejects.toThrow('[BunAdapter] Failed to read request body')
+    expect(await createBunRequest(raw).getBody()).toEqual({})
   })
 
   test('rejects a missing request', () => {

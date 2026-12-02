@@ -1,15 +1,15 @@
 import type { Runtime } from '../packages/adapter/src/types/adapter'
 import type { IncomingMessage } from 'http'
 import { AsterRequest } from '../packages/request/src/index'
-import type { BunSocketData } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
-import type { BunServerSocketLike } from '../plugins/websocket/src/controllers/WebSocketTransport'
+import type { BunSocketData } from '../plugins/websocket/src/types/websocketUpgrader'
+import type { BunServerSocketLike } from '../plugins/websocket/src/types/websocketTransport'
 
-/** Utilitários compartilhados pelos testes do plugin websocket. */
+/** Utilities shared by the websocket plugin tests. */
 export class WebSocketTestHelpers {
   /**
-   * Espera um estado sem evento próprio (ex.: o hub remover a conexão depois
-   * do 'close' do servidor). Onde há evento/promise, os testes o aguardam direto.
-   * O prazo fica abaixo dos 5s do bun test para a falha nomear a condição.
+   * Waits for a state that has no event of its own (e.g. the hub removing the connection
+   * after the server's 'close'). Where there is an event/promise, the tests await it directly.
+   * The deadline stays below bun test's 5s so the failure names the condition.
    */
   static async until(check: () => boolean, label = 'condition', timeoutMs = 4_000): Promise<void> {
     const deadline = Date.now() + timeoutMs
@@ -19,7 +19,7 @@ export class WebSocketTestHelpers {
     }
   }
 
-  /** `AsterRequest` real (raw `Request` do Bun) para testes unitários. */
+  /** Real `AsterRequest` (Bun raw `Request`) for unit tests. */
   static request(pathname = '/', headers: Record<string, string> = {}): AsterRequest<Runtime.Bun> {
     return new AsterRequest<Runtime.Bun>(new globalThis.Request(`http://localhost${pathname}`, { headers }), {
       getBody: () => null,
@@ -29,7 +29,7 @@ export class WebSocketTestHelpers {
     })
   }
 
-  /** `AsterRequest` de Node sobre um `IncomingMessage` (contexto de upgrade do Node). */
+  /** Node `AsterRequest` over an `IncomingMessage` (Node upgrade context). */
   static nodeRequest(raw: IncomingMessage, pathname: string, headers: Record<string, string>): AsterRequest<Runtime.Node> {
     return new AsterRequest<Runtime.Node>(raw, {
       getBody: () => null,
@@ -39,7 +39,7 @@ export class WebSocketTestHelpers {
     })
   }
 
-  /** `ServerWebSocket` do Bun falso, tipado pela forma usada pelo plugin. */
+  /** Fake Bun `ServerWebSocket`, typed by the shape the plugin uses. */
   static bunSocket(data: BunSocketData, overrides: Partial<BunServerSocketLike<BunSocketData>> = {}): BunServerSocketLike<BunSocketData> {
     return { readyState: 1, data, getBufferedAmount: () => 0, send: () => 0, close() {}, terminate() {}, ...overrides }
   }

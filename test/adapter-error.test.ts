@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import createFastify from 'fastify'
+import { Readable } from 'node:stream'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import fastify from '../packages/adapter/src/adapters/fastify'
@@ -115,28 +117,63 @@ describe('Adapter.dispatch', () => {
   })
 })
 
+describe('AdapterErrors.fromFramework', () => {
+  test('keeps a 4xx in the official format, without the framework message', () => {
+    const limit = AdapterErrors.fromFramework(Object.assign(new Error('secret'), { statusCode: 413 }))
+    expect([limit.getStatus(), limit.body]).toEqual([413, { error: 'PAYLOAD_TOO_LARGE', code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' }])
+    const media = AdapterErrors.fromFramework({ status: 415 })
+    expect([media.getStatus(), media.body]).toEqual([415, expect.objectContaining({ code: 'UNSUPPORTED_MEDIA_TYPE' })])
+  })
+
+  test('anything else is the standard 500, and an AsterResponse passes through', () => {
+    const response = new AsterResponse().success('ok')
+    expect(AdapterErrors.fromFramework(response)).toBe(response)
+    for (const thrown of ['boom', null, new Error('boom'), { status: 200 }]) expect(AdapterErrors.fromFramework(thrown).getStatus()).toBe(500)
+  })
+})
+
 describe('fastify adapter', () => {
-  test('converts the missing-handler response to a Web Response', async () => {
-    const routes: Array<(request: unknown) => Promise<unknown>> = []
-    const instance = {
-      all: (_path: string, handler: (request: unknown) => Promise<unknown>) => routes.push(handler),
-      listen: async () => 'http://localhost:0'
-    }
-    const previous = fastify.onRequest
-    fastify.onRequest = undefined
+  test('answers 500 without an onRequest handler', async () => {
+    const adapter: typeof fastify = Object.create(fastify)
+    adapter.onRequest = undefined
+    const instance = createFastify()
+    await adapter.listen(instance, { port: 0 })
+    const response = await instance.inject('/')
+    expect(response.statusCode).toBe(500)
+    expect(response.json()).toEqual(expect.objectContaining({ code: 'INTERNAL_ERROR' }))
+    await adapter.close({ force: true })
+  })
+})
 
-    try {
-      // @ts-expect-error - minimal structural mock of FastifyInstance
-      await fastify.listen(instance, {}, () => {})
-      const result = await routes[0]!({ headers: {}, url: '/', method: 'GET' })
+describe('a stream that is not sent', () => {
+  const request = new AsterRequest<Runtime.Node>(Object.create(null), base)
 
-      expect(result).toBeInstanceOf(Response)
-      if (result instanceof Response) {
-        expect(result.status).toBe(500)
-        expect(await result.json()).toEqual(expect.objectContaining({ code: 'INTERNAL_ERROR' }))
-      }
-    } finally {
-      fastify.onRequest = previous
-    }
+  test('is destroyed when onSend replaces the body or the response cannot be written', async () => {
+    const replaced = Readable.from(['x'])
+    const adapter = nodeAdapter()
+    adapter.onRequest = (_request, response) => response.stream(replaced)
+    adapter.onSend = () => new AsterResponse().success('other')
+    await adapter.dispatch(request, (response) => response)
+    expect(replaced.destroyed).toBe(true)
+
+    const unsent = Readable.from(['x'])
+    let attempts = 0
+    adapter.onRequest = (_request, response) => response.stream(unsent)
+    adapter.onSend = undefined
+    const sent = await adapter.dispatch(request, (response) => {
+      if (attempts++ === 0) throw new Error('invalid header')
+      return response
+    })
+    expect(sent?.getStatus()).toBe(500)
+    expect(unsent.destroyed).toBe(true)
+  })
+
+  test('is kept when onSend wraps it in another stream', async () => {
+    const source = Readable.from(['x'])
+    const adapter = nodeAdapter()
+    adapter.onRequest = (_request, response) => response.stream(source)
+    adapter.onSend = () => new AsterResponse().stream(Readable.from(source))
+    await adapter.dispatch(request, (response) => response)
+    expect(source.destroyed).toBe(false)
   })
 })

@@ -2,24 +2,27 @@ import type { Runtime } from '@asterflow/adapter'
 import type { AnyAsterflow } from 'asterflow'
 import type { AsterRequest } from '@asterflow/request'
 import type { Responders, AsterResponse } from '@asterflow/response'
-import type { Analyze } from '@asterflow/url-parser'
-import type { AnyMiddleware, MiddlewareOutput } from './mindleware'
+import type { Analyze } from 'url-ast'
+import type { AnyMiddleware, MiddlewareOutput } from './middleware'
 import type { StripRouteGroups } from './router'
 import type { AnySchema, InferSchema } from './schema'
 import type { MergeProps } from './utils'
+import type { MethodClass } from '../controllers/Method'
 
+/** HTTP verbs accepted by the routes. */
 export const METHODS = ['all', 'get', 'post', 'put', 'delete', 'options', 'head', 'patch'] as const
 
+/** HTTP verb accepted by a route. */
 export type MethodKeys = typeof METHODS[number]
 
-/** Normaliza `type()` para tupla: `'post'` vira `readonly ['post']`. */
+/** Normalizes `type()` into a tuple: `'post'` becomes `readonly ['post']`. */
 export type NormalizeMethods<K extends MethodKeys | readonly MethodKeys[]> =
   K extends readonly MethodKeys[] ? K : readonly [K]
 
-/** Entrada aceita por `.use()` e pelas opções `use`: item único ou array. */
+/** Input accepted by `.use()` and by the `use` options: single item or array. */
 export type UseInput = AnyMiddleware | readonly AnyMiddleware[]
 
-/** Achata os argumentos variádicos de `.use(a, [b, c])` para tupla única. */
+/** Flattens the variadic arguments of `.use(a, [b, c])` into a single tuple. */
 export type FlattenUse<Args extends readonly unknown[]> =
   Args extends readonly [infer Head, ...infer Tail]
     ? Head extends readonly AnyMiddleware[]
@@ -27,18 +30,28 @@ export type FlattenUse<Args extends readonly unknown[]> =
       : Head extends AnyMiddleware ? [Head, ...FlattenUse<Tail>] : never
     : []
 
-/** Dados de plugins por rota (`route.extensions`); plugins tipam a própria chave via augmentation. */
+/** Per-route plugin data (`route.extensions`); plugins type their own key through augmentation. */
 export interface RouteExtensions {
   [key: string]: unknown
   /**
-   * `true`: o core não lê o corpo antes da rota (nada é bufferizado). O
-   * handler e os middlewares recebem `schema: undefined`, `.schema()` não é
-   * aplicado e o corpo fica em `request.getBodyStream()` (proxy, upload).
+   * `true`: the core does not read the body before the route (nothing is buffered). The
+   * handler and the middlewares receive `schema: undefined`, `.schema()` is not
+   * applied and the body stays in `request.getBodyStream()` (proxy, upload).
    */
   rawBody?: boolean
+  /**
+   * Name of the plugin that answers the route without a `.handler()` (proxy, WebSocket).
+   * `listen()` refuses a route that has neither.
+   */
+  servedBy?: string
+  /**
+   * Names of the plugins whose route options (`.auth()`, `.rateLimit()`...) this route
+   * uses. `listen()` refuses the route when one of them is not registered.
+   */
+  requiredPlugins?: readonly string[]
 }
 
-/** Definição única que tipa uma rota; cada elo do builder troca só o campo que muda. */
+/** Single definition that types a route; each builder link changes only the field that changes. */
 export interface MethodProps {
   responder: Responders
   path: string
@@ -47,10 +60,11 @@ export interface MethodProps {
   schema: AnySchema
   middlewares: readonly AnyMiddleware[]
   requestExt: Record<string, unknown>
-  // Supertipo de todo handler: preserva o `H` capturado em `.handler(fn)`.
+  /** Supertype of every handler: keeps the `H` captured in `.handler(fn)`. */
   handler: ((...args: never[]) => unknown) | undefined
 }
 
+/** Props of a newly created route: `GET`, without middlewares or handler. */
 export interface DefaultMethodProps extends MethodProps {
   methods: readonly ['get']
   middlewares: []
@@ -58,10 +72,10 @@ export interface DefaultMethodProps extends MethodProps {
   handler: undefined
 }
 
-/** Props de rota a partir de um patch parcial sobre `DefaultMethodProps`. */
+/** Route props from a partial patch over `DefaultMethodProps`. */
 export type Route<Patch extends object = {}> = MergeProps<DefaultMethodProps, Patch>
 
-/** Opções de `new Method(options)`; o handler entra só por `.handler(fn)`. */
+/** Options of `new Method(options)`; the handler only comes in through `.handler(fn)`. */
 export type MethodOptions = {
   path?: string
   name?: string
@@ -70,7 +84,7 @@ export type MethodOptions = {
   schema?: AnySchema
 }
 
-/** Props inferidas das opções literais de `new Method({...})`. */
+/** Props inferred from the literal options of `new Method({...})`. */
 export type OptionsProps<O extends MethodOptions> = Route<{
   path: O extends { path: infer P extends string } ? StripRouteGroups<P> : string
   methods: O extends { methods: infer M extends readonly MethodKeys[] } ? M : readonly ['get']
@@ -79,8 +93,8 @@ export type OptionsProps<O extends MethodOptions> = Route<{
 }>
 
 /**
- * Espalha o contexto dos middlewares direto nos args do handler. As chaves
- * base são omitidas: um middleware não sobrescreve `response` via `next()`.
+ * Spreads the middleware context directly into the handler args. The base
+ * keys are omitted: a middleware does not overwrite `response` through `next()`.
  */
 export type SpreadMiddlewareContext<Context> =
   Context extends Record<string, unknown>
@@ -88,16 +102,17 @@ export type SpreadMiddlewareContext<Context> =
     : unknown
 
 /**
- * Contextos dos plugins vistos no argumento `plugins` dos handlers. As rotas
- * são criadas antes do app (e podem ir para vários apps), então os plugins
- * do app não são inferíveis pelo `Method`: cada plugin (ou o app) tipa a sua
- * chave por augmentation, ex.:
+ * Plugin contexts seen in the `plugins` argument of the handlers. Routes
+ * are created before the app (and may go to several apps), so the plugins
+ * of the app cannot be inferred by `Method`: each plugin (or the app) types its
+ * key through augmentation, e.g.:
  * `declare module '@asterflow/router' { interface PluginContexts { secret: string } }`.
- * Sem augmentation, o argumento segue `Record<string, unknown>`; com ela, só
- * as chaves declaradas (uma chave com erro de digitação não compila).
+ * Without augmentation, the argument stays `Record<string, unknown>`; with it, only
+ * the declared keys (a misspelled key does not compile).
  */
 export interface PluginContexts {}
 
+/** Handler signature of a route, derived from its props. */
 export type MethodHandler<Props extends MethodProps> = (args: {
   instance: AnyAsterflow
   request: ExtendedRequest<Props['drive'], Props['requestExt']>
@@ -105,16 +120,25 @@ export type MethodHandler<Props extends MethodProps> = (args: {
   url: Analyze<string, Analyze<Props['path']>>
   schema: InferSchema<Props['schema']>
   /**
-   * Contextos dos plugins achatados num objeto (chaves iguais: o último
-   * `use()` vence). Para o contexto de um plugin sem colisão: `instance.plugin(plugin)`.
+   * Plugin contexts flattened into one object (equal keys: the last
+   * `use()` wins). For the context of one plugin without collision: `instance.plugin(plugin)`.
    */
   plugins: [keyof PluginContexts] extends [never] ? Record<string, unknown> : PluginContexts
 } & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>>) =>
   | Promise<AsterResponse<Props['responder']>>
   | AsterResponse<Props['responder']>
 
-/** `RequestExt` substitui (não apenas adiciona) as chaves do request base. */
+/** `RequestExt` replaces (not only adds to) the keys of the base request. */
 export type ExtendedRequest<
   Drive extends Runtime,
   RequestExt extends Record<string, unknown>
 > = Omit<AsterRequest<Drive>, keyof RequestExt> & RequestExt
+
+/**
+ * Type of the constructor exported as `Method`: the `MethodClass` static with a
+ * generic `new`, inferring `Props` from the options passed.
+ */
+export type MethodConstructor = Omit<typeof MethodClass, 'prototype'> & {
+  new <const O extends MethodOptions = {}>(options?: O): MethodClass<OptionsProps<O>>
+  readonly prototype: MethodClass
+}

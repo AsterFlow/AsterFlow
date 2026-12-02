@@ -1,75 +1,56 @@
 import { randomBytes } from 'node:crypto'
-import type { HookArgs, PluginLogger } from '@asterflow/plugin'
+import type { PluginLogger } from '@asterflow/plugin'
 import { AsterResponse } from '@asterflow/response'
 import type { AnyAsterflow } from 'asterflow'
 import * as pkg from '../../package.json'
 import type { HelmetOptions, HelmetRouteOptions } from '../types/helmet'
+import type { HelmetAppState, HelmetHookArgs, StatefulResponse } from '../types/helmetRuntime'
 import { HelmetPolicy } from './HelmetPolicy'
+import { HelmetState } from './HelmetState'
 
-type HelmetHookArgs = HookArgs<AnyAsterflow, HelmetOptions>
-
-/** Estado de um app com o plugin, guardado no prototype do `AsterResponse` compilado do app. */
-interface HelmetAppState {
-  /** Opções do usuário, sem as chaves de `decorate` (cache das políticas). */
-  readonly options: HelmetOptions
-  readonly policy: HelmetPolicy
-  readonly logger: PluginLogger
-  /** Avisos já logados (uma vez por app). */
-  readonly warned: Set<string>
-  /**
-   * Valores de rota inválidos já logados (objetos ou primitivos como `true` gravado via
-   * `.extend()` em JS sem tipos); usam a política do app. As válidas ficam no cache de `HelmetPolicy.for`.
-   */
-  readonly invalid: Set<unknown>
-}
-
-/** Propriedade (não enumerável) do prototype compilado: uma leitura acha o estado do app. */
-const STATE: unique symbol = Symbol('asterflow.helmet.state')
-interface StatefulResponse {
-  readonly [STATE]?: HelmetAppState
-}
+const STATE: typeof HelmetState.KEY = HelmetState.KEY
 
 /**
- * Ligação entre o plugin e o core (interno, não exportado pelo pacote).
+ * Glue between the plugin and the core (internal, not exported by the package).
  *
- * - `register` (beforeInitialize): valida as políticas do app e das rotas
- *   (falha o `listen()`), loga avisos e associa o estado ao `AsterResponse` do app.
- * - `handle` (onRequest): liga o override `.helmet()` da rota à resposta.
- * - `policyOf`/`peekNonce` (mixin de `serialize`): o que gravar na resposta.
+ * - `register` (beforeInitialize): validates the app and route policies
+ *   (fails `listen()`), logs warnings and binds the state to the app `AsterResponse`.
+ * - `handle` (onRequest): binds the route `.helmet()` override to the response.
+ * - `policyOf`/`peekNonce` (`serialize` mixin): what to write on the response.
  */
 export class HelmetRuntime {
   /**
-   * Valores que o plugin coloca no contexto via `decorate` (fonte única: o
-   * `index.ts` decora a partir daqui). Não são opções, então `register` os tira.
+   * Values the plugin puts in the context via `decorate` (single source: the
+   * `index.ts` decorates from here). They are not options, so `register` removes them.
    */
   static readonly DECORATIONS = Object.freeze({ creator: 'Ashu11-A', version: pkg.version })
 
-  /** Política da rota por resposta; `null` = `.helmet(false)`. */
+  /** Route policy per response; `null` = `.helmet(false)`. */
   static readonly #routes = new WeakMap<object, HelmetPolicy | null>()
   static readonly #nonces = new WeakMap<object, string>()
 
-  static register(app: AnyAsterflow, context: object, logger: PluginLogger): void {
+  static register(instance: AnyAsterflow, context: object, logger: PluginLogger): void {
     const options: HelmetOptions = Object.fromEntries(Object.entries(context).filter(([key]) => !Object.hasOwn(HelmetRuntime.DECORATIONS, key)))
-    // Lança (e falha o `listen()`) se a config do app ou o `.helmet()` de alguma rota for inválido.
+    // Throws (and fails `listen()`) if the app config or the `.helmet()` of some route is invalid.
     const policy = HelmetPolicy.for(options)
     const state: HelmetAppState = { options, policy, logger, warned: new Set(), invalid: new Set() }
     HelmetRuntime.#warn(state, policy)
-    // Compila (e põe no cache de `HelmetPolicy.for`) as rotas conhecidas: por requisição é um `WeakMap.get`.
-    for (const entry of app.routes()) HelmetRuntime.#warn(state, HelmetPolicy.for(options, entry.route.extensions.helmet))
-    // Os mixins são compilados antes do `beforeInitialize`: este é o prototype das respostas do app.
-    Object.defineProperty(app.classes.get(AsterResponse).prototype, STATE, { value: state, configurable: true })
+    // Compiles (and caches in `HelmetPolicy.for`) the known routes: per request it is a `WeakMap.get`.
+    for (const entry of instance.routes()) HelmetRuntime.#warn(state, HelmetPolicy.for(options, entry.definition.extensions.helmet))
+    // The mixins are compiled before `beforeInitialize`: this is the prototype of the app responses.
+    Object.defineProperty(instance.classes.get(AsterResponse).prototype, STATE, { value: state, configurable: true })
   }
 
   static handle({ router, response }: Pick<HelmetHookArgs, 'router' | 'response'>): void {
     if (!router) return
-    const route = router.route.extensions.helmet
+    const route = router.definition.extensions.helmet
     if (route === undefined) return
     const state = HelmetRuntime.#stateOf(response)
     if (!state) return
     HelmetRuntime.#routes.set(response, HelmetRuntime.#policyFor(state, route, router.path))
   }
 
-  /** Política aplicada a `response`: a da rota, senão a do app; `null` fora de um app com o plugin ou com `.helmet(false)`. */
+  /** Policy applied to `response`: the route one, otherwise the app one; `null` outside an app with the plugin or with `.helmet(false)`. */
   static policyOf(response: object): HelmetPolicy | null {
     const state = HelmetRuntime.#stateOf(response)
     if (!state) return null
@@ -77,7 +58,7 @@ export class HelmetRuntime {
     return route === undefined ? state.policy : route
   }
 
-  /** Nonce da resposta, gerado (128 bits, CSPRNG) na primeira leitura. */
+  /** Nonce of the response, generated (128 bits, CSPRNG) on first read. */
   static nonceOf(response: object): string {
     let nonce = HelmetRuntime.#nonces.get(response)
     if (nonce === undefined) {
@@ -87,7 +68,7 @@ export class HelmetRuntime {
     return nonce
   }
 
-  /** Nonce já gerado, sem criar um. */
+  /** Nonce already generated, without creating one. */
   static peekNonce(response: object): string | undefined {
     return HelmetRuntime.#nonces.get(response)
   }
@@ -97,9 +78,9 @@ export class HelmetRuntime {
   }
 
   /**
-   * Override da rota, em cache em `HelmetPolicy.for` (por objeto de opções). Uma
-   * rota registrada após o `listen()` com opções inválidas loga uma vez e usa a
-   * política do app (os cabeçalhos continuam saindo).
+   * Route override, cached in `HelmetPolicy.for` (per options object). A
+   * route registered after `listen()` with invalid options logs once and uses the
+   * app policy (the headers keep going out).
    */
   static #policyFor(state: HelmetAppState, route: HelmetRouteOptions, path: string): HelmetPolicy | null {
     if (state.invalid.has(route)) return state.policy

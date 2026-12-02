@@ -2,45 +2,45 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { CookieSigner } from '@asterflow/cookie'
 
 /**
- * Tokens double-submit assinados (OWASP "Signed Double-Submit Cookie"):
- * `sha256(sessionId).aleatório`, assinado com `CookieSigner` (o MAC cobre o
- * nome do cookie). O hash prende o token à sessão sem expor o identificador.
+ * Signed double-submit tokens (OWASP "Signed Double-Submit Cookie"):
+ * `sha256(sessionId).random`, signed with `CookieSigner` (the MAC covers the
+ * cookie name). The hash binds the token to the session without exposing the identifier.
  *
- * Sem `sessionId` todos os tokens ficam presos a `sha256('')`: viram um
- * double-submit apenas assinado (o plugin avisa no `listen()`).
+ * Without `sessionId` every token is bound to `sha256('')`: it becomes a
+ * merely signed double-submit (the plugin warns in `listen()`).
  *
  * @internal
  */
 export class CsrfTokens {
-  /** Tamanho máximo aceito de um token enviado (antes de qualquer cópia/comparação). */
+  /** Maximum accepted length of a submitted token (before any copy/comparison). */
   static readonly MAX_LENGTH = 512
   /**
-   * Teto de `tokenBytes`: com 64 bytes o token assinado tem ~174 chars e o
-   * mascarado ~464, abaixo de `MAX_LENGTH` (testado).
+   * Upper bound of `tokenBytes`: with 64 bytes the signed token is ~174 chars and the
+   * masked one ~464, below `MAX_LENGTH` (tested).
    */
   static readonly MAX_BYTES = 64
 
   /**
-   * `true` se o valor enviado tem forma de token: até `MAX_LENGTH` e sem `,`
-   * (header repetido que o adapter juntou como `a, b`).
+   * `true` if the submitted value has the shape of a token: up to `MAX_LENGTH` and no `,`
+   * (a repeated header that the adapter joined as `a, b`).
    */
   static wellFormed(value: string): boolean {
     return value.length <= CsrfTokens.MAX_LENGTH && !value.includes(',')
   }
 
-  /** `bytes` aleatórios em base64url. */
+  /** `bytes` random bytes in base64url. */
   static generate(bytes = 32): string {
     return randomBytes(bytes).toString('base64url')
   }
 
-  /** Token assinado para o cookie `name`, preso a `sessionId`. */
+  /** Signed token for cookie `name`, bound to `sessionId`. */
   static sign(signer: CookieSigner, name: string, sessionId: string | undefined, bytes = 32): string {
     return signer.sign(name, `${CsrfTokens.#bind(sessionId)}.${CsrfTokens.generate(bytes)}`)
   }
 
   /**
-   * Resultado da verificação de um token assinado: `undefined` se adulterado ou
-   * de outra sessão; `{ rotated }` indica um segredo antigo (reemitir).
+   * Result of verifying a signed token: `undefined` if tampered with or
+   * from another session; `{ rotated }` indicates an old secret (reissue).
    */
   static verify(signer: CookieSigner, name: string, sessionId: string | undefined, signed: string): { rotated: boolean } | undefined {
     const result = signer.unsign(name, signed)
@@ -50,14 +50,14 @@ export class CsrfTokens {
     return { rotated: result.rotated }
   }
 
-  /** Comparação em tempo constante (tamanho checado antes). */
+  /** Constant-time comparison (length checked first). */
   static equal(a: string, b: string): boolean {
     const left = Buffer.from(a)
     const right = Buffer.from(b)
     return left.length === right.length && timingSafeEqual(left, right)
   }
 
-  /** Máscara anti-BREACH: `base64url(pad + (token XOR pad))`, diferente a cada chamada. */
+  /** Anti-BREACH mask: `base64url(pad + (token XOR pad))`, different on every call. */
   static mask(token: string): string {
     const raw = Buffer.from(token)
     const pad = randomBytes(raw.length)
@@ -65,7 +65,7 @@ export class CsrfTokens {
     return Buffer.concat([pad, raw]).toString('base64url')
   }
 
-  /** Inverso de `mask`; `undefined` se o valor não tem a forma mascarada. */
+  /** Inverse of `mask`; `undefined` if the value is not in masked form. */
   static unmask(value: string): string | undefined {
     if (!/^[\w-]+$/.test(value)) return undefined
     const bytes = Buffer.from(value, 'base64url')
@@ -77,8 +77,8 @@ export class CsrfTokens {
   }
 
   /**
-   * Compara o token guardado com o enviado; com `mask`, aceita também a forma
-   * mascarada (ambas comparações em tempo constante).
+   * Compares the stored token with the submitted one; with `mask`, also accepts the
+   * masked form (both comparisons in constant time).
    */
   static matches(stored: string, submitted: string, mask: boolean): boolean {
     const plain = CsrfTokens.equal(stored, submitted)
@@ -87,7 +87,20 @@ export class CsrfTokens {
     return (unmasked !== undefined && CsrfTokens.equal(stored, unmasked)) || plain
   }
 
+  /** Maximum number of memoized session bindings (FIFO eviction). */
+  static readonly BIND_CACHE_SIZE = 1024
+  static readonly #binds = new Map<string, string>()
+
+  /** `sha256(sessionId)` in base64url, memoized (a session hashes once, not per request). */
   static #bind(sessionId: string | undefined): string {
-    return createHash('sha256').update(sessionId ?? '').digest('base64url')
+    const id = sessionId ?? ''
+    const binds = CsrfTokens.#binds
+    let hash = binds.get(id)
+    if (hash === undefined) {
+      hash = createHash('sha256').update(id).digest('base64url')
+      if (binds.size >= CsrfTokens.BIND_CACHE_SIZE) binds.delete(binds.keys().next().value!)
+      binds.set(id, hash)
+    }
+    return hash
   }
 }

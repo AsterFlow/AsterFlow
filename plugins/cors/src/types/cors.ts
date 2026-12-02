@@ -1,64 +1,65 @@
 import type { AnyAsterRequest, PluginLogger } from '@asterflow/plugin'
 
-/** Requisição vista pelo plugin (qualquer runtime): o `AnyAsterRequest` do core. */
+/** Request seen by the plugin (any runtime): the core `AnyAsterRequest`. */
 export type CorsRequest = AnyAsterRequest
 
 /**
- * Decide se `origin` (o cabeçalho `Origin` exatamente como enviado) é aceita.
- * Pode ser assíncrona; lançar/rejeitar ou passar de `matcherTimeoutMs` conta
- * como recusa (e é logado). Só recebe origens sintaticamente válidas.
+ * Decides whether `origin` (the `Origin` header exactly as sent) is accepted.
+ * It may be asynchronous; throwing/rejecting or exceeding `matcherTimeoutMs` counts
+ * as a refusal (and is logged). It only receives syntactically valid origins.
  */
 export type CorsOriginMatcher = (origin: string, request: CorsRequest) => boolean | PromiseLike<boolean>
 
 /**
- * - `'*'`: qualquer origem (inválido com `credentials`: liste as origens ou use `true`).
- * - `true`: reflete qualquer origem, inclusive `null` (opt-in explícito à reflexão).
- * - `string`: uma origem serializada (`https://app.example.com`) ou `'null'`.
- * - `RegExp`: testada contra a origem inteira (ancore com `^...$`).
- * - lista de strings/RegExp, ou uma função (`CorsOriginMatcher`).
+ * - `'*'`: any origin (invalid with `credentials`: list the origins or use `true`).
+ * - `true`: reflects any origin, including `null` (explicit opt-in to reflection).
+ * - `string`: a serialized origin (`https://app.example.com`) or `'null'`.
+ * - `RegExp`: tested against the whole origin (anchor it with `^...$`).
+ * - a list of strings/RegExps, or a function (`CorsOriginMatcher`).
  */
 export type CorsOrigin = true | string | RegExp | readonly (string | RegExp)[] | CorsOriginMatcher
 
+/** Global options of the CORS plugin. */
 export interface CorsOptions {
-  /** Origens permitidas. Padrão: `'*'`. */
+  /** Allowed origins. Default: `'*'`. */
   origin: CorsOrigin
-  /** Envia `Access-Control-Allow-Credentials: true`. Padrão: `false`. */
+  /** Sends `Access-Control-Allow-Credentials: true`. Default: `false`. */
   credentials: boolean
-  /** Métodos do `Access-Control-Allow-Methods`; `['*']` libera todos. */
+  /** Methods of `Access-Control-Allow-Methods`; `['*']` allows all. */
   methods: readonly string[]
-  /** Cabeçalhos do `Access-Control-Allow-Headers`; `undefined` reflete `Access-Control-Request-Headers`. */
+  /** Headers of `Access-Control-Allow-Headers`; `undefined` reflects `Access-Control-Request-Headers`. */
   allowedHeaders?: readonly string[]
-  /** Cabeçalhos do `Access-Control-Expose-Headers`. Padrão: `[]`. */
+  /** Headers of `Access-Control-Expose-Headers`. Default: `[]`. */
   exposedHeaders: readonly string[]
-  /** `Access-Control-Max-Age` em segundos (inteiro >= 0). Omitido por padrão. */
+  /** `Access-Control-Max-Age` in seconds (integer >= 0). Omitted by default. */
   maxAge?: number
-  /** `true`: o preflight segue para a rota `OPTIONS` (ou 404) em vez de ser respondido pelo plugin. */
+  /** `true`: the preflight goes on to the `OPTIONS` route (or 404) instead of being answered by the plugin. */
   preflightContinue: boolean
-  /** Status do preflight respondido pelo plugin. Padrão: `204`. */
+  /** Status of the preflight answered by the plugin. Default: `204`. */
   optionsSuccessStatus: 200 | 204
-  /** Responde `Access-Control-Allow-Private-Network: true` quando pedido (Private Network Access). */
+  /** Answers `Access-Control-Allow-Private-Network: true` when requested (Private Network Access). */
   allowPrivateNetwork: boolean
-  /** Tempo máximo (ms, inteiro > 0) de um matcher assíncrono de `origin`; estourar recusa a origem. Padrão: `5000`. */
+  /** Maximum time (ms, integer > 0) of an async `origin` matcher; exceeding it refuses the origin. Default: `5000`. */
   matcherTimeoutMs?: number
 }
 
-/** Opções de `.cors(...)` numa rota: sobrescrevem as globais, ou `false` desliga o CORS na rota. */
+/** Options of `.cors(...)` on a route: they override the global ones, or `false` turns CORS off on the route. */
 export type CorsRouteOptions = Partial<CorsOptions> | false
 
-/** Cabeçalhos CORS resolvidos para uma requisição (nome canônico => valor). */
+/** CORS headers resolved for a request (canonical name => value). */
 export type CorsHeaders = Readonly<Record<string, string>>
 
-/** Logger aceito pela `CorsPolicy` para reportar um matcher que falhou (`app.logger` ou o `logger` de um plugin servem). */
+/** Logger accepted by `CorsPolicy` to report a failed matcher (`app.logger` or a plugin `logger` work). */
 export type CorsLogger = Pick<PluginLogger, 'error'>
 
-/** Resultado de `CorsPolicy.inspect(request)`: congelado e preso ao próprio `request`. */
+/** Result of `CorsPolicy.inspect(request)`: frozen and tied to its own `request`. */
 export interface CorsRequestInfo {
-  /** A requisição inspecionada (a mesma usada pelo matcher). */
+  /** The inspected request (the same one the matcher uses). */
   readonly request: CorsRequest
-  /** Cabeçalhos da requisição (nomes em minúsculas). */
+  /** Request headers (lowercase names). */
   readonly headers: Readonly<Record<string, string | undefined>>
-  /** `OPTIONS` com `Origin` e `Access-Control-Request-Method`. */
+  /** `OPTIONS` with `Origin` and `Access-Control-Request-Method`. */
   readonly preflight: boolean
-  /** Método da rota que vai responder: o `Access-Control-Request-Method` no preflight, senão o da requisição. */
+  /** Method of the route that will answer: the `Access-Control-Request-Method` on a preflight, otherwise the request one. */
   readonly routeMethod: string
 }

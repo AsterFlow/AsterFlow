@@ -1,19 +1,15 @@
-import { JWTErrorCodes, type JWTHeaderParameters } from '../types/jwt'
+import type { JWTHeaderParameters } from '../types/jwt'
 import { Base64Url } from './Base64Url'
 import { JWTAlgorithm } from './JWTAlgorithm'
 import { JWTError } from './JWTError'
+import type { JWTHeaderPolicy } from '../types/header'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 const C = JWTErrorCodes
 
-export interface JWTHeaderPolicy {
-  algorithms: ReadonlySet<string>
-  typ?: string
-  crit?: Readonly<Record<string, boolean>>
-}
-
-/** Cabeçalho JOSE: parse estrito e as checagens de `alg`/`typ`/`crit`/`zip`/`cty`/`b64`. */
+/** JOSE header: strict parse and the `alg`/`typ`/`crit`/`zip`/`cty`/`b64` checks. */
 export class JWTHeader {
-  /** Parâmetros registrados (RFC 7515 §4.1 / RFC 7516): não podem aparecer em `crit`. */
+  /** Registered parameters (RFC 7515 §4.1 / RFC 7516): they cannot appear in `crit`. */
   static readonly REGISTERED: ReadonlySet<string> = new Set([
     'alg', 'jku', 'jwk', 'kid', 'x5u', 'x5c', 'x5t', 'x5t#S256', 'typ', 'cty', 'crit', 'enc', 'zip', 'epk', 'apu', 'apv', 'iv', 'tag', 'p2s', 'p2c'
   ])
@@ -27,9 +23,9 @@ export class JWTHeader {
   }
 
   /**
-   * Allowlist de `alg` (RFC 8725 §3.1), `zip` recusado (§3.6), JWT aninhado
-   * (`cty: JWT`) e `b64: false` (RFC 7797) não suportados, `typ` explícito (§3.11)
-   * e `crit` (RFC 7515 §4.1.11). `jku`/`x5u`/`jwk`/`x5c` nunca são usados.
+   * `alg` allowlist (RFC 8725 §3.1), `zip` refused (§3.6), nested JWT
+   * (`cty: JWT`) and `b64: false` (RFC 7797) not supported, explicit `typ` (§3.11)
+   * and `crit` (RFC 7515 §4.1.11). `jku`/`x5u`/`jwk`/`x5c` are never used.
    */
   static validate(header: JWTHeaderParameters, policy: JWTHeaderPolicy): void {
     JWTAlgorithm.get(header.alg)
@@ -49,7 +45,7 @@ export class JWTHeader {
     if (Object.hasOwn(header, 'crit')) JWTHeader.validateCrit(header, policy.crit ?? {})
   }
 
-  /** `application/AT+JWT` e `at+jwt` são iguais (RFC 7515 §4.1.9). */
+  /** `application/AT+JWT` and `at+jwt` are equal (RFC 7515 §4.1.9). */
   static normalizeType(value: string): string {
     const lower = value.toLowerCase()
     return lower.startsWith('application/') ? lower.slice('application/'.length) : lower

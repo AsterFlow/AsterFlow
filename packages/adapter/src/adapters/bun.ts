@@ -1,54 +1,74 @@
 import { createBunRequest, Request } from '@asterflow/request'
+import type { AsterResponse, ResponseClient, ResponseStreamError } from '@asterflow/response'
 import type { Server } from 'bun'
-import { Adapter } from '../controllers/Adapter'
+import { Adapter, DEFAULT_GRACE_MS } from '../controllers/Adapter'
 import { Runtime } from '../types/adapter'
+import type { ServeOptions } from '../types/bun'
 import { AdapterErrors } from '../utils/errorHandler'
 
-/** Padrão de `CloseOptions.graceMs` no Bun (ver o README do adapter). */
-const BUN_DEFAULT_GRACE_MS = 3000
-/** Quanto o `close()` espera o `stop(true)` depois do prazo gracioso. */
+/** How long `close()` waits for `stop(true)` after the grace period. */
 const BUN_FORCE_SETTLE_MS = 1000
+/** Distinct HTTP methods whose `send` callback is cached per `listen()`. */
+const MAX_CACHED_METHODS = 32
 
-type ServeOptions = Parameters<typeof Bun.serve<unknown>>[0]
+/** Converts the final response to the Fetch API. */
+type Sender = (response: AsterResponse, client: ResponseClient) => Response | Promise<Response>
 
 export default new Adapter({
   runtime: Runtime.Bun,
-  listen(params, callback) {
+  async listen(params, callback) {
     try {
       const conflict = this.alreadyListening()
       if (conflict) throw conflict
+      if (typeof Bun === 'undefined') throw new Error('adapters.bun needs the Bun runtime: run the app with `bun`, or use adapters.node')
       const registered = this.upgrades.bunWebSocket
       if (registered && 'websocket' in params && params.websocket) {
         throw new Error('A websocket handler was passed to listen() and another was registered with upgrades.setBunWebSocket(); use only one')
       }
 
-      // `own`: o `websocket` passado ao `listen()` (fixo neste ciclo); `active`: o que o servidor usa agora.
-      // Ficam antes do `fetch`: o upgrade confere o handler que o Bun de fato tem (`active`),
-      // não o do registro (um `clearBunWebSocket()` com o servidor no ar não tira o handler do Bun).
+      // `own`: the `websocket` passed to `listen()` (fixed for this cycle); `active`: the one the server uses now.
+      // They come before `fetch`: the upgrade checks the handler Bun actually has (`active`),
+      // not the registry one (a `clearBunWebSocket()` while the server is up does not remove Bun's handler).
       const own = 'websocket' in params ? params.websocket : undefined
       let active = registered ?? own
+      // Resolved once per `listen()` (mixins are already upgraded by then): the
+      // effective `Request` class and one `send` callback per HTTP method, so a
+      // request allocates neither a closure nor the `toResponse()` options.
+      const RequestClass = this.classes.get(Request)
+      const onStreamError = (err: ResponseStreamError): void => this.reportStreamError(err)
+      const senders = new Map<string, Sender>()
+      const senderFor = (method: string): Sender => {
+        let sender = senders.get(method)
+        if (sender === undefined) {
+          const options = { method, onStreamError, silentStreamAbort: true }
+          sender = (response, request) => response.toResponse(options, request)
+          // Bounded: arbitrary method tokens from clients are not cached past a small set.
+          if (senders.size < MAX_CACHED_METHODS) senders.set(method, sender)
+        }
+        return sender
+      }
       const fetch = async (raw: globalThis.Request, server: Server<unknown>): Promise<Response | undefined> => {
-        const request = createBunRequest(raw, this.classes.get(Request), server)
-        // Upgrade aceito: o Bun já respondeu 101 e o `fetch` precisa devolver `undefined`.
-        // O handler deve devolver o resultado de `server.upgrade()`; sem `websocket` no
-        // `Bun.serve` o upgrade nunca acontece, então o pedido segue para o roteamento.
+        const request = createBunRequest(raw, RequestClass, server)
+        // Upgrade accepted: Bun already answered 101 and `fetch` must return `undefined`.
+        // The handler must return the result of `server.upgrade()`; without `websocket` in
+        // `Bun.serve` the upgrade never happens, so the request goes on to routing.
         if (this.upgrades.size > 0 && raw.headers.has('upgrade') && await this.upgrade({ runtime: Runtime.Bun, request, raw, server })) {
           if (active) return undefined
           const message = 'An upgrade handler returned true but no Bun websocket handler is registered (upgrades.setBunWebSocket()); the request was routed normally'
           if (this.logger) this.logger.error(message)
           else console.error(message)
         }
-        return await this.dispatch(request, (response) => response.toResponse({ method: raw.method, onStreamError: (err) => this.reportStreamError(err), silentStreamAbort: true })) ?? AdapterErrors.bare()
+        return await this.dispatch(request, senderFor(raw.method)) ?? AdapterErrors.bare()
       }
       const options = { ...params, ...(active ? { websocket: active } : {}), fetch } as ServeOptions
       const server = Bun.serve(options)
 
-      // Handlers de socket registrados depois do `listen()` entram via `server.reload()`,
-      // a não ser que o `listen()` já tenha recebido um `websocket` próprio (conflito).
+      // Socket handlers registered after `listen()` come in through `server.reload()`,
+      // unless `listen()` already received its own `websocket` (conflict).
       let warnedRemoval = false
       const off = this.upgrades.onChange(() => {
         const current = this.upgrades.bunWebSocket
-        // Removido com o servidor no ar: o Bun não aceita tirar o `websocket` num reload; vale no próximo `listen()`.
+        // Removed while the server is up: Bun does not accept dropping `websocket` on reload; it applies on the next `listen()`.
         if (!current) {
           if (active && !warnedRemoval) {
             warnedRemoval = true
@@ -65,11 +85,11 @@ export default new Adapter({
           else console.error(message)
           return
         }
-        // O reload vale para conexões novas; sockets já abertos seguem com o handler anterior.
+        // The reload applies to new connections; sockets already open keep the previous handler.
         try {
           server.reload({ ...options, websocket: current } as ServeOptions)
           active = current
-          // Novo handler ativo: uma remoção futura volta a avisar.
+          // New active handler: a future removal warns again.
           warnedRemoval = false
         } catch (err) {
           const message = 'Failed to install the new Bun websocket handler with server.reload(); the previous handler stays active'
@@ -79,33 +99,34 @@ export default new Adapter({
       })
       this.handle = {
         server,
-        async stop({ force, graceMs = BUN_DEFAULT_GRACE_MS }) {
+        async stop({ force, graceMs = DEFAULT_GRACE_MS }) {
           off()
           if (force || graceMs === Infinity) return server.stop(force)
           const timers: Array<ReturnType<typeof setTimeout>> = []
           const after = (ms: number) => new Promise<'timeout'>((resolve) => { timers.push(setTimeout(() => resolve('timeout'), ms)) })
-          // `allSettled`: nunca rejeita, sem callback de erro solto.
+          // `allSettled`: never rejects, no dangling error callback.
           const graceful = Promise.allSettled([server.stop(false)])
           try {
-            // O `stop(false)` pendente pode nunca resolver (corpo cancelado pelo BodyLimit, handler preso).
+            // The pending `stop(false)` may never resolve (body cancelled by BodyLimit, stuck handler).
             const outcome = await Promise.race([graceful, after(graceMs)])
             if (outcome !== 'timeout') {
-              // Falha do stop gracioso segue para quem chamou (o `close()` pode ser repetido).
+              // A failed graceful stop goes to the caller (`close()` can be retried).
               if (outcome[0].status === 'rejected') throw outcome[0].reason
               return
             }
-            // `stop(true)` fecha os sockets na hora, mas a promise ainda espera handlers pendentes:
-            // o close() não fica preso nela além de um limite curto.
+            // `stop(true)` closes the sockets at once, but the promise still waits for pending handlers:
+            // close() does not hang on it beyond a short limit.
             await Promise.race([Promise.allSettled([server.stop(true)]), after(BUN_FORCE_SETTLE_MS)])
           } finally {
             for (const timer of timers) clearTimeout(timer)
           }
         }
       }
-
-      callback?.(null)
     } catch (err) {
-      callback?.(AdapterErrors.toError(err))
+      const error = AdapterErrors.toError(err)
+      callback?.(error)
+      throw error
     }
+    callback?.(null)
   }
 })

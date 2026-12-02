@@ -1,10 +1,10 @@
-// Metade runtime de `.auth(options)`; os tipos (genérico do usuário e `optional`) estão em `types/asterflow.d.ts`.
+// Runtime half of `.auth(options)`; the types (user generic and `optional`) are in `types/asterflow.d.ts`.
 import { JWTScope } from '@asterflow/jwt'
-import { MethodClass } from '@asterflow/router'
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { AuthRouteOptions } from '../types/auth'
 
-MethodClass.prototype.auth = function (this: MethodClass, options: AuthRouteOptions<never> = {}) {
-  // Escopo inválido é erro de programação: falha na definição da rota.
+RouteInspector.addMethod('auth', function (this: MethodClass, options: AuthRouteOptions<never> = {}) {
+  // An invalid scope is a programming error: it fails at route definition.
   JWTScope.assertValid(options.scopes ?? [])
-  return this.extend({ auth: options })
-} as MethodClass['auth']
+  return RouteInspector.extend(this, { auth: options, requiredPlugins: ['auth'] })
+})

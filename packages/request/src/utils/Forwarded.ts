@@ -1,19 +1,15 @@
 /**
- * Leitura dos cabeçalhos de proxy usados por `AsterRequest.getOrigin()`:
- * `Forwarded` (RFC 7239, com quoted-string) e validação do `host[:port]`.
+ * Reads the proxy headers used by `AsterRequest.getOrigin()`:
+ * `Forwarded` (RFC 7239, with quoted-string) and validates `host[:port]`.
  */
-export class ForwardedHeader {
-  constructor() {}
-  // Só para a cobertura de funções do JSC/bun (classe só com statics). Não remover (ver .handoff/core-fixes.md).
-  static { void new ForwardedHeader() }
-
+export const ForwardedHeader = {
   /**
-   * Pares `chave=valor` do primeiro elemento de `Forwarded` (chaves
-   * minúsculas; a primeira ocorrência de cada chave vale). Respeita
-   * quoted-strings (`host="a,b"`, `\"` escapado), então `,`/`;` dentro de
-   * aspas não cortam o valor.
+   * `key=value` pairs of the first `Forwarded` element (lowercase keys;
+   * the first occurrence of each key wins). Honors quoted-strings
+   * (`host="a,b"`, escaped `\"`), so `,`/`;` inside quotes
+   * do not cut the value.
    */
-  static first(header: string): Map<string, string> {
+  first(header: string): Map<string, string> {
     const pairs = new Map<string, string>()
     const n = header.length
     let i = 0
@@ -44,19 +40,19 @@ export class ForwardedHeader {
       if (key && !pairs.has(key)) pairs.set(key, value)
     }
     return pairs
-  }
+  },
 
   /**
-   * `true` para `host[:port]` aceitável numa origem: hostname/IPv4
-   * (`[a-z0-9.-_]`), IPv6 entre colchetes, e porta opcional de até 5 dígitos.
-   * Lista de permissão: aspas, `<`, espaços, controles, `@`, `/` etc. falham.
+   * `true` for a `host[:port]` acceptable in an origin: hostname/IPv4
+   * (`[a-z0-9.-_]`), bracketed IPv6, and an optional port of up to 5 digits.
+   * Allowlist: quotes, `<`, spaces, control characters, `@`, `/` etc. fail.
    */
-  static isHost(host: string): boolean {
+  isHost(host: string): boolean {
     return /^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i.test(host)
-  }
+  },
 
-  /** Primeiro valor de uma lista separada por vírgula (`X-Forwarded-*`), ou `undefined`. */
-  static firstValue(value: string | undefined): string | undefined {
+  /** First value of a comma-separated list (`X-Forwarded-*`), or `undefined`. */
+  firstValue(value: string | undefined): string | undefined {
     return value?.split(',')[0]?.trim() || undefined
   }
 }

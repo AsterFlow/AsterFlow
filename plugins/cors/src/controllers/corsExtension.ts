@@ -1,7 +1,7 @@
-// Metade runtime de `.cors(options)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+/** Runtime half of `.cors(options)`; the types are in `types/corsExtension.d.ts`. */
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { CorsRouteOptions } from '../types/cors'
 
-MethodClass.prototype.cors = function (this: MethodClass, options: CorsRouteOptions) {
-  return this.extend({ cors: options })
-}
+RouteInspector.addMethod('cors', function (this: MethodClass, options: CorsRouteOptions) {
+  return RouteInspector.extend(this, { cors: options })
+})

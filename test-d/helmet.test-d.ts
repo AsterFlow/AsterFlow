@@ -41,10 +41,19 @@ describe('helmet types', () => {
     expect(new Method({ path: '/x' }).helmet).type.not.toBeCallableWith(true)
     expect(new Method({ path: '/x' }).helmet).type.not.toBeCallableWith({ hsts: {} })
     expect<RouteExtensions['helmet']>().type.toBe<HelmetRouteOptions | undefined>()
-    // Os Props da rota (path, methods, schema) sobrevivem ao `.helmet()`.
+    // The route's Props (path, methods, schema) survive `.helmet()`.
     const method = new Method({ path: '/x', methods: ['post'] })
     expect(method.helmet(false)).type.toBe<typeof method>()
     expect(method.helmet({ contentSecurityPolicy: { directives: { scriptSrc: [ContentSecurityPolicy.NONCE] } } })).type.toBe<typeof method>()
+    // Target style (B): `new Method().type(...)` without path; `.helmet()` preserves the Props.
+    const typed = new Method().type(Method.POST)
+    expect(typed.helmet(false)).type.toBe<typeof typed>()
+    expect(typed.helmet({ xFrameOptions: false })).type.toBe<typeof typed>()
+    // Builder surface (A): `helmet` is an operation; internals do not show up.
+    expect<'helmet'>().type.toBeAssignableTo<keyof MethodClass>()
+    expect(new Method().helmet(false)).type.not.toHaveProperty('extensions')
+    expect(new Method().helmet(false)).type.not.toHaveProperty('getHandler')
+    expect(new Method().helmet(false)).type.not.toHaveProperty('path')
     expect<HelmetRouteOptions>().type.toBeAssignableFrom({ contentSecurityPolicy: { directives: { frameAncestors: ['\'none\''] }, reportOnly: true } })
   })
 
@@ -73,7 +82,7 @@ describe('helmet types', () => {
       | 'Referrer-Policy' | 'Strict-Transport-Security' | 'X-Content-Type-Options' | 'X-DNS-Prefetch-Control'
       | 'X-Download-Options' | 'X-Frame-Options' | 'X-Permitted-Cross-Domain-Policies' | 'X-XSS-Protection'
     >()
-    // Diretivas conhecidas (camelCase e kebab-case) têm autocomplete; desconhecidas continuam aceitas.
+    // Known directives (camelCase and kebab-case) get autocomplete; unknown ones are still accepted.
     expect<keyof CspDirectives>().type.toBe<string>()
     expect<CspDirectiveName>().type.toBeAssignableFrom('frameAncestors' as const)
     expect<CspKebabDirectiveName>().type.toBeAssignableFrom('script-src-elem' as const)
@@ -84,12 +93,12 @@ describe('helmet types', () => {
     expect<CspDirectives>().type.toBeAssignableFrom({ scriptSrc: new Set(['\'self\'', ContentSecurityPolicy.NONCE]) })
     expect<CspDirectives>().type.not.toBeAssignableFrom({ scriptSrc: [1] })
     expect<CspDirectives>().type.not.toBeAssignableFrom({ scriptSrc: [Symbol('x')] })
-    // Guardado numa variável, o marcador continua aceito (não alarga para `symbol`).
+    // Stored in a variable, the marker is still accepted (it does not widen to `symbol`).
     const sources = ['\'self\'', ContentSecurityPolicy.NONCE]
     expect<CspDirectives>().type.toBeAssignableFrom({ scriptSrc: sources })
     expect<ReferrerPolicyToken>().type.not.toBeAssignableFrom('nope' as const)
     expect<PermissionsPolicyOptions>().type.not.toBeAssignableFrom({ camera: ['ftp://a.test'] as const })
-    // `src` só vale no atributo `allow` do iframe, não no cabeçalho.
+    // `src` is only valid in the iframe `allow` attribute, not in the header.
     expect<PermissionsPolicyOptions>().type.not.toBeAssignableFrom({ camera: ['src'] as const })
     expect<HelmetOptions>().type.not.toBeAssignableFrom({ crossOriginEmbedderPolicy: { policy: 'same-origin' } as const })
   })

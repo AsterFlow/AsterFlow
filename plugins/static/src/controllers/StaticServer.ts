@@ -1,97 +1,119 @@
-import { close, createReadStream, fstat, open, type Stats } from 'node:fs'
-import { promisify } from 'node:util'
+import { close, createReadStream, fstat, open, read, type Stats } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import type { AnyAsterRequest } from '@asterflow/request'
-import { HttpErrorBody, type AsterResponse, type StreamBody } from '@asterflow/response'
-import { DEFAULT_CONFIG, StaticError, type PrecompressedEncoding, type StaticConfig } from '../types/static'
-import { MimeTypes } from './MimeTypes'
+import { promisify } from 'node:util'
+import { assertKnownOptions, mergeDefined } from '@asterflow/plugin'
+import { AcceptEncoding, HttpErrorBody, type AsterResponse } from '@asterflow/response'
+import type { RequestHeaders } from '../types/conditional'
+import type { ByteRange } from '../types/range'
+import type { OpenedFile, Served, ServedVariant, StaticPrepareOptions, StaticRequest, StaticSendOptions } from '../types/server'
+import type { PrecompressedEncoding, StaticConfig } from '../types/static'
+import { StaticBodyCache, resolveCacheOptions, type CachedBody, type StaticSource } from './StaticCache'
+import { DEFAULT_CONFIG } from './StaticConfig'
 import { StaticConditional } from './StaticConditional'
+import { StaticContentType } from './StaticContentType'
+import { StaticError } from './StaticError'
 import { StaticFile } from './StaticFile'
 import { StaticRange } from './StaticRange'
 
-type Served = { path: string, stat: Stats }
-type Headers = Record<string, string | undefined>
-/** O que o servidor lê do pedido (qualquer `AsterRequest`, de qualquer runtime). */
-export type StaticRequest = Pick<AnyAsterRequest, 'getPath' | 'getSearch' | 'getMethod' | 'getHeaders'>
-/** Opções de um envio: `fallback` = arquivo do SPA (nunca `immutable`). */
-export interface StaticSendOptions { method: string, headers: Headers, fallback?: boolean }
+const OPTION_NAMES: readonly (keyof StaticConfig)[] = [
+  'root', 'prefix', 'index', 'extensions', 'dotfiles', 'followSymlinks', 'etag', 'lastModified', 'maxAge', 'immutable', 'cacheControl',
+  'acceptRanges', 'precompressed', 'fallthrough', 'spa', 'spaCacheControl', 'setHeaders', 'cache', 'mimeTypes'
+]
+/** Names other static file servers use. */
+const ALIASES: Readonly<Record<string, keyof StaticConfig>> = { dir: 'root', directory: 'root' }
 
-/** Orquestra a resposta de um arquivo estático: resolução, validadores, Range e variantes. */
+/** `/` char code. */
+const SLASH = 0x2F
+
+/** Orchestrates the response of a static file: resolution, validators, Range and variants. */
 export class StaticServer {
   static readonly #servers = new WeakMap<object, StaticServer>()
-  /** Sufixo do arquivo de cada variante pré-comprimida. */
+  /** File suffix of each precompressed variant. */
   static readonly EXTENSION: Readonly<Record<PrecompressedEncoding, string>> = { br: '.br', gzip: '.gz' }
-  // Descritores numéricos (não `FileHandle`): o `ReadStream` com `autoClose` é o dono do fd.
+  // Numeric descriptors (not `FileHandle`): the `ReadStream` with `autoClose` owns the fd.
   static readonly #openFd = promisify(open)
   static readonly #fstatFd = promisify(fstat)
   static readonly #closeFd = promisify(close)
+  static readonly #readFd = promisify(read)
 
   readonly config: StaticConfig
   readonly prefix: string
   readonly files: StaticFile
   readonly encodings: PrecompressedEncoding[]
+  /** Small-file body cache (opt-in `cache`), `undefined` when off. */
+  readonly bodies?: StaticBodyCache
 
   constructor(config: StaticConfig) {
     if (!config.root) throw new StaticError('@asterflow/static: `root` is required', 'ROOT_REQUIRED')
-    // Merge mantido de propósito: `new StaticServer({ root })` direto é API pública (sem passar pelo Plugin.config).
-    this.config = { ...DEFAULT_CONFIG, ...config }
+    assertKnownOptions('@asterflow/static', config, OPTION_NAMES, ALIASES)
+    this.config = mergeDefined({ ...DEFAULT_CONFIG, root: config.root }, config)
     const { maxAge } = this.config
     if (maxAge !== undefined && !(Number.isFinite(maxAge) && maxAge >= 0)) {
       throw new StaticError(`@asterflow/static: \`maxAge\` must be a finite number >= 0 (got ${maxAge})`, 'INVALID_MAX_AGE')
     }
+    const spa: unknown = this.config.spa
+    if (spa !== false && (typeof spa !== 'string' || spa === '')) {
+      throw new StaticError(`@asterflow/static: \`spa\` must be a file name such as 'index.html', or false (got ${String(spa)})`, 'INVALID_SPA')
+    }
     this.prefix = StaticServer.normalizePrefix(this.config.prefix)
-    this.files = new StaticFile(this.config.root, this.config)
+    const cache = resolveCacheOptions(this.config.cache)
+    this.files = new StaticFile(this.config.root, this.config, cache)
+    if (cache) this.bodies = new StaticBodyCache(cache.maxBytes, cache.maxFileSize)
     const pre = this.config.precompressed
     this.encodings = pre === true ? ['br', 'gzip'] : pre || []
   }
 
-  /** Um servidor por objeto de config (o contexto do plugin), criado uma vez. */
+  /** One server per config object (the plugin context), created once. */
   static for(config: StaticConfig): StaticServer {
     let server = StaticServer.#servers.get(config)
     if (!server) StaticServer.#servers.set(config, server = new StaticServer(config))
     return server
   }
 
-  /** `/assets/` -> `/assets`; `/` e vazio -> `''`. */
+  /**
+   * Configurations that are valid but serve less than they say, checked at `listen()`.
+   *
+   * @returns One message per problem, empty when there is none.
+   */
+  async warnings(): Promise<string[]> {
+    const { spa, fallthrough } = this.config
+    const found: string[] = []
+    const root = await this.files.realRoot()
+    if (root === undefined) found.push('Static root does not exist; every request will miss until it does')
+    else if (!(await stat(root)).isDirectory()) found.push('Static root is not a directory; every request will miss')
+    else if (spa && (await this.files.resolve(`/${spa}`)).type !== 'file') found.push(`Static \`spa\` file "${spa}" does not exist in the root; navigations will miss until it does`)
+    if (!fallthrough && this.prefix === '') found.push('Static `fallthrough: false` with prefix `/`: requests that match no route get the static 404/405')
+    return found
+  }
+
+  /** `/assets/` -> `/assets`; `/` and empty -> `''`. */
   static normalizePrefix(prefix = '/'): string {
     const trimmed = prefix.replace(/\/+$/, '')
     return trimmed === '' ? '' : trimmed.startsWith('/') ? trimmed : `/${trimmed}`
   }
 
   /**
-   * `Accept-Encoding` (RFC 9110 §12.5.3) lido uma vez: nome -> q. Cabeçalho
-   * ausente = mapa vazio (nenhuma variante comprimida é escolhida).
+   * Whether `pathname` is under the prefix. The plugin hook checks it before `handle()`,
+   * so a request outside the prefix allocates no `Promise`.
    */
-  static parseAcceptEncoding(header: string | undefined): Map<string, number> {
-    const accepted = new Map<string, number>()
-    if (header === undefined) return accepted
-    for (const item of header.split(',')) {
-      const [name = '', ...params] = item.trim().toLowerCase().split(';')
-      const qParam = params.map((p) => p.trim()).find((p) => p.startsWith('q='))
-      const key = name.trim()
-      if (!accepted.has(key)) accepted.set(key, qParam === undefined ? 1 : Number(qParam.slice(2)))
-    }
-    return accepted
-  }
-
-  /** O nome exato vence o `*`; `q=0` recusa. */
-  static acceptsEncoding(accepted: Map<string, number>, encoding: string): boolean {
-    const q = accepted.get(encoding) ?? accepted.get('*')
-    return q !== undefined && q > 0
+  owns(pathname: string): boolean {
+    const { prefix } = this
+    return pathname.startsWith(prefix) && (pathname.length === prefix.length || pathname.charCodeAt(prefix.length) === SLASH)
   }
 
   /**
-   * Resposta do arquivo, ou `undefined` para seguir às rotas/404. `routed`:
-   * uma rota do app casou com o pedido; então, mesmo com `fallthrough: false`,
-   * o plugin não responde 404/405/400/403, nem o redirect 301 de diretório,
-   * nem o fallback SPA e deixa a rota responder (um arquivo existente ainda
-   * vence a rota de mesmo caminho).
+   * File response, or `undefined` to go on to the routes/404. `routed`:
+   * an app route matched the request; then, even with `fallthrough: false`,
+   * the plugin does not answer 404/405/400/403, nor the directory 301 redirect,
+   * nor the SPA fallback, and lets the route answer (an existing file still
+   * beats the route with the same path).
    */
   async handle<R extends AsterResponse>(request: StaticRequest, response: R, routed = false): Promise<R | undefined> {
-    // Do alvo cru (não `request.url`, que colapsa `//` e corta em `;`).
+    // From the raw target (not `request.url`, which collapses `//` and cuts at `;`).
     const pathname = request.getPath()
     const query = request.getSearch()
-    if (pathname !== this.prefix && !pathname.startsWith(`${this.prefix}/`)) return undefined
+    if (!this.owns(pathname)) return undefined
     const fallthrough = this.config.fallthrough || routed
 
     const method = request.getMethod().toUpperCase()
@@ -102,15 +124,15 @@ export class StaticServer {
       return response
     }
 
-    const headers: Headers = request.getHeaders()
+    const headers: RequestHeaders = request.getHeaders()
     const rel = pathname.slice(this.prefix.length)
     let lookup = await this.files.resolve(rel)
     let fallback = false
 
-    // Rota casada: diretório/dotfile negado não sobrepõem a rota (só um arquivo existente vence).
+    // Matched route: a denied directory/dotfile does not override the route (only an existing file wins).
     if (routed && (lookup.type === 'directory' || lookup.type === 'forbidden')) return undefined
     if (lookup.type === 'directory') {
-      // Location a partir dos segmentos normalizados: `//host` nunca vira uma URL protocol-relative.
+      // Location built from the normalized segments: `//host` never becomes a protocol-relative URL.
       const location = `${[this.prefix, ...lookup.segments.map(encodeURIComponent)].join('/')}/`
       response.status(301).setHeader('Location', `${location}${query}`).send(`Redirecting to ${location}`)
       return response
@@ -128,24 +150,31 @@ export class StaticServer {
       response.status(400).send(HttpErrorBody.create(400, 'BAD_PATH', 'Malformed static file path'))
       return response
     }
-    const sent = lookup.type === 'file' ? await this.send(lookup, response, { method, headers, fallback }) : undefined
-    if (sent || fallthrough) return sent
+    if (lookup.type === 'file') {
+      const options = { method, headers, fallback }
+      let sent = await this.send(lookup, response, options)
+      if (!sent) {
+        // Replaced or removed since it was looked up (by a memoized lookup, up to `ttl` ago): one fresh look.
+        const fresh = await this.files.refresh(fallback ? `/${this.config.spa}` : rel, lookup.path)
+        if (fresh.type === 'file') sent = await this.send(fresh, response, options)
+      }
+      if (sent) return sent
+    }
+    if (fallthrough) return undefined
     response.status(404).send(HttpErrorBody.create(404, 'FILE_NOT_FOUND', `Unable to find file: ${pathname}`))
     return response
   }
 
-  /** SPA: pede HTML, último segmento sem extensão e nenhum segmento dotfile. */
-  protected isSpaNavigation(segments: string[], headers: Headers): boolean {
+  /** SPA: asks for HTML, last segment without an extension and no dotfile segment. */
+  protected isSpaNavigation(segments: string[], headers: RequestHeaders): boolean {
     if (!this.config.spa || !(headers.accept ?? '').includes('text/html')) return false
     return !segments.some((part) => part.startsWith('.')) && path.extname(segments.at(-1) ?? '') === ''
   }
 
-  /** Variante pré-comprimida aceita pelo cliente (ordem de preferência do servidor). */
-  protected async variant(file: Served, headers: Headers): Promise<{ file: Served, encoding?: PrecompressedEncoding }> {
+  /** Existing precompressed variant the client likes best (the server order breaks ties). */
+  protected async variant(file: Served, headers: RequestHeaders): Promise<ServedVariant> {
     if (this.encodings.length === 0) return { file }
-    const accepted = StaticServer.parseAcceptEncoding(headers['accept-encoding'])
-    for (const encoding of this.encodings) {
-      if (!StaticServer.acceptsEncoding(accepted, encoding)) continue
+    for (const encoding of AcceptEncoding.rank(headers['accept-encoding'], this.encodings)) {
       const found = await this.files.file(file.path + StaticServer.EXTENSION[encoding])
       if (found) return { file: found, encoding }
     }
@@ -153,39 +182,109 @@ export class StaticServer {
   }
 
   /**
-   * Abre o arquivo e confere (fstat) que é o mesmo inode verificado na
-   * resolução: o descritor aberto é o que vai no corpo, então trocar o
-   * symlink/arquivo depois do `realpath` não muda o que é servido.
-   * `undefined` se o arquivo sumiu ou foi trocado.
+   * Opens the file and checks (fstat) that it is the same inode verified during
+   * resolution: the open descriptor is the one that goes in the body, so swapping the
+   * symlink/file after `realpath` does not change what is served.
+   * `undefined` if the file disappeared or was swapped.
    */
-  protected async open(file: Served): Promise<{ fd: number, stat: Stats } | undefined> {
-    const fd = await StaticServer.#openFd(file.path, 'r').catch(() => undefined)
+  protected async open(file: Served): Promise<OpenedFile | undefined> {
+    const fd = await StaticFile.missing(StaticServer.#openFd(file.path, 'r'))
     if (fd === undefined) return undefined
-    const stat = await StaticServer.#fstatFd(fd).catch(() => undefined)
-    if (stat?.isFile() && stat.ino === file.stat.ino && stat.dev === file.stat.dev) return { fd, stat }
-    await StaticServer.#closeFd(fd)
-    return undefined
+    return this.owning(fd, async () => {
+      const stat = await StaticServer.#fstatFd(fd)
+      if (stat.isFile() && stat.ino === file.stat.ino && stat.dev === file.stat.dev) return { fd, stat }
+      await StaticServer.#closeFd(fd)
+      return undefined
+    })
   }
 
-  /** Envia `original` (ou uma variante); `undefined` se o arquivo sumiu entre a resolução e a abertura. */
-  protected async send<R extends AsterResponse>(original: Served, response: R, { method, headers, fallback = false }: StaticSendOptions): Promise<R | undefined> {
-    const { config } = this
-    let { file, encoding } = await this.variant(original, headers)
-    // GET e HEAD abrem o arquivo antes dos validadores: tamanho, ETag e corpo vêm do mesmo descritor.
-    let opened = await this.open(file)
-    // Variante sumiu/trocou entre variant() e open(): cai para o arquivo original sem compressão.
-    if (!opened && encoding) {
-      file = original
-      encoding = undefined
-      opened = await this.open(original)
+  /** Runs `work`, closing `fd` when it fails. */
+  protected async owning<T>(fd: number, work: () => T | Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      await StaticServer.#closeFd(fd)
+      throw error
     }
-    if (!opened) return undefined
-    const { stat } = opened
-    const strong = config.etag === 'strong'
-    const etag = config.etag ? StaticConditional.etag(stat, encoding ? `-${encoding}` : '', strong) : undefined
+  }
+
+  /**
+   * Cached body when the cache is on and the version matches; otherwise opens the
+   * file (same TOCTOU check as `open()`) and, if small enough, reads it whole from
+   * that descriptor into the cache. `undefined` if the file disappeared or was swapped.
+   */
+  protected async source(file: Served): Promise<StaticSource | undefined> {
+    const { bodies } = this
+    const cached = bodies?.get(file.path, file.stat)
+    if (cached) return cached
+    const opened = await this.open(file)
+    if (!opened || !bodies?.accepts(opened.stat.size)) return opened
+    const bytes = await this.owning(opened.fd, () => this.readWhole(opened.fd, opened.stat))
+    if (!bytes) return opened
+    await StaticServer.#closeFd(opened.fd)
+    const entry = { stat: opened.stat, bytes, blob: new Blob([bytes]) }
+    bodies.set(file.path, entry)
+    return entry
+  }
+
+  /** Whole file read from `fd` (positional), or `undefined` if its size changed meanwhile. */
+  protected async readWhole(fd: number, stat: Stats): Promise<Uint8Array | undefined> {
+    const buffer = new Uint8Array(stat.size)
+    let offset = 0
+    while (offset < buffer.length) {
+      const { bytesRead } = await StaticServer.#readFd(fd, buffer, offset, buffer.length - offset, offset)
+      if (bytesRead === 0) return undefined
+      offset += bytesRead
+    }
+    return buffer
+  }
+
+  /** Sends `original` (or a variant); `undefined` if the file disappeared between resolution and opening. */
+  protected async send<R extends AsterResponse>(original: Served, response: R, options: StaticSendOptions): Promise<R | undefined> {
+    const variant = await this.variant(original, options.headers)
+    let { encoding } = variant
+    // GET and HEAD open the file before the validators: size, ETag and body come from the same descriptor.
+    let source = await this.source(variant.file)
+    // Variant disappeared/changed between variant() and open(): falls back to the original uncompressed file.
+    if (!source && encoding) {
+      this.files.forget(variant.file.path)
+      encoding = undefined
+      source = await this.source(original)
+    }
+    if (!source) return undefined
+
+    const contentType = StaticContentType.of(path.extname(original.path), this.config.mimeTypes)
+    const { stat } = source
+    const filePath = encoding ? variant.file.path : original.path
+    const prepare = () => this.prepare(response, { filePath, stat, encoding, ...options })
+    if (!('fd' in source)) {
+      const range = prepare()
+      if (range) response.stream(this.slice(source, range, options.method), { contentType, length: range.end - range.start + 1 })
+      return response
+    }
+
+    const { fd } = source
+    // `setHeaders` is user code: the descriptor is closed when it throws.
+    const range = await this.owning(fd, prepare)
+    const empty = !range || range.end < range.start || options.method === 'HEAD'
+    if (empty) await StaticServer.#closeFd(fd)
+    if (range) {
+      // Read through the descriptor that was checked, not `Bun.file(path)`, which would open the path again.
+      // HEAD: same headers as the GET (`length` is explicit), without opening a stream.
+      const body = empty ? new Blob([]) : createReadStream('', { fd, ...range, autoClose: true })
+      response.stream(body, { contentType, length: range.end - range.start + 1 })
+    }
+    return response
+  }
+
+  /**
+   * Status and headers of the response. Returns the (inclusive) bytes to send, or
+   * `undefined` when the response is already complete (304, 412 or 416).
+   */
+  protected prepare(response: AsterResponse, { filePath, stat, encoding, headers, fallback }: StaticPrepareOptions): ByteRange | undefined {
+    const { config } = this
+    const etag = config.etag ? StaticConditional.etag(stat, encoding ? `-${encoding}` : '', config.etag === 'strong') : undefined
     const validators = { etag, mtime: config.lastModified ? stat.mtime : undefined }
-    const contentType = MimeTypes.withCharset(MimeTypes.lookup(path.extname(original.path), config.mimeTypes))
-    const close = async () => { await StaticServer.#closeFd(opened.fd) }
 
     if (this.encodings.length > 0) {
       const vary = response.getHeader('Vary')
@@ -193,19 +292,17 @@ export class StaticServer {
     }
     if (etag) response.setHeader('ETag', etag)
     if (config.cacheControl) response.setHeader('Cache-Control', this.cacheControl(fallback))
-    // Antes dos 412/304: um 304 leva os mesmos Cache-Control/Expires/Vary/CORS do 200 (RFC 9110 §15.4.5).
-    config.setHeaders?.(response, file.path, stat)
+    // Before the 412/304: a 304 carries the same Cache-Control/Expires/Vary/CORS as the 200 (RFC 9110 §15.4.5).
+    config.setHeaders?.(response, filePath, stat)
 
     if (StaticConditional.preconditionFailed(headers, validators)) {
-      await close()
       response.status(412).send(HttpErrorBody.create(412, 'PRECONDITION_FAILED', 'Precondition failed'))
-      return response
+      return undefined
     }
     if (StaticConditional.isFresh(headers, validators)) {
-      await close()
-      // 304 só leva os metadados de cache (§15.4.5): o core serializa corpo nulo sem Content-Type/Length.
+      // A 304 only carries the cache metadata (§15.4.5): the core serializes a null body without Content-Type/Length.
       response.notModified()
-      return response
+      return undefined
     }
 
     if (encoding) response.setHeader('Content-Encoding', encoding)
@@ -217,42 +314,28 @@ export class StaticServer {
       : { type: 'none' as const }
 
     if (range.type === 'unsatisfiable') {
-      await close()
       response.status(416).setHeader('Content-Range', StaticRange.contentRange(stat.size))
         .send(HttpErrorBody.create(416, 'RANGE_NOT_SATISFIABLE', 'Requested range not satisfiable'))
-      return response
+      return undefined
     }
-    if (range.type === 'range') {
-      response.status(206).setHeader('Content-Range', StaticRange.contentRange(stat.size, range))
-      response.stream(await this.body(opened.fd, range.start, range.end, method), { contentType, length: range.end - range.start + 1 })
-      return response
+    if (range.type === 'none') {
+      response.status(200)
+      return { start: 0, end: stat.size - 1 }
     }
-    response.status(200).stream(await this.body(opened.fd, 0, stat.size - 1, method), { contentType, length: stat.size })
-    return response
+    response.status(206).setHeader('Content-Range', StaticRange.contentRange(stat.size, range))
+    return { start: range.start, end: range.end }
   }
 
-  /** `Cache-Control`: o fallback SPA usa `spaCacheControl` (o shell HTML nunca é `immutable`). */
-  protected cacheControl(fallback: boolean): string {
+  /** `Cache-Control`: the SPA fallback uses `spaCacheControl` (the HTML shell is never `immutable`). */
+  protected cacheControl(fallback = false): string {
     if (fallback) return this.config.spaCacheControl ?? 'no-cache'
     const maxAge = Math.floor(this.config.maxAge ?? 0)
     return `public, max-age=${maxAge}${this.config.immutable && maxAge > 0 ? ', immutable' : ''}`
   }
 
-  /**
-   * Corpo `[start, end]` (inclusivo) lido do descritor já aberto (Node e Bun),
-   * fechado no fim/abort do stream. Arquivo vazio: `Blob` vazio.
-   * Core round 2: o `ResponseStream.ready()` já trata `Bun.file().slice()`,
-   * mas o plugin lê pelo fd de propósito: `Bun.file(path)` reabriria o
-   * arquivo pelo nome depois da checagem ino/dev de `open()` (TOCTOU de
-   * symlink/troca de arquivo), e o caminho por fd é o mesmo em todos os runtimes.
-   */
-  protected async body(fd: number, start: number, end: number, method = 'GET'): Promise<StreamBody> {
-    // HEAD: mesmos cabeçalhos do GET (o `length` é explícito); o core descarta o
-    // corpo via `asHead()`, então o fd é fechado já, sem abrir stream.
-    if (end < start || method === 'HEAD') {
-      await StaticServer.#closeFd(fd)
-      return new Blob([])
-    }
-    return createReadStream('', { fd, start, end, autoClose: true })
+  /** Bytes `[start, end]` of a cached body; empty on HEAD and for an empty file. */
+  protected slice(cached: CachedBody, { start, end }: ByteRange, method: string): Blob {
+    if (end < start || method === 'HEAD') return new Blob([])
+    return start === 0 && end === cached.bytes.length - 1 ? cached.blob : new Blob([cached.bytes.subarray(start, end + 1)])
   }
 }

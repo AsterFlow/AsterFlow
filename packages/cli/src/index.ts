@@ -5,12 +5,13 @@ import { runAdd } from './commands/add'
 import { runGenerate } from './commands/generate'
 import { runInit } from './commands/init'
 import { runList } from './commands/list'
+import { CLI_VERSION } from './helpers/npmVersion'
 import { ADAPTER_IDS } from './registry/adapters'
-import { TEMPLATE_IDS } from './registry/templates'
+import { pluginCatalog } from './registry/catalog/PluginCatalog'
 
 // Wrapped in an async IIFE (no top-level `await`) so this also builds to
 // CommonJS - `dist/cjs/index.cjs` is what the published `bin` entry runs,
-// and esbuild's cjs output format doesn't support top-level await at all.
+// and CommonJS doesn't support top-level await at all.
 void (async () => {
   await yargs(hideBin(process.argv))
     .scriptName('asterflow')
@@ -32,11 +33,15 @@ void (async () => {
         })
         .option('plugins', {
           type: 'string',
-          describe: 'Comma-separated plugin ids, e.g. fs,multipart'
+          describe: `Comma-separated plugin ids (dependencies are added automatically): ${pluginCatalog.ids.join(', ')}`
         })
         .option('routes', {
           type: 'string',
-          describe: `Comma-separated route template ids to scaffold, or "none" (${TEMPLATE_IDS.join(', ')})`
+          describe: `Comma-separated example route ids to scaffold, or "none" (${pluginCatalog.allExamples().map((example) => example.id).join(', ')})`
+        })
+        .option('examples', {
+          type: 'boolean',
+          describe: 'Scaffold example routes for the selected plugins (default: yes; --no-examples to skip)'
         })
         .option('install', {
           type: 'boolean',
@@ -67,6 +72,7 @@ void (async () => {
           adapter: argv.adapter,
           plugins: argv.plugins,
           routes: argv.routes,
+          examples: argv.examples,
           install: argv.skipInstall ? false : argv.install,
           git: argv.git,
           packageManager,
@@ -75,13 +81,26 @@ void (async () => {
       }
     )
     .command(
-      'add <names>',
-      'Add one or more plugins to the current project',
+      'add <names..>',
+      'Add one or more plugins (and their example routes) to the current project',
       (cmdYargs) => cmdYargs
         .positional('names', {
           type: 'string',
-          describe: 'Comma-separated plugin names, e.g. fs,multipart',
+          array: true,
+          describe: 'Plugin names, comma- or space-separated, e.g. cors,jwt or cors jwt',
           demandOption: true
+        })
+        .option('examples', {
+          type: 'boolean',
+          describe: 'Write example routes for the added plugins (default: yes; never overwrites existing files)'
+        })
+        .option('dry-run', {
+          type: 'boolean',
+          describe: 'Show what would change without writing anything'
+        })
+        .option('install', {
+          type: 'boolean',
+          describe: 'Install the added packages (default: yes)'
         })
         .option('directory', {
           alias: 'C',
@@ -89,18 +108,18 @@ void (async () => {
           describe: 'Project directory (defaults to the current directory)'
         }),
       async (argv) => {
-        await runAdd({ names: argv.names, directory: argv.directory })
+        await runAdd({ names: argv.names, directory: argv.directory, examples: argv.examples, dryRun: argv.dryRun, install: argv.install })
       }
     )
     .command(
       'list',
-      'List available plugins',
-      () => {},
-      () => runList()
+      'List available plugins, their categories and example routes',
+      (cmdYargs) => cmdYargs.option('json', { type: 'boolean', describe: 'Print as JSON' }),
+      (argv) => runList({ json: argv.json })
     )
     .command(
       'generate [directory]',
-      'Generate the static route manifest consumed by @asterflow/fs (fs-routing)',
+      'Generate the static route manifest (@asterflow/fs)',
       (cmdYargs) => cmdYargs
         .positional('directory', {
           type: 'string',
@@ -115,13 +134,27 @@ void (async () => {
           alias: 'w',
           type: 'boolean',
           describe: 'Regenerate whenever a file under the routes directory changes'
+        })
+        .option('types', {
+          type: 'boolean',
+          describe: 'Experimental: also generate the JSON Schema of every response (routes.types.gen.ts) from the handler types'
+        })
+        .option('check', {
+          type: 'boolean',
+          describe: 'Exit with 1 when a generated file is missing or stale (CI), without writing'
+        })
+        .option('tsconfig', {
+          type: 'string',
+          describe: 'tsconfig used by --types (defaults to the nearest tsconfig.json)'
         }),
       async (argv) => {
-        await runGenerate({ directory: argv.directory, out: argv.out, watch: argv.watch })
+        await runGenerate({ directory: argv.directory, out: argv.out, watch: argv.watch, types: argv.types, check: argv.check, tsconfig: argv.tsconfig })
       }
     )
     .demandCommand(1, 'Specify a command: init, add, list or generate')
     .strict()
+    // Explicit: yargs would read dist/cjs/package.json, which has no version.
+    .version(CLI_VERSION)
     .help()
     .alias('help', 'h')
     .parse()

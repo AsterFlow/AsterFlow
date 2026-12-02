@@ -1,18 +1,6 @@
-/** Atributos de `AsterResponse.setCookie(name, value, options)` (RFC 6265bis §4.1). */
-export interface CookieOptions {
-  domain?: string
-  path?: string
-  /** Segundos (inteiro). `0` ou negativo expira o cookie. */
-  maxAge?: number
-  expires?: Date
-  httpOnly?: boolean
-  secure?: boolean
-  sameSite?: 'Strict' | 'Lax' | 'None'
-  partitioned?: boolean
-  priority?: 'Low' | 'Medium' | 'High'
-}
+import type { CookieOptions } from '../types/cookie'
 
-/** Erro de validação de um cookie (nome, valor ou atributos inválidos). */
+/** Validation error of a cookie (invalid name, value or attributes). */
 export class CookieError extends TypeError {
   constructor(message: string) {
     super(message)
@@ -20,22 +8,22 @@ export class CookieError extends TypeError {
   }
 }
 
-/** Serializa e valida linhas `Set-Cookie`. */
+/** Serializes and validates `Set-Cookie` lines. */
 export class CookieSerializer {
-  /** `token` da RFC 9110 §5.6.2. */
+  /** RFC 9110 §5.6.2 `token`. */
   static readonly TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-  /** `cookie-octet` da RFC 6265 §4.1.1 (sem aspas externas). */
+  /** RFC 6265 §4.1.1 `cookie-octet` (without outer quotes). */
   static readonly VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/
-  /** Valor de atributo: sem `;` nem caracteres de controle. */
-  // eslint-disable-next-line no-control-regex -- é justamente o que a regra rejeita
+  /** Attribute value: no `;` and no control characters. */
+  // eslint-disable-next-line no-control-regex -- that is exactly what the rule rejects
   static readonly ATTRIBUTE = /^[^\x00-\x1F\x7F;]*$/
 
-  /** Chave de identidade de uma linha: `(nome, domínio, path)`. */
+  /** Identity key of a line: `(name, domain, path)`. */
   static key(name: string, options: CookieOptions = {}): string {
     return `${name}|${options.domain?.toLowerCase() ?? ''}|${options.path ?? ''}`
   }
 
-  /** Linha `Set-Cookie` completa; lança `CookieError` para entrada inválida. */
+  /** Full `Set-Cookie` line; throws `CookieError` for invalid input. */
   static serialize(name: string, value: string, options: CookieOptions = {}): string {
     if (!CookieSerializer.TOKEN.test(name)) throw new CookieError(`Invalid cookie name: ${JSON.stringify(name)}`)
     const quoted = value.length >= 2 && value.startsWith('"') && value.endsWith('"')
@@ -66,7 +54,7 @@ export class CookieSerializer {
     return parts.join('; ')
   }
 
-  /** Regras dos prefixos `__Secure-` e `__Host-` (RFC 6265bis §4.1.3), sem diferenciar caixa. */
+  /** Rules of the `__Secure-` and `__Host-` prefixes (RFC 6265bis §4.1.3), case-insensitive. */
   private static checkPrefix(name: string, options: CookieOptions): void {
     const lower = name.toLowerCase()
     if (lower.startsWith('__secure-') && !options.secure) throw new CookieError(`Cookie "${name}" requires Secure`)

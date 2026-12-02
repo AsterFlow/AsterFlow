@@ -1,0 +1,58 @@
+# Changelog
+
+All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSIONING.md), and the code for every breaking change is in the [migration guide](docs/migration/2.x-to-3.0.md).
+
+## 3.0.0-beta.0
+
+Published with the npm tag `next`.
+
+### Breaking
+
+**Routes and schemas**
+
+- `new Method(verb, { ... })`, `Method.create`, `new Router({ methods })`, `Router.create`, `Router.builder`, `app.method` and `app.router` were replaced by one chain: `new Method({ path }).type().use().schema().handler()`. The old forms throw an error with the replacement.
+- The steps of `Method`, `Router`, `Middleware` and `Plugin` return a new object. Ignoring the result loses the step.
+- Middleware values are arguments of the handler (`({ userId })`), not `middleware.userId`. `schema` is the parsed value.
+- The state of a route is read with `RouteInspector.inspect(route)`.
+- `@caeljs/tsh` was replaced by `c` of [`kfg`](https://www.npmjs.com/package/kfg). `zod` and `kfg` are optional peer dependencies.
+- Reminist 2.0: a dynamic segment and one that accepts anything cannot share a parent (`/files/:name` and `/files/*`). Registering the same verb and path twice throws.
+- A folder or segment in parentheses is a group and is not part of the URL.
+- `@asterflow/url-parser` was replaced by `url-ast` 5.
+
+**Errors, bodies and responses**
+
+- Every error is `{ error, code, message, details? }`. Validation issues are in `details.issues` and the 404 code is `ROUTE_NOT_FOUND`.
+- A handler that throws answers 500 instead of 400, and the reason is hidden in production.
+- Bodies are limited to 1 MiB (`maxBodyBytes`), parsed by `Content-Type` on every adapter, and malformed ones answer `400 INVALID_BODY`.
+- A handler that returns nothing sends an empty body. Null-body statuses send no body and no default `Content-Type`.
+- `response.setCookie` throws for invalid names, values and attributes.
+
+**Application and plugins**
+
+- Plugin hooks and `.extends()` receive one object. `onRequest` also runs when no route matched, and before the body is read.
+- `AsterFlow` has one type parameter. `app.plugins` and `app.middlewares` were removed: use `app.plugin(plugin)`.
+- The application clones the driver: use `app.driver`. A second `listen()` without `close()` throws.
+- `asterflow` is a peer dependency of every plugin.
+- multipart has a limit of 50 MiB for the whole body, and `validateFields`, `errorResponse` and `MultipartParser#validateFile` were removed.
+- fs: the loose functions moved to the `FsRoutes` class, and the generated manifest registers itself. An application without `path`, `routes` or a manifest does not start.
+- CLI: it is only a command. The programmatic exports were removed. Through npm, pnpm or yarn, `init` creates a Node project that does not need Bun.
+
+### Added
+
+- 13 plugins: `auth`, `compression`, `cookie`, `cors`, `csrf`, `helmet`, `http-proxy`, `jwt`, `openapi`, `rate-limit`, `session`, `static` and `websocket`.
+- zod 4, next to zod 3.25.67 or later, and `SchemaValidator` for plugins.
+- `app.close()`, with a waiting time, and the hooks `onSend`, `onFinal`, `beforeClose` and `onClose`.
+- Streaming of requests and responses on the four adapters, `HEAD` from the `GET` route, the `all` verb and `app.matchRoute()`.
+- Mixins, to change a framework class for one application.
+- `asterflow init` with a choice of plugins, `add`, `list`, `generate --check`, and the experimental `generate --types`.
+- OpenAPI 3.1 from zod 3, zod 4 and kfg schemas.
+
+### Security
+
+- One request can no longer stop the URL parser (`url-ast` 5).
+- The middlewares of a route also protect it when http-proxy or websocket answers it.
+- A validation error never repeats what the client sent.
+- An authentication strategy that returns `null`, `undefined` or `false` as the user is always a failure.
+- A deleted session is not recreated by a late write.
+- http-proxy checks the TLS certificate against the target host.
+- The generated projects refuse missing and placeholder secrets.

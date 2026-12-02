@@ -1,12 +1,14 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- valores usados apenas pelo tstyche */
+/* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 
 import {
   Middleware,
   Method,
   Router,
   type MiddlewareNext,
-  type MiddlewareOutput
+  RouteInspector,
+  type PropsOf
 } from '@asterflow/router'
+import type { MiddlewareOutput } from '../packages/router/src/types/middleware'
 import type { Responders } from '@asterflow/response'
 import { describe, expect, test } from 'tstyche'
 
@@ -27,6 +29,13 @@ describe('Middleware', () => {
     expect<MiddlewareNext>().type.toBeCallableWith({ user: { id: 1 } })
   })
 
+  test('only next() and a response are a result', () => {
+    expect(Middleware).type.not.toBeConstructableWith({ name: 'deny', onRun: () => ({ status: 401, error: 'UNAUTHORIZED' }) })
+    expect(Middleware).type.not.toBeConstructableWith({ name: 'deny', onRun: () => ({ user: 1 }) })
+    expect(new Middleware({ name: 'branches', onRun: ({ next, response }) => Math.random() > 0.5 ? next({ user: 1 }) : response.unauthorized({ code: 'x' }) }))
+      .type.toBeAssignableTo<Middleware<Responders, 'branches', { user: number }, any>>()
+  })
+
   test('two middlewares merge their contexts', () => {
     const first = new Middleware<Responders, 'first', { first: number }>({
       name: 'first',
@@ -44,7 +53,7 @@ describe('Middleware', () => {
       path: '/merged',
       use: [first, second]
     }).handler(({ first: a, second: b, response }) => response.success({ a, b }))
-    type Arg = Parameters<ReturnType<typeof route.getHandler>>[0]
+    type Arg = Parameters<PropsOf<typeof route>['handler']>[0]
 
     expect<Arg['first']>().type.toBe<number>()
     expect<Arg['second']>().type.toBe<number>()
@@ -53,6 +62,6 @@ describe('Middleware', () => {
   test('Router keeps the middleware tuple', () => {
     const router = new Router({ path: '/api', use: [auth] })
 
-    expect(router.middlewares).type.toBe<readonly [typeof auth]>()
+    expect(RouteInspector.inspect(router).middlewares).type.toBe<readonly [typeof auth]>()
   })
 })

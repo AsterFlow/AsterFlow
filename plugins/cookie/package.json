@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/cookie",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Typed cookie parsing and signed cookies for AsterFlow requests and responses.",
   "keywords": [
     "asterflow",
@@ -37,13 +37,15 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/request": "workspace:../../packages/request",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "@asterflow/adapter": "workspace:../../packages/adapter",
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

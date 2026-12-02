@@ -3,14 +3,14 @@ import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
 import { JWT, JWTError, jwtPlugin, type JWTPluginConfig } from '../plugins/jwt/src/index'
 import defaultExport from '../plugins/jwt/src/index'
 
 const SECRET = 'plugin-test-secret-with-at-least-32-bytes'
 const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const signer = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })
-/** Sem `expiresIn` padrão: o `exp` do payload vale. */
+/** No default `expiresIn`: the payload's `exp` applies. */
 const rawSigner = new JWT({ secret: SECRET })
 
 type App = ReturnType<typeof makeApp>
@@ -53,21 +53,32 @@ describe('plugin shape and lifecycle', () => {
     expect(defaultExport).toBe(jwtPlugin)
     expect(jwtPlugin.name).toBe('jwt')
     const route = new Method({ path: '/x' }).jwt({ scopes: ['read'], optional: true })
-    expect(route.extensions.jwt).toEqual({ scopes: ['read'], optional: true })
-    expect(new Method({ path: '/y' }).jwt().extensions.jwt).toEqual({})
+    expect(RouteInspector.inspect(route).extensions.jwt).toEqual({ scopes: ['read'], optional: true })
+    expect(RouteInspector.inspect(new Method({ path: '/y' }).jwt()).extensions.jwt).toEqual({})
     expect(() => new Method({ path: '/z' }).jwt({ scopes: ['bad scope'] })).toThrow(TypeError)
   })
 
-  test('app.jwt is the instance used by the guard and plugins.jwt', async () => {
+  test('pathless new Method().type().jwt() mounted like @asterflow/fs', async () => {
+    const route = new Method().type(Method.GET).jwt().handler(({ request, response }) => response.success({ sub: request.jwt.sub ?? null }))
+    RouteInspector.mount(route, '/fs-me')
+    const app = makeApp({ secret: SECRET }, route)
+    await listen(app)
+    expect((await call(app, '/fs-me')).getStatus()).toBe(401)
+    expect((await call(app, '/fs-me', bearer(await signer.sign({ sub: 'fs' })))).getStatus()).toBe(200)
+  })
+
+  test('app.jwt is the instance used by the guard; the config never reaches the handler plugins', async () => {
     let seen: unknown
     const app = makeApp({ secret: SECRET }, new Method({ path: '/p' }).handler((args) => {
-      seen = (args as unknown as { plugins: { jwt: unknown } }).plugins.jwt
+      seen = args.plugins
       return args.response.success({})
     }))
     expect(app.jwt).toBeInstanceOf(JWT)
     await listen(app)
     await call(app, '/p')
-    expect(seen).toBe(app.jwt)
+    expect(JSON.stringify(seen)).not.toContain(SECRET)
+    for (const key of ['secret', 'cookie', 'realm', 'jwt']) expect(seen).not.toHaveProperty(key)
+    expect(app.plugin(jwtPlugin)?.jwt).toBe(app.jwt)
     const token = await app.jwt.sign({ sub: 'self' }, { expiresIn: 60 })
     expect((await app.jwt.verify(token)).payload.sub).toBe('self')
     expect(makeApp().jwt).not.toBe(app.jwt)
@@ -82,7 +93,7 @@ describe('plugin shape and lifecycle', () => {
     expect(error).toBeInstanceOf(JWTError)
     expect(error).toMatchObject({ code: 'KEY_INVALID' })
     expect((error as Error).message).toContain('/me')
-    // Sem rotas protegidas, nenhuma chave é exigida.
+    // Without protected routes, no key is required.
     await listen(makeApp({}, new Method({ path: '/open' }).handler(({ response }) => response.success({}))))
     await listen(makeApp({ secret: SECRET }, echo('/me')))
   })
@@ -160,13 +171,18 @@ describe('guard', () => {
   })
 
   test('authorize and per-route verify options', async () => {
-    expect((await call(app, '/role', bearer(await signer.sign({ role: 'admin' })))).getStatus()).toBe(200)
+    const allowed = await call(app, '/role', bearer(await signer.sign({ role: 'admin' })))
+    expect(allowed.getStatus()).toBe(200)
+    expect(allowed.getHeader('Cache-Control')).toBe('private')
     const forbidden = await call(app, '/role', bearer(await signer.sign({ role: 'user' })))
     expect(forbidden.getStatus()).toBe(403)
     expect(forbidden.body).toMatchObject({ code: 'FORBIDDEN' })
 
     logs.error.mockClear()
-    expect((await call(app, '/boom', bearer(await signer.sign({})))).getStatus()).toBe(403)
+    const boom = await call(app, '/boom', bearer(await signer.sign({})))
+    expect(boom.getStatus()).toBe(500)
+    expect(boom.body).toMatchObject({ code: 'INTERNAL' })
+    expect(boom.getHeader('Cache-Control')).toBe('no-store')
     expect(logs.error).toHaveBeenCalledTimes(1)
 
     expect((await call(app, '/aud', bearer(await signer.sign({ aud: 'billing' })))).getStatus()).toBe(200)
@@ -181,7 +197,7 @@ describe('guard', () => {
   })
 
   test('a guarded OPTIONS route is enforced even for a CORS preflight', async () => {
-    // Preflight é trabalho do plugin de CORS; `.jwt()` explícito numa rota OPTIONS vale sempre.
+    // Preflight is the CORS plugin's job; an explicit `.jwt()` on an OPTIONS route always applies.
     expect((await call(app, '/cors', { 'access-control-request-method': 'GET' }, 'OPTIONS')).getStatus()).toBe(401)
     expect((await call(app, '/cors', {}, 'OPTIONS')).getStatus()).toBe(401)
     expect((await call(app, '/cors', bearer(await signer.sign({})), 'OPTIONS')).getStatus()).toBe(200)
@@ -214,7 +230,7 @@ describe('transports and failures', () => {
     const fetch = (async () => new Response('down', { status: 500 })) as unknown as typeof globalThis.fetch
     const app = makeApp({ jwks: 'https://issuer.test/jwks', jwksOptions: { fetch } }, echo('/me'))
     await listen(app)
-    // Token ES256 qualquer: o alg precisa estar na allowlist do JWKS para chegar à busca.
+    // Any ES256 token: the alg must be in the JWKS allowlist to reach the lookup.
     const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair
     const esToken = await new JWT({ privateKey: pair.privateKey, algorithm: 'ES256' }).sign({ exp: 2 ** 40 })
     const response = await call(app, '/me', bearer(esToken))
@@ -232,13 +248,13 @@ describe('transports and failures', () => {
     await listen(app)
     const good = await signer.sign({ iss: 'iss', aud: 'billing' })
     expect((await call(app, '/billing', bearer(good))).getStatus()).toBe(200)
-    // `issuer` do plugin continua valendo numa rota que só define `audience`.
+    // The plugin's `issuer` still applies on a route that only sets `audience`.
     expect((await call(app, '/billing', bearer(await signer.sign({ iss: 'evil', aud: 'billing' })))).getStatus()).toBe(401)
     expect((await call(app, '/billing', bearer(await signer.sign({ iss: 'iss', aud: 'other' })))).getStatus()).toBe(401)
 
     const cookie = `access_token=${good}`
     expect((await call(app, '/billing', { cookie })).getStatus()).toBe(200)
-    // O header tem precedência: inválido ou malformado não cai para o cookie válido.
+    // The header takes precedence: invalid or malformed does not fall back to the valid cookie.
     expect((await call(app, '/billing', { authorization: 'Bearer bad.token.x', cookie })).getStatus()).toBe(401)
     expect((await call(app, '/billing', { authorization: 'Bearer a b', cookie })).getStatus()).toBe(400)
   })

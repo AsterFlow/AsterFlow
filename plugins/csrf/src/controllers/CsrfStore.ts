@@ -1,35 +1,25 @@
-import type { ResolvedCsrfSettings } from './CsrfSettings'
+import type { ResolvedCsrfSettings } from '../types/csrfSettings'
+import type { CsrfAppState, CsrfWarnLogger } from '../types/csrfStore'
 import { CsrfError } from './CsrfError'
 
-/** Parte do logger usada pelo plugin. @internal */
-export interface CsrfWarnLogger {
-  warn(message: string): void
-}
-
-/** Registro único por app: config resolvida + logger. @internal */
-export interface CsrfAppState {
-  readonly settings: ResolvedCsrfSettings
-  readonly logger: CsrfWarnLogger
-}
-
 /**
- * Estado fora das instâncias (WeakMaps): config por app (nos prototypes das
- * classes compiladas, como o `CookieStore`) e a linha `Set-Cookie` pendente
- * de cada resposta. Resposta e token da requisição ficam em `request.locals`.
+ * State outside the instances (WeakMaps): config per app (on the prototypes of the
+ * compiled classes, like `CookieStore`) and the pending `Set-Cookie` line
+ * of each response. The response and the request token live in `request.locals`.
  *
- * @internal Não exportado pelo pacote.
+ * @internal Not exported by the package.
  */
 export class CsrfStore {
   static readonly #states = new WeakMap<object, CsrfAppState>()
   static readonly #cookies = new WeakMap<object, string>()
 
-  /** Liga a config (e o logger do app, para avisos em runtime) aos prototypes compilados. */
+  /** Binds the config (and the app logger, for runtime warnings) to the compiled prototypes. */
   static install(settings: ResolvedCsrfSettings, logger: CsrfWarnLogger, ...prototypes: object[]): void {
     const state: CsrfAppState = { settings, logger }
     for (const prototype of prototypes) CsrfStore.#states.set(prototype, state)
   }
 
-  /** Registro (config + logger) do app que criou `target`, ou `undefined` fora de um app com o plugin. */
+  /** Record (config + logger) of the app that created `target`, or `undefined` outside an app with the plugin. */
   static record(target: object): CsrfAppState | undefined {
     for (let proto = Object.getPrototypeOf(target) as object | null; proto; proto = Object.getPrototypeOf(proto) as object | null) {
       const state = CsrfStore.#states.get(proto)
@@ -38,7 +28,7 @@ export class CsrfStore {
     return undefined
   }
 
-  /** Config do app que criou `target`, ou `undefined` fora de um app com o plugin. */
+  /** Config of the app that created `target`, or `undefined` outside an app with the plugin. */
   static state(target: object): ResolvedCsrfSettings | undefined {
     return CsrfStore.record(target)?.settings
   }

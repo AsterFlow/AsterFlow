@@ -1,31 +1,11 @@
-import { AuthErrorCodes, type AuthFailureCode } from '../types/auth'
+import { AuthErrorCodes } from './authErrorCodes'
+import type { AuthFailureCode } from '../types/auth'
 import { AuthError } from './AuthError'
-
-/** Nenhuma credencial desta estratégia na requisição: tenta a próxima. */
-export interface AuthSkip {
-  status: 'skip'
-}
-
-/** Credencial presente e válida. Sem `roles`/`scopes`, o guard usa `user.roles`/`user.scopes` se forem arrays. */
-export interface AuthPass<User> {
-  status: 'success'
-  user: User
-  roles?: readonly string[]
-  scopes?: readonly string[]
-}
-
-/** Credencial presente e rejeitada. `cause` só vai para o log, nunca para a resposta. */
-export interface AuthFail {
-  status: 'fail'
-  code: AuthFailureCode
-  cause?: unknown
-}
-
-export type AuthOutcome<User> = AuthSkip | AuthPass<User> | AuthFail
+import type { AuthFail, AuthOutcome, AuthPass, AuthSkip } from '../types/result'
 
 /**
- * Gravidade de cada falha: quando várias estratégias falham, vence a mais
- * grave (indisponibilidade/bug antes de requisição malformada, antes de credencial ruim).
+ * Severity of each failure: when several strategies fail, the most severe
+ * wins (unavailability/bug before malformed request, before a bad credential).
  */
 const SEVERITY: Readonly<Record<AuthFailureCode, number>> = {
   UNAVAILABLE: 4,
@@ -35,7 +15,7 @@ const SEVERITY: Readonly<Record<AuthFailureCode, number>> = {
   TOKEN_INVALID: 1
 }
 
-/** Construtores do resultado de `AuthStrategy.authenticate`. */
+/** Builders of the `AuthStrategy.authenticate` result. */
 export class AuthResult {
   static skip(): AuthSkip {
     return { status: 'skip' }
@@ -45,25 +25,55 @@ export class AuthResult {
     return { status: 'success', user, ...extra }
   }
 
+  /**
+   * Result of a user lookup: `success`, or `fail('TOKEN_INVALID')` when nobody was
+   * found (`null`, `undefined` or `false`, whatever the database client returns).
+   */
+  static fromUser<User>(user: User | null | undefined | false, extra?: { roles?: readonly string[], scopes?: readonly string[] }): AuthPass<User> | AuthFail {
+    return AuthResult.isUser(user) ? AuthResult.success(user, extra) : AuthResult.fail(AuthErrorCodes.TOKEN_INVALID)
+  }
+
+  /** `false` for `null`, `undefined` and `false`: none of them is ever an authenticated user. */
+  static isUser<User>(user: User | null | undefined | false): user is User {
+    return user !== null && user !== undefined && user !== false
+  }
+
+  /**
+   * Checks what a strategy really returned, so a custom one cannot authenticate nobody:
+   * a `success` without a user becomes `TOKEN_INVALID`, and anything that is not one of
+   * the three outcomes (a forgotten `return`, a typo in `status`) becomes `INTERNAL`.
+   */
+  static checked(result: AuthOutcome<unknown>): AuthOutcome<unknown> {
+    switch (result?.status) {
+    case 'skip':
+    case 'fail':
+      return result
+    case 'success':
+      return AuthResult.isUser(result.user) ? result : AuthResult.fail(AuthErrorCodes.TOKEN_INVALID)
+    default:
+      return AuthResult.fail(AuthErrorCodes.INTERNAL, new TypeError('authenticate() must return AuthResult.skip(), AuthResult.success(user) or AuthResult.fail(code)'))
+    }
+  }
+
   static fail(code: AuthFailureCode, cause?: unknown): AuthFail {
     return cause === undefined ? { status: 'fail', code } : { status: 'fail', code, cause }
   }
 
   /**
-   * Falha a partir de uma exceção: `AuthError` com código de falha mantém o
-   * código; qualquer outra coisa é bug do servidor (`INTERNAL`, 500 logado).
+   * Failure from an exception: an `AuthError` with a failure code keeps the
+   * code; anything else is a server bug (`INTERNAL`, logged 500).
    */
   static fromError(error: unknown): AuthFail {
     if (error instanceof AuthError && Object.hasOwn(SEVERITY, error.code)) return AuthResult.fail(error.code as AuthFailureCode, error)
     return AuthResult.fail(AuthErrorCodes.INTERNAL, error)
   }
 
-  /** `true` se a falha indica problema do servidor (vai para o log de erro). */
+  /** `true` if the failure indicates a server problem (goes to the error log). */
   static isServerFailure(result: AuthFail): boolean {
     return SEVERITY[result.code] === SEVERITY.INTERNAL
   }
 
-  /** A falha mais grave das duas (empate: a primeira). */
+  /** The more severe of the two failures (tie: the first). */
   static worst(current: AuthFail | undefined, next: AuthFail): AuthFail {
     return current && SEVERITY[current.code] >= SEVERITY[next.code] ? current : next
   }

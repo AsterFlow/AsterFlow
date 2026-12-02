@@ -2,37 +2,36 @@ import path from 'node:path'
 import { Readable, pipeline, type Transform } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import zlib from 'node:zlib'
-import type { HookRoute, PluginLogger } from '@asterflow/plugin'
+import { assertKnownOptions, mergeDefined, type HookRoute, type PluginLogger } from '@asterflow/plugin'
 import type { AnyAsterRequest } from '@asterflow/request'
-import { ResponseStream, type AsterResponse, type StreamBody } from '@asterflow/response'
+import { AcceptEncoding, MimeTypes, OutgoingHeaders, ResponseStream, type AsterResponse, type OutgoingResponse, type StreamBody } from '@asterflow/response'
 import type { CompressionOptions, Encoding, RouteCompressionOptions } from '../types/compression'
-import { AcceptEncoding } from './AcceptEncoding'
+import type { BufferCompressor, EncodeContext, Options, ResolvedOptions, SyncBufferCompressor, ZlibParams } from '../types/compressor'
 import { CompressibleType } from './CompressibleType'
-
-type Options = CompressionOptions & Required<Pick<CompressionOptions, 'encodings' | 'threshold' | 'compressStreams' | 'weakenEtag'>>
-type ResolvedOptions = Options & { available: readonly Encoding[] }
-type RouteOptions = RouteCompressionOptions
-type ZlibParams = zlib.ZlibOptions | zlib.BrotliOptions | zlib.ZstdOptions
-type BufferCompressor = (input: Uint8Array, options: ZlibParams) => Promise<Buffer>
 
 const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/i
 const TEXT_MODE = /^text\/|[+/](?:json|xml|javascript)$/
 const DIGITS = /^\d+$/
+const ROUTE_OPTIONS: readonly (keyof RouteCompressionOptions)[] = ['threshold', 'encodings', 'brotli', 'gzip', 'deflate', 'zstd']
+const OPTIONS: readonly (keyof CompressionOptions)[] = [...ROUTE_OPTIONS, 'syncThreshold', 'filter', 'compressStreams', 'weakenEtag']
+/** Names other compression libraries use. */
+const ALIASES: Readonly<Record<string, keyof CompressionOptions>> = { minSize: 'threshold', minLength: 'threshold', br: 'brotli', encoding: 'encodings' }
 
 /**
- * Decide se e como comprimir uma resposta já final (`onSend`) e troca o corpo
- * por `replaceBody`, mantendo status, cabeçalhos e `Set-Cookie`.
+ * Decides whether and how to compress an already final response (`onSend`) and replaces the body
+ * through `replaceBody`, keeping status, headers and `Set-Cookie`.
  */
 export class Compressor {
   static readonly ENCODINGS: readonly Encoding[] = ['br', 'gzip', 'deflate', 'zstd']
   static readonly DEFAULTS: Options = {
     encodings: ['br', 'gzip', 'deflate'],
     threshold: 1024,
+    syncThreshold: 16 * 1024,
     compressStreams: true,
     weakenEtag: true
   }
 
-  /** Limites de nível (ZSTD: `ZSTD_minCLevel()`..`ZSTD_maxCLevel()`). */
+  /** Level limits (ZSTD: `ZSTD_minCLevel()`..`ZSTD_maxCLevel()`). */
   static readonly LEVELS = {
     brotli: [zlib.constants.BROTLI_MIN_QUALITY, zlib.constants.BROTLI_MAX_QUALITY],
     gzip: [-1, 9],
@@ -40,10 +39,10 @@ export class Compressor {
     zstd: [-131072, 22]
   } as const
 
-  /** `ZSTD_c_compressionLevel` (o `zlib.constants` só o expõe quando há zstd). */
+  /** `ZSTD_c_compressionLevel` (`zlib.constants` only exposes it when zstd exists). */
   private static readonly ZSTD_LEVEL = 100
 
-  /** Lookup tardio (`zlib[x]` na chamada) para respeitar substituições/spies do módulo. */
+  /** Late lookup (`zlib[x]` at call time) to honor module replacements/spies. */
   private static readonly BUFFER: Record<Encoding, BufferCompressor> = {
     br: (input, options) => Compressor.run((cb) => zlib.brotliCompress(input, options as zlib.BrotliOptions, cb)),
     gzip: (input, options) => Compressor.run((cb) => zlib.gzip(input, options as zlib.ZlibOptions, cb)),
@@ -51,12 +50,20 @@ export class Compressor {
     zstd: (input, options) => Compressor.run((cb) => zlib.zstdCompress(input, options as zlib.ZstdOptions, cb))
   }
 
-  /** `ZSTD_e_flush` (idem: só exposto quando há zstd). */
+  /** Sync variants for small bodies (late lookup as in `BUFFER`). */
+  private static readonly BUFFER_SYNC: Record<Encoding, SyncBufferCompressor> = {
+    br: (input, options) => zlib.brotliCompressSync(input, options as zlib.BrotliOptions),
+    gzip: (input, options) => zlib.gzipSync(input, options as zlib.ZlibOptions),
+    deflate: (input, options) => zlib.deflateSync(input, options as zlib.ZlibOptions),
+    zstd: (input, options) => zlib.zstdCompressSync(input, options as zlib.ZstdOptions)
+  }
+
+  /** `ZSTD_e_flush` (same: only exposed when zstd exists). */
   private static readonly ZSTD_FLUSH = 1
 
   /**
-   * Streams com flush a cada escrita: sem isso o zlib segura a saída até ~16 KiB
-   * ou o fim, e streams progressivos (ndjson, HTML em chunks) travam no cliente.
+   * Streams that flush on every write: without it zlib holds the output until ~16 KiB
+   * or the end, and progressive streams (ndjson, chunked HTML) stall on the client.
    */
   private static readonly STREAM: Record<Encoding, (options: ZlibParams) => Transform> = {
     br: (options) => zlib.createBrotliCompress({ ...options, flush: zlib.constants.BROTLI_OPERATION_FLUSH } as zlib.BrotliOptions),
@@ -67,23 +74,35 @@ export class Compressor {
 
   readonly options: Options
   private readonly resolved: ResolvedOptions
-  private readonly routeCache = new WeakMap<RouteOptions, ResolvedOptions>()
+  private readonly routeCache = new WeakMap<RouteCompressionOptions, ResolvedOptions>()
+  /** Options object → zlib params without a size hint, built once per encoding/brotli mode. */
+  private readonly paramsCache = new WeakMap<Options, Map<string, ZlibParams>>()
 
   constructor(options: CompressionOptions = {}) {
+    assertKnownOptions('compression', options, OPTIONS, ALIASES)
     Compressor.validate(options)
-    this.options = { ...Compressor.DEFAULTS, ...Compressor.defined(options) }
+    this.options = mergeDefined<Options>(Compressor.DEFAULTS, options)
     this.resolved = Compressor.resolve(this.options)
   }
 
-  /** `zstd` só quando o `node:zlib` do runtime o tem (Node 22.15+/23.8+, Bun). */
+  /** `zstd` only when the runtime `node:zlib` has it (Node 22.15+/23.8+, Bun). */
   static supports(encoding: Encoding): boolean {
     return encoding !== 'zstd' || typeof (zlib as Partial<typeof zlib>).createZstdCompress === 'function'
   }
 
-  /** Valida opções globais ou de rota; lança `TypeError` na inicialização em vez de falhar a cada request. */
+  /** `validate` for the options of `.compression({...})`, which also refuses an unknown name. */
+  static validateRoute(options: RouteCompressionOptions): void {
+    assertKnownOptions('compression: .compression()', options, ROUTE_OPTIONS, ALIASES)
+    Compressor.validate(options)
+  }
+
+  /** Validates the values of global or route options; throws `TypeError` at initialization instead of failing on every request. */
   static validate(options: CompressionOptions | RouteCompressionOptions): void {
-    if (options.threshold !== undefined && !(Number.isFinite(options.threshold) && options.threshold >= 0)) {
-      throw new TypeError(`compression: threshold must be a finite number >= 0 (got ${String(options.threshold)})`)
+    for (const name of ['threshold', 'syncThreshold'] as const) {
+      const value = (options as CompressionOptions)[name]
+      if (value !== undefined && !(Number.isFinite(value) && value >= 0)) {
+        throw new TypeError(`compression: ${name} must be a finite number >= 0 (got ${String(value)})`)
+      }
     }
     if (options.encodings !== undefined) {
       if (!Array.isArray(options.encodings)) throw new TypeError('compression: encodings must be an array')
@@ -108,47 +127,69 @@ export class Compressor {
     Compressor.checkLevel('zstd.level', options.zstd?.level, Compressor.LEVELS.zstd)
   }
 
-  /** Comprime `response` no lugar quando cabível. Falhas deixam a resposta sem coding. */
+  /** Compresses `response` in place when applicable. Failures leave the response without a coding. */
   async apply(
     request: AnyAsterRequest,
     response: AsterResponse,
     router?: HookRoute,
     logger?: PluginLogger
   ): Promise<void> {
-    const route = router?.route.extensions.compression
+    await this.process(request, response, router, logger)
+  }
+
+  /**
+   * Same as `apply()`, but synchronous when there is nothing to compress (small,
+   * ineligible or refused bodies): the plugin hook allocates no `Promise` nor `Headers` for them.
+   */
+  process(
+    request: AnyAsterRequest,
+    response: AsterResponse,
+    router?: HookRoute,
+    logger?: PluginLogger
+  ): Promise<void> | undefined {
+    const route = router?.definition.extensions.compression
     if (route === false) return
     const options = route ? this.forRoute(route, logger) : this.resolved
 
-    const { status, headers, body } = response.getOutgoing()
+    const outgoing = response.getOutgoing()
+    const { status, body } = outgoing
     if (status === 304) {
-      this.revalidate(request, response, headers, options, logger)
+      this.revalidate(request, response, outgoing, options, logger)
       return
     }
     const isHead = request.getMethod().toUpperCase() === 'HEAD'
-    const size = this.measure(body, headers, isHead)
+    const size = this.measure(outgoing, isHead)
     if (size === null || this.isBodilessStatus(status)) return
     const isStream = ResponseStream.isStream(body)
     if (isStream && !options.compressStreams) return
 
-    const contentType = headers.get('content-type') ?? undefined
-    if (!this.eligible(headers, contentType, response, options, logger)) return
+    const contentType = OutgoingHeaders.get(outgoing, 'content-type') ?? undefined
+    if (!this.eligible(outgoing, contentType, response, options, logger)) return
 
-    // A representação varia com Accept-Encoding mesmo quando esta resposta sai sem coding.
-    this.setVary(response, headers.get('vary'))
-    // Parciais (206/416/Content-Range) levam o mesmo Vary do 200 (RFC 9110 §15.3.7), mas o corpo nunca é recodificado.
-    if (this.isPartial(status, headers)) return
+    // The representation varies with Accept-Encoding even when this response goes out without a coding.
+    this.setVary(response, OutgoingHeaders.get(outgoing, 'vary'))
+    // Partials (206/416/Content-Range) carry the same Vary as the 200 (RFC 9110 §15.3.7), but the body is never re-encoded.
+    if (this.isPartial(outgoing)) return
 
+    // Cheap size check first: small bodies never pay for the Accept-Encoding negotiation.
+    if (size !== undefined && size < options.threshold) return
     const chosen = AcceptEncoding.negotiate(request.getHeaders()['accept-encoding'], options.available)
     if (chosen === null || chosen === 'identity') return
-    if (size !== undefined && size < options.threshold) return
+    return this.encode(chosen, response, outgoing, { contentType, isHead, options, logger })
+  }
 
+  /** Replaces the body with its `encoding` version and fixes the headers that described it. */
+  private async encode(chosen: Encoding, response: AsterResponse, outgoing: OutgoingResponse, { contentType, isHead, options, logger }: EncodeContext): Promise<void> {
+    const { body } = outgoing
     const typed = contentType === undefined ? {} : { contentType }
     try {
       if (isHead) {
-        // HEAD espelha os headers do GET (RFC 9110 §9.3.2); o tamanho comprimido é desconhecido.
+        // HEAD mirrors the GET headers (RFC 9110 §9.3.2); the compressed size is unknown.
         response.removeHeader('Content-Length')
-      } else if (isStream) {
-        response.replaceBody(this.compressStream(chosen, body as StreamBody, options, contentType, logger), typed)
+        // Bun writes `Content-Length: 0` for a `HEAD` without a body; a stream has no length. A real one stays, for the core to release.
+        if (!ResponseStream.isStream(body) || body instanceof Blob) response.replaceBody(new ReadableStream<Uint8Array>({ start: (controller) => controller.close() }), typed)
+      } else if (ResponseStream.isStream(body)) {
+        response.replaceBody(this.compressStream(chosen, body, options, contentType, logger), typed)
       } else {
         const bytes = await this.compressBuffer(chosen, body as string | Uint8Array, options, contentType)
         response.replaceBody(bytes, { length: bytes.byteLength, ...typed })
@@ -159,55 +200,55 @@ export class Compressor {
     }
 
     response.removeHeader('Content-Encoding').setHeader('Content-Encoding', chosen)
-    // Ranges se refeririam à representação codificada, que muda a cada request (RFC 9110 §14.3).
-    if (headers.has('accept-ranges')) response.removeHeader('Accept-Ranges').setHeader('Accept-Ranges', 'none')
-    const etag = headers.get('etag')
+    // Ranges would refer to the encoded representation, which changes on every request (RFC 9110 §14.3).
+    if (OutgoingHeaders.has(outgoing, 'accept-ranges')) response.removeHeader('Accept-Ranges').setHeader('Accept-Ranges', 'none')
+    const etag = OutgoingHeaders.get(outgoing, 'etag')
     if (options.weakenEtag && etag && !etag.startsWith('W/')) response.removeHeader('ETag').setHeader('ETag', `W/${etag}`)
   }
 
   /**
-   * 304 carrega os mesmos Vary/ETag que o 200 levaria (RFC 9110 §15.4.5);
-   * corpo e Content-Encoding nunca são tocados.
+   * A 304 carries the same Vary/ETag the 200 would carry (RFC 9110 §15.4.5);
+   * body and Content-Encoding are never touched.
    */
   private revalidate(
     request: AnyAsterRequest,
     response: AsterResponse,
-    headers: Headers,
+    outgoing: OutgoingResponse,
     options: ResolvedOptions,
     logger?: PluginLogger
   ): void {
-    // O core preserva o Content-Type num 304: quando presente, é usado direto. A inferência
-    // pela extensão só cobre produtores que o removem de propósito (ex.: @asterflow/static,
-    // StaticResponse, RFC 9110 §15.4.5) — interop com static, não workaround do core.
+    // The core keeps the Content-Type on a 304: when present, it is used directly. Inferring
+    // from the extension only covers producers that remove it on purpose (e.g. @asterflow/static,
+    // RFC 9110 §15.4.5).
     const pathname = request.getPathname()
-    const contentType = headers.get('content-type')
-      ?? (pathname ? CompressibleType.byExtension(path.extname(pathname)) : undefined)
-    if (!this.eligible(headers, contentType, response, options, logger)) return
-    // Como em `apply`: Vary vai em toda resposta elegível, comprimida ou não.
-    this.setVary(response, headers.get('vary'))
-    // A negociação só decide se o ETag deve ser enfraquecido.
+    const contentType = OutgoingHeaders.get(outgoing, 'content-type')
+      ?? (pathname ? MimeTypes.byExtension(path.extname(pathname)) : undefined)
+    if (!this.eligible(outgoing, contentType, response, options, logger)) return
+    // As in `apply`: Vary goes on every eligible response, compressed or not.
+    this.setVary(response, OutgoingHeaders.get(outgoing, 'vary'))
+    // The negotiation only decides whether the ETag must be weakened.
     const chosen = AcceptEncoding.negotiate(request.getHeaders()['accept-encoding'], options.available)
     if (chosen === null || chosen === 'identity') return
-    const etag = headers.get('etag')
+    const etag = OutgoingHeaders.get(outgoing, 'etag')
     if (!options.weakenEtag || !etag || etag.startsWith('W/')) return
-    // Validador forte no If-None-Match = o cliente guardou um 200 com ETag forte
-    // (variante pré-comprimida/identity): o 304 o mantém para não trocar os metadados.
+    // A strong validator in If-None-Match = the client stored a 200 with a strong ETag
+    // (precompressed/identity variant): the 304 keeps it so the metadata does not change.
     const tags = (request.getHeaders()['if-none-match'] ?? '').split(',').map((tag) => tag.trim())
     if (tags.includes(etag) && !tags.includes(`W/${etag}`)) return
     response.removeHeader('ETag').setHeader('ETag', `W/${etag}`)
   }
 
-  /** Checagens comuns a `apply` e `revalidate`: coding existente, `no-transform` e filtro. */
+  /** Checks shared by `apply` and `revalidate`: existing coding, `no-transform` and filter. */
   private eligible(
-    headers: Headers,
+    outgoing: OutgoingResponse,
     contentType: string | undefined,
     response: AsterResponse,
     options: ResolvedOptions,
     logger?: PluginLogger
   ): boolean {
-    const encoding = headers.get('content-encoding')
+    const encoding = OutgoingHeaders.get(outgoing, 'content-encoding')
     if (encoding && encoding.trim().toLowerCase() !== 'identity') return false
-    if (NO_TRANSFORM.test(headers.get('cache-control') ?? '')) return false
+    if (NO_TRANSFORM.test(OutgoingHeaders.get(outgoing, 'cache-control') ?? '')) return false
     try {
       return options.filter ? options.filter(contentType, response) : CompressibleType.test(contentType)
     } catch (err) {
@@ -227,60 +268,57 @@ export class Compressor {
     }
   }
 
-  private static defined<T extends object>(options: T): Partial<T> {
-    return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as Partial<T>
-  }
-
   private static resolve(options: Options): ResolvedOptions {
     return { ...options, available: options.encodings.filter((enc) => Compressor.supports(enc)) }
   }
 
-  /** Opções da rota mescladas uma única vez por objeto de extensão. */
-  private forRoute(route: RouteOptions, logger?: PluginLogger): ResolvedOptions {
+  /** Route options merged only once per extension object. */
+  private forRoute(route: RouteCompressionOptions, logger?: PluginLogger): ResolvedOptions {
     let merged = this.routeCache.get(route)
     if (!merged) {
       if (route.encodings?.includes('zstd') && !Compressor.supports('zstd')) {
         logger?.warn('zstd was requested for a route but this runtime\'s node:zlib does not support it; it will not be offered')
       }
       merged = route.encodings === undefined
-        ? { ...this.resolved, ...Compressor.defined(route), available: this.resolved.available }
-        : Compressor.resolve({ ...this.options, ...Compressor.defined(route) })
+        ? mergeDefined<ResolvedOptions>(this.resolved, route)
+        : Compressor.resolve(mergeDefined<Options>(this.options, route))
       this.routeCache.set(route, merged)
     }
     return merged
   }
 
   /**
-   * `null` sem corpo; senão o tamanho em bytes, ou `undefined` quando
-   * desconhecido (stream sem `Content-Length` válido).
+   * `null` without a body; otherwise the size in bytes, or `undefined` when
+   * unknown (stream without a valid `Content-Length`).
    */
-  private measure(body: unknown, headers: Headers, isHead: boolean): number | undefined | null {
+  private measure(outgoing: OutgoingResponse, isHead: boolean): number | undefined | null {
+    const { body } = outgoing
     if (body === null || body === undefined) return null
     let size: number | undefined
     if (typeof body === 'string') size = Buffer.byteLength(body)
     else if (body instanceof Uint8Array) size = body.byteLength
     else if (body instanceof Blob) {
-      // HEAD de quem só declara o tamanho (ex.: @asterflow/static): Blob vazio + Content-Length do GET.
-      const length = isHead && body.size === 0 ? headers.get('content-length')?.trim() : undefined
+      // HEAD from producers that only declare the size (e.g. @asterflow/static): empty Blob + the GET Content-Length.
+      const length = isHead && body.size === 0 ? OutgoingHeaders.get(outgoing, 'content-length') : undefined
       size = length && DIGITS.test(length) ? Number(length) : body.size
     } else {
-      const length = headers.get('content-length')?.trim()
+      const length = OutgoingHeaders.get(outgoing, 'content-length')
       return length && DIGITS.test(length) ? Number(length) : undefined
     }
     return size > 0 ? size : null
   }
 
-  /** Sem conteúdo: 1xx/204/205/304. */
+  /** No content: 1xx/204/205/304. */
   private isBodilessStatus(status: number): boolean {
     return status < 200 || ResponseStream.isNullBodyStatus(status)
   }
 
   /**
-   * Parcial: 206, 416 (com ou sem `Content-Range`) ou qualquer `Content-Range`.
-   * Comprimir quebraria os ranges, que se referem à representação sem coding.
+   * Partial: 206, 416 (with or without `Content-Range`) or any `Content-Range`.
+   * Compressing would break the ranges, which refer to the representation without a coding.
    */
-  private isPartial(status: number, headers: Headers): boolean {
-    return status === 206 || status === 416 || headers.has('content-range')
+  private isPartial(outgoing: OutgoingResponse): boolean {
+    return outgoing.status === 206 || outgoing.status === 416 || OutgoingHeaders.has(outgoing, 'content-range')
   }
 
   private setVary(response: AsterResponse, current: string | null): void {
@@ -293,17 +331,27 @@ export class Compressor {
     response.removeHeader('Vary').setHeader('Vary', `${current}, Accept-Encoding`)
   }
 
+  /** zlib params for `encoding`; the base object is cached per options and only the brotli size hint is added per call. */
   private zlibOptions(encoding: Encoding, options: Options, contentType: string | undefined, size?: number): ZlibParams {
+    const text = encoding === 'br' && TEXT_MODE.test(contentType?.split(';')[0]!.trim().toLowerCase() ?? '')
+    const key = text ? 'br:text' : encoding
+    let cache = this.paramsCache.get(options)
+    if (!cache) this.paramsCache.set(options, cache = new Map())
+    let base = cache.get(key)
+    if (!base) cache.set(key, base = Compressor.buildParams(encoding, options, text))
+    if (encoding !== 'br' || size === undefined) return base
+    return { params: { ...(base as zlib.BrotliOptions).params, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: size } }
+  }
+
+  private static buildParams(encoding: Encoding, options: Options, text: boolean): ZlibParams {
     switch (encoding) {
-    case 'br': {
-      const essence = contentType?.split(';')[0]!.trim().toLowerCase() ?? ''
-      const params: Record<number, number> = {
-        [zlib.constants.BROTLI_PARAM_QUALITY]: options.brotli?.quality ?? 4,
-        [zlib.constants.BROTLI_PARAM_MODE]: TEXT_MODE.test(essence) ? zlib.constants.BROTLI_MODE_TEXT : zlib.constants.BROTLI_MODE_GENERIC
+    case 'br':
+      return {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: options.brotli?.quality ?? 4,
+          [zlib.constants.BROTLI_PARAM_MODE]: text ? zlib.constants.BROTLI_MODE_TEXT : zlib.constants.BROTLI_MODE_GENERIC
+        }
       }
-      if (size !== undefined) params[zlib.constants.BROTLI_PARAM_SIZE_HINT] = size
-      return { params }
-    }
     case 'zstd':
       return { params: { [Compressor.ZSTD_LEVEL]: options.zstd?.level ?? 3 } }
     default:
@@ -313,18 +361,21 @@ export class Compressor {
 
   private async compressBuffer(encoding: Encoding, body: string | Uint8Array, options: Options, contentType: string | undefined): Promise<Uint8Array> {
     const input = typeof body === 'string' ? Buffer.from(body) : body
-    const out = await Compressor.BUFFER[encoding](input, this.zlibOptions(encoding, options, contentType, input.byteLength))
+    const params = this.zlibOptions(encoding, options, contentType, input.byteLength)
+    const out = input.byteLength < options.syncThreshold
+      ? Compressor.BUFFER_SYNC[encoding](input, params)
+      : await Compressor.BUFFER[encoding](input, params)
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength)
   }
 
-  /** Fonte → Transform do zlib (com backpressure); o Transform é um `AsyncIterable`, aceito como `StreamBody`. */
+  /** Source → zlib Transform (with backpressure); the Transform is an `AsyncIterable`, accepted as a `StreamBody`. */
   private compressStream(encoding: Encoding, body: StreamBody, options: Options, contentType: string | undefined, logger?: PluginLogger): Transform {
     const size = body instanceof Blob ? body.size : undefined
     const transform = Compressor.STREAM[encoding](this.zlibOptions(encoding, options, contentType, size))
     const web = body instanceof Blob ? body.stream() : body
     const source = web instanceof ReadableStream ? Readable.fromWeb(web as NodeReadableStream) : Readable.from(web)
-    // Uma falha da fonte destrói o Transform com o erro (o cliente não recebe um fim válido);
-    // abortos do cliente (ERR_STREAM_PREMATURE_CLOSE) não são logados.
+    // A source failure destroys the Transform with the error (the client does not get a valid end);
+    // client aborts (ERR_STREAM_PREMATURE_CLOSE) are not logged.
     pipeline(source, transform, (err) => {
       if (err && (err as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
         logger?.warn('Compressed stream failed; the response was truncated', { error: err })

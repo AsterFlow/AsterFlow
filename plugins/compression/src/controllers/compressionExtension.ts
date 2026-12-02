@@ -1,10 +1,10 @@
-// Metade runtime de `.compression(options)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+/** Runtime half of `.compression(options)`; the types are in `types/asterflow.d.ts`. */
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { RouteCompressionOptions } from '../types/compression'
 import { Compressor } from './Compressor'
 
-MethodClass.prototype.compression = function (this: MethodClass, options: RouteCompressionOptions | false) {
-  // Valida na definição da rota: um nível inválido falha no boot, não a cada request.
-  if (options !== false) Compressor.validate(options)
-  return this.extend({ compression: options })
-}
+RouteInspector.addMethod('compression', function (this: MethodClass, options: RouteCompressionOptions | false) {
+  // Validates at route definition: an invalid level fails at boot, not on every request.
+  if (options !== false) Compressor.validateRoute(options)
+  return RouteInspector.extend(this, { compression: options })
+})

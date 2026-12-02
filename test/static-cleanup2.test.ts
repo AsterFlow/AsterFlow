@@ -1,19 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { AsterFlow } from '../core/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { staticPlugin, StaticServer } from '../plugins/static/src/index'
+import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
+import { staticPlugin } from '../plugins/static/src/index'
+import { tempDir } from './helpers/temp-dir'
 
 let base = ''
 let one = ''
 let two = ''
 
 beforeAll(async () => {
-  base = await mkdtemp(path.join(os.tmpdir(), 'aster-static2-'))
+  base = tempDir('aster-static2-')
   one = path.join(base, 'one')
   two = path.join(base, 'two')
   await mkdir(path.join(one, 'dir'), { recursive: true })
@@ -24,7 +25,6 @@ beforeAll(async () => {
   await writeFile(path.join(two, 'b.txt'), 'bee')
 })
 
-afterAll(async () => { await rm(base, { recursive: true, force: true }) })
 
 async function twice() {
   const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })

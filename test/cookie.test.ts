@@ -6,12 +6,11 @@ import {
   CookieParser,
   CookieSerializer,
   CookieSigner,
-  CookieValidation,
-  DEFAULT_COOKIE_CONFIG,
   DEFAULT_COOKIE_OPTIONS,
   type CookieErrorCode,
   type CookieOptions
 } from '../plugins/cookie/src/index'
+import { DEFAULT_COOKIE_CONFIG } from '../plugins/cookie/src/controllers/cookieDefaults'
 
 const codeOf = (fn: () => unknown): CookieErrorCode | undefined => {
   try {
@@ -24,7 +23,7 @@ const codeOf = (fn: () => unknown): CookieErrorCode | undefined => {
   return undefined
 }
 
-// Relógio fixo: `Expires` é limitado a agora + 400 dias e assinaturas com `maxAge` dependem de `Date.now()`.
+// Fixed clock: `Expires` is capped at now + 400 days and signatures with `maxAge` depend on `Date.now()`.
 const NOW = Date.UTC(2029, 5, 1)
 afterEach(() => {
   setSystemTime()
@@ -73,7 +72,7 @@ describe('CookieParser.parse', () => {
 
   test('trims SP/HTAB around name and value, keeps "=" inside values', () => {
     expect({ ...CookieParser.parse(' a = 1 ;\tb\t=\t2\t') }).toEqual({ a: '1', b: '2' })
-    // Só SP/HTAB (RFC 6265 §5.4): NBSP e \v ficam, ao contrário de String.prototype.trim().
+    // Only SP/HTAB (RFC 6265 §5.4): NBSP and \v stay, unlike String.prototype.trim().
     expect({ ...CookieParser.parse('a=\u00a0x\u00a0; b=\vy') }).toEqual({ a: '\u00a0x\u00a0', b: '\u000by' })
     expect({ ...CookieParser.parse('t=x=y==') }).toEqual({ t: 'x=y==' })
   })
@@ -141,7 +140,7 @@ describe('CookieSerializer', () => {
     expect(CookieSerializer.serialize('a', 'b', { priority: 'Low' })).toBe('a=b; Priority=Low')
     expect(CookieSerializer.serialize('a', 'b', { httpOnly: false, secure: false })).toBe('a=b')
     expect(CookieSerializer.serialize('a', 'b', { domain: '.Sub.example.com' })).toBe('a=b; Domain=.Sub.example.com')
-    // Bordas aceitas: caracteres permitidos no Path e um Domain com exatamente 1024 chars.
+    // Accepted edges: characters allowed in Path and a Domain with exactly 1024 chars.
     expect(CookieSerializer.serialize('a', 'v', { path: '/a=b:~' })).toBe('a=v; Path=/a=b:~')
     const domain1024 = `.${Array.from({ length: 16 }, () => 'a'.repeat(63)).join('.')}`
     expect(domain1024.length).toBe(1024)
@@ -153,7 +152,7 @@ describe('CookieSerializer', () => {
     expect(CookieSerializer.MAX_AGE).toBe(400 * 24 * 60 * 60)
     expect(CookieSerializer.serialize('a', 'b', { maxAge: 31_536_000 * 10 })).toBe('a=b; Max-Age=34560000')
     expect(CookieSerializer.serialize('a', 'b', { maxAge: 34_560_000 })).toBe('a=b; Max-Age=34560000')
-    // RFC 6265 §4.1.1: Max-Age negativo sai como 0 (mesma expiração imediata, dentro da gramática).
+    // RFC 6265 §4.1.1: a negative Max-Age goes out as 0 (same immediate expiry, within the grammar).
     expect(CookieSerializer.serialize('a', 'b', { maxAge: -5 })).toBe('a=b; Max-Age=0')
     expect(CookieSerializer.serialize('a', 'b', { maxAge: 0 })).toBe('a=b; Max-Age=0')
     const cap = new Date(NOW + 34_560_000_000).toUTCString()
@@ -237,7 +236,7 @@ describe('CookieSerializer', () => {
       { domain: 'exa mple.com' },
       { domain: '-bad.com' },
       { domain: `${'a'.repeat(1020)}.com` },
-      // Labels válidos (DOMAIN casa), mas 1087 chars: só o limite de tamanho rejeita.
+      // Valid labels (DOMAIN matches) but 1087 chars: only the size limit rejects it.
       { domain: Array.from({ length: 17 }, () => 'a'.repeat(63)).join('.') },
       { path: '/a;b' },
       { path: '/a\nb' },
@@ -245,7 +244,7 @@ describe('CookieSerializer', () => {
       { path: '/a\x7fb' },
       { path: '/ção' },
       { path: `/${'a'.repeat(1024)}` },
-      // RFC 6265 §5.2.4: vazio ou sem `/` inicial vira o default-path da requisição.
+      // RFC 6265 §5.2.4: empty or without a leading `/` becomes the default path of the request.
       { path: 'app' },
       { path: '' },
       { path: 1 as never },
@@ -295,23 +294,27 @@ describe('CookieSerializer', () => {
   test('a value that fits can exceed 4096 bytes once signed', () => {
     const value = 'x'.repeat(4060)
     expect(CookieSerializer.serialize('a', value)).toHaveLength(4062)
-    expect(codeOf(() => CookieSerializer.serialize('a', new CookieSigner('s').sign('a', value)))).toBe('TOO_LARGE')
+    expect(codeOf(() => CookieSerializer.serialize('a', new CookieSigner('s', { allowWeakSecrets: true }).sign('a', value)))).toBe('TOO_LARGE')
   })
 })
 
 describe('CookieSigner', () => {
-  const signer = new CookieSigner(['new-secret', 'old-secret'])
-  const old = new CookieSigner('old-secret')
+  const signer = new CookieSigner(['new-secret', 'old-secret'], { allowWeakSecrets: true })
+  const old = new CookieSigner('old-secret', { allowWeakSecrets: true })
 
-  test('weak secret detection', () => {
+  test('a short secret is refused unless allowWeakSecrets is set', () => {
+    for (const secrets of ['secret', 'x'.repeat(31), ['x'.repeat(32), 'short']]) {
+      expect(codeOf(() => new CookieSigner(secrets))).toBe('SECRET_TOO_SHORT')
+      expect(codeOf(() => new CookieSigner(secrets, { allowWeakSecrets: false }))).toBe('SECRET_TOO_SHORT')
+    }
     expect(CookieSigner.MIN_SECRET_BYTES).toBe(32)
     expect(new CookieSigner('x'.repeat(32)).hasWeakSecret).toBe(false)
-    expect(new CookieSigner(['x'.repeat(32), 'short']).hasWeakSecret).toBe(true)
+    expect(new CookieSigner(['x'.repeat(32), 'short'], { allowWeakSecrets: true }).hasWeakSecret).toBe(true)
     expect(new CookieSigner('é'.repeat(16)).hasWeakSecret).toBe(false)
   })
 
   test('normalises secrets and rejects invalid ones', () => {
-    expect(new CookieSigner('s').size).toBe(1)
+    expect(new CookieSigner('s', { allowWeakSecrets: true }).size).toBe(1)
     expect(signer.size).toBe(2)
     expect(codeOf(() => new CookieSigner([]))).toBe('SECRET_MISSING')
     expect(codeOf(() => new CookieSigner(''))).toBe('INVALID_SECRET')
@@ -321,7 +324,7 @@ describe('CookieSigner', () => {
 
   test('never exposes the secrets through JSON, inspect or own keys', () => {
     const secret = 'topsecret-value-that-must-not-leak!!'
-    const leaky = new CookieSigner([secret, 'older-secret-value'])
+    const leaky = new CookieSigner([secret, 'older-secret-value'], { allowWeakSecrets: true })
     expect(JSON.stringify(leaky)).toBe('{"secrets":2}')
     expect(JSON.stringify({ signer: leaky })).not.toContain('topsecret')
     expect(inspect(leaky)).toBe('CookieSigner { secrets: 2 [redacted] }')
@@ -370,11 +373,11 @@ describe('CookieSigner', () => {
     expect(signer.unsign('session', `v.${mac!.slice(0, 42)}${mac!.endsWith('A') ? 'B' : 'A'}`)).toBeUndefined()
     expect(signer.unsign('other', signed)).toBeUndefined()
     expect(signer.verify('session', 'garbage')).toBeUndefined()
-    expect(new CookieSigner('unrelated').verify('session', signed)).toBeUndefined()
+    expect(new CookieSigner('an-unrelated-secret-with-32-bytes-min!').verify('session', signed)).toBeUndefined()
   })
 
   test('names must be tokens, so "name=value" is unambiguous under the MAC', () => {
-    // Antes: sign('a=b', 'c') e unsign('a', 'b=c.<mac>') tinham a mesma entrada de MAC.
+    // Otherwise sign('a=b', 'c') and unsign('a', 'b=c.<mac>') would share a MAC input.
     const forged = signer.sign('a', 'c').replace(/^c/, 'b=c')
     expect(codeOf(() => signer.sign('a=b', 'c'))).toBe('INVALID_NAME')
     expect(signer.unsign('a', forged)).toBeUndefined()
@@ -393,7 +396,7 @@ describe('CookieSigner', () => {
   test('compares with timingSafeEqual', () => {
     const spy = spyOn(crypto, 'timingSafeEqual')
     try {
-      signer.verify('session', old.sign('session', 'v'))
+      signer.verify('session', old.sign('session', 'timing-fresh'))
       expect(spy).toHaveBeenCalledTimes(2)
     } finally {
       spy.mockRestore()
@@ -423,10 +426,10 @@ describe('CookieSigner', () => {
       setSystemTime(new Date(NOW))
       const expiring = signer.sign('session', 'v', { maxAge: 60 })
       const payload = expiring.slice(0, expiring.lastIndexOf('.'))
-      // Sem `maxAge`, assinar `v.<stamp>` não produz o MAC de expiração (chave derivada diferente).
+      // Without `maxAge`, signing `v.<stamp>` does not produce the expiry MAC (another derived key).
       expect(signer.sign('session', payload)).not.toBe(expiring)
       expect(signer.unsign('session', signer.sign('session', payload))).toEqual({ value: payload, rotated: false })
-      // Um MAC de expiração não vale para outro nome nem com o carimbo alterado.
+      // An expiry MAC is not valid for another name or with a changed stamp.
       expect(signer.unsign('other', expiring)).toBeUndefined()
       const mac = expiring.slice(expiring.lastIndexOf('.') + 1)
       expect(signer.unsign('session', `v.zzzzzz.${mac}`)).toBeUndefined()
@@ -440,7 +443,7 @@ describe('CookieSigner', () => {
       expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: at }))).toEqual({ value: 'v', rotated: false, expiresAt: at })
       expect(signer.sign('session', 'v', { expiresAt: at })).toBe(signer.sign('session', 'v', { maxAge: 90 }))
       expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: new Date(NOW + 89_001) }))?.expiresAt).toEqual(at)
-      // Menos de 1 s no futuro, dentro do segundo atual: válido, arredondado para o próximo segundo.
+      // Less than 1 s ahead, within the current second: valid, rounded up to the next second.
       for (const ms of [1, 300, 999]) {
         expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: new Date(NOW + ms) }))?.expiresAt).toEqual(new Date(NOW + 1000))
       }
@@ -466,12 +469,12 @@ describe('CookieSigner', () => {
 
     test('a stamp outside the Date range never verifies, even with a valid MAC', () => {
       setSystemTime(new Date(NOW))
-      // Forja o MAC com a chave derivada (como um token emitido sem o limite de 400 dias).
+      // Forges the MAC with the derived key (like a token issued without the 400-day cap).
       const key = crypto.createHmac('sha256', 'new-secret').update('asterflow.cookie.expiring').digest()
       const payload = 'v.zzzzzzzzzzz'
       const forged = `${payload}.${crypto.createHmac('sha256', key).update(`session=${payload}`).digest('base64url')}`
       expect(signer.unsign('session', forged)).toBeUndefined()
-      // Controle: o mesmo método com um carimbo válido verifica.
+      // Control: the same method verifies with a valid stamp.
       const okPayload = `v.${(NOW / 1000 + 60).toString(36)}`
       const ok = `${okPayload}.${crypto.createHmac('sha256', key).update(`session=${okPayload}`).digest('base64url')}`
       expect(signer.unsign('session', ok)).toEqual({ value: 'v', rotated: false, expiresAt: new Date(NOW + 60_000) })
@@ -482,27 +485,5 @@ describe('CookieSigner', () => {
         expect(codeOf(() => signer.sign('a', 'b', { maxAge }))).toBe('INVALID_OPTION')
       }
     })
-  })
-})
-
-describe('CookieValidation.issues', () => {
-  test('zod issues keep only path and code', () => {
-    const issues = [{ received: 'SECRET', code: 'invalid_enum_value', path: ['a', 0, { x: 1 }], message: 'received \'SECRET\'' }, null, { path: 'x' }]
-    expect(CookieValidation.issues({ issues })).toEqual([
-      { path: ['a', 0], code: 'invalid_enum_value' },
-      { path: [], code: 'invalid' },
-      { path: ['x'], code: 'invalid' }
-    ])
-  })
-
-  test('tsh errors keep only path and code', () => {
-    expect(CookieValidation.issues({ code: 'NOT_STRING', path: 'a.b', value: 'SECRET' })).toEqual([{ path: ['a', 'b'], code: 'NOT_STRING' }])
-    expect(CookieValidation.issues({ code: 1, path: '' })).toEqual([{ path: [], code: 'invalid' }])
-  })
-
-  test('unknown errors become a generic issue', () => {
-    for (const error of [undefined, null, 'not json', {}]) {
-      expect(CookieValidation.issues(error)).toEqual([{ path: [], code: 'invalid' }])
-    }
   })
 })

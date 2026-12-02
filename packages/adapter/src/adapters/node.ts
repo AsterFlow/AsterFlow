@@ -1,4 +1,4 @@
-import { createNodeRequest, IncomingBody, Request } from '@asterflow/request'
+import { createNodeRequest, Request } from '@asterflow/request'
 import { createServer } from 'http'
 import { Adapter } from '../controllers/Adapter'
 import { Runtime } from '../types/adapter'
@@ -16,9 +16,10 @@ export default new Adapter({
       }
 
       const server = createServer(NodeServer.serverOptions(this), (request, output) => {
-        // Um corpo descartado (413) só fecha o socket depois que a resposta sai.
-        IncomingBody.link(request, output)
-        return this.dispatch(createNodeRequest(request, this.classes.get(Request), output), (response) => response.toServerResponse(output))
+        return this.dispatch(createNodeRequest(request, this.classes.get(Request), output), (response) => {
+          if (this.closing) NodeServer.endConnection(output)
+          return response.toServerResponse(output)
+        })
       })
 
       server.on('error', (err) => {

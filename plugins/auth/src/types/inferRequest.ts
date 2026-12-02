@@ -1,9 +1,9 @@
 import type { AuthInfo } from './auth'
 
 /**
- * `request` de uma rota com `.auth()`: `user`/`auth` obrigatórios, ou
- * `| undefined` com `{ optional: true }`. `ExtendedRequest` omite os campos
- * ambientes antes de cruzar este fragmento.
+ * `request` of a route with `.auth()`: `user`/`auth` required, or
+ * `| undefined` with `{ optional: true }`. `ExtendedRequest` omits the ambient
+ * fields before intersecting this fragment.
  */
 export type InferAuthRequestFragment<User, O> = O extends { optional: true }
   ? { user: User | undefined, auth: AuthInfo | undefined }

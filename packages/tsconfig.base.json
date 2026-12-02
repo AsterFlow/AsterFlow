@@ -25,12 +25,10 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false,
 
-    // Globals do runtime (Bun + node:*). TS 6 passou o default de "types"
-    // para [] (antes: todos os @types/* visíveis), então declaramos explicitamente.
+    // Runtime globals (Bun and node:*). TypeScript 6 no longer loads every @types package.
     "types": ["bun"],
 
-    // Sem "baseUrl" (deprecado no TS 6): os alvos são relativos a ESTE arquivo,
-    // inclusive para quem herda via "extends".
+    // Relative to this file, also for the configs that extend it.
     "paths": {
       "@asterflow/*": ["./*/src/index.ts", "../plugins/*/src/index.ts"],
       "asterflow": ["../core/src/index.ts"]

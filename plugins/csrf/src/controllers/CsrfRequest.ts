@@ -3,74 +3,77 @@ import { Mixin } from '@asterflow/plugin'
 import { AsterRequest, type AnyAsterRequest } from '@asterflow/request'
 import { CsrfError } from './CsrfError'
 import { CsrfGuard } from './CsrfGuard'
-import type { ResolvedCsrfSettings } from './CsrfSettings'
+import type { CsrfRotateOptions } from '../types/csrf'
+import type { DoubleSubmitSettings, ResolvedCsrfSettings } from '../types/csrfSettings'
 import { CsrfStore } from './CsrfStore'
 import { CsrfTokens } from './CsrfTokens'
 
 /**
  * `request.csrfToken()` / `request.csrfRotate()`.
  *
- * - double-submit: reaproveita o cookie válido da sessão atual (várias abas
- *   continuam funcionando); senão assina um novo e agenda o `Set-Cookie`.
- *   Um cookie assinado por segredo antigo é reemitido com o primário.
- * - synchronizer: reaproveita o token da sessão ou grava um novo.
+ * - double-submit: reuses the valid cookie of the current session (several tabs
+ *   keep working); otherwise signs a new one and schedules the `Set-Cookie`.
+ *   A cookie signed with an old secret is re-issued with the primary one.
+ * - synchronizer: reuses the session token or stores a new one.
  *
- * `csrfToken()` é idempotente por requisição (com `mask`, o valor subjacente
- * é o mesmo, mas cada chamada devolve uma máscara diferente); `csrfRotate()` sempre gera um
- * novo (chame após login/troca de privilégio, OWASP). Os auxiliares ficam no
- * `CsrfStore` (mixins só copiam membros de instância).
+ * `csrfToken()` is idempotent per request (with `mask`, the underlying value
+ * is the same, but each call returns a different mask) as long as the session ID does not
+ * change; `csrfRotate()` always produces a new one (call it after login/privilege change,
+ * OWASP). Everything after the session is resolved is synchronous, so simultaneous calls
+ * agree on one token. The helpers live in `CsrfStore` (mixins only copy instance members).
  *
  * @internal
  */
 @Mixin.target(AsterRequest, { name: 'CsrfRequest' })
 export class CsrfRequest extends Mixin.of(AsterRequest) {
-  csrfToken(): string {
+  async csrfToken(): Promise<string> {
     const settings = CsrfStore.require(this)
-    const token = CsrfRequest.#raw(this, settings)
+    const token = settings.mode === 'synchronizer'
+      ? await CsrfRequest.#sessionToken(this, settings, false)
+      : await CsrfRequest.#cookieToken(this, settings)
     return settings.mask ? CsrfTokens.mask(token) : token
   }
 
-  /** Descarta o token atual e emite outro (cookie novo ou valor novo na sessão). */
-  csrfRotate(): string {
+  /** Drops the current token and issues another one (new cookie or new value in the session). */
+  async csrfRotate(options: CsrfRotateOptions = {}): Promise<string> {
     const settings = CsrfStore.require(this)
-    const token = CsrfRequest.#rotate(this, settings)
+    const token = settings.mode === 'synchronizer'
+      ? await CsrfRequest.#sessionToken(this, settings, true)
+      : CsrfRequest.#issue(this, settings, options.sessionId ?? await settings.sessionId(this), options.sessionId !== undefined)
     return settings.mask ? CsrfTokens.mask(token) : token
   }
 
-  static #raw(request: AnyAsterRequest, settings: ResolvedCsrfSettings): string {
-    const cached = request.locals.csrfToken
-    if (cached !== undefined) return cached
+  /** Token kept in the session, which is the only place it is read from. */
+  static async #sessionToken(request: AnyAsterRequest, settings: ResolvedCsrfSettings, rotate: boolean): Promise<string> {
+    const session = await settings.session(request)
+    if (!session) throw new CsrfError('The synchronizer mode requires a session on the request: register `@asterflow/session` or set `session`', 'SESSION_MISSING')
+    const stored = rotate ? undefined : session.get(settings.sessionKey)
+    if (typeof stored === 'string' && stored !== '') return stored
+    const token = CsrfTokens.generate(settings.tokenBytes)
+    session.set(settings.sessionKey, token)
+    return token
+  }
 
-    if (settings.mode === 'synchronizer') {
-      const stored = CsrfRequest.#session(request, settings).get(settings.sessionKey)
-      return typeof stored === 'string' && stored !== '' ? CsrfRequest.#remember(request, stored) : CsrfRequest.#rotate(request, settings)
-    }
+  static async #cookieToken(request: AnyAsterRequest, settings: DoubleSubmitSettings): Promise<string> {
+    const sessionId = await settings.sessionId(request)
+    const issued = request.locals.csrfToken
+    if (issued && (issued.pinned || issued.sessionId === sessionId)) return issued.token
+
     const current = CsrfGuard.cookie(request.getHeaders(), settings)
-    const verified = current === undefined ? undefined : CsrfTokens.verify(settings.signer, settings.cookieName, settings.sessionId(request), current)
-    return current !== undefined && verified && !verified.rotated ? CsrfRequest.#remember(request, current) : CsrfRequest.#rotate(request, settings)
+    const verified = current === undefined ? undefined : CsrfTokens.verify(settings.signer, settings.cookieName, sessionId, current)
+    // After a first token was issued the cookie of the request is about to be replaced.
+    if (issued || current === undefined || !verified || verified.rotated) return CsrfRequest.#issue(request, settings, sessionId, false)
+    request.locals.csrfToken = { token: current, sessionId, pinned: false }
+    return current
   }
 
-  static #rotate(request: AnyAsterRequest, settings: ResolvedCsrfSettings): string {
-    if (settings.mode === 'synchronizer') {
-      const token = CsrfTokens.generate(settings.tokenBytes)
-      CsrfRequest.#session(request, settings).set(settings.sessionKey, token)
-      return CsrfRequest.#remember(request, token)
-    }
+  /** Signs a new token and schedules its cookie on the response of the request. */
+  static #issue(request: AnyAsterRequest, settings: DoubleSubmitSettings, sessionId: string | undefined, pinned: boolean): string {
     const response = request.locals.csrfResponse
     if (!response) throw new CsrfError('csrfToken() needs the response of the current request', 'STATE_MISSING')
-    const token = CsrfTokens.sign(settings.signer, settings.cookieName, settings.sessionId(request), settings.tokenBytes)
+    const token = CsrfTokens.sign(settings.signer, settings.cookieName, sessionId, settings.tokenBytes)
     CsrfStore.setCookie(response, CookieSerializer.serialize(settings.cookieName, token, settings.cookieOptions))
-    return CsrfRequest.#remember(request, token)
-  }
-
-  static #session(request: AnyAsterRequest, settings: ResolvedCsrfSettings) {
-    const session = settings.session(request)
-    if (!session) throw new CsrfError('The synchronizer mode requires a session on the request', 'SESSION_MISSING')
-    return session
-  }
-
-  static #remember(request: AnyAsterRequest, token: string): string {
-    request.locals.csrfToken = token
+    request.locals.csrfToken = { token, sessionId, pinned }
     return token
   }
 }

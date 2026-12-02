@@ -1,34 +1,16 @@
 import { expect, test } from 'bun:test'
+import { Glob } from 'bun'
+import { join } from 'node:path'
 
-test('all runtime source modules load', async () => {
-  await Promise.all([
-    import('../core/src/index'),
-    import('../packages/adapter/src/index'),
-    import('../packages/request/src/index'),
-    import('../packages/response/src/index'),
-    import('../packages/router/src/index'),
-    import('../packages/plugin/src/index'),
-    import('../plugins/fs/src/index'),
-    import('../plugins/multipart/src/index'),
-    import('../packages/cli/src/commands/add'),
-    import('../packages/cli/src/commands/generate'),
-    import('../packages/cli/src/commands/init'),
-    import('../packages/cli/src/commands/list'),
-    import('../packages/cli/src/generators/appEntry'),
-    import('../packages/cli/src/generators/packageJson'),
-    import('../packages/cli/src/generators/routes'),
-    import('../packages/cli/src/helpers/copyTemplate'),
-    import('../packages/cli/src/helpers/git'),
-    import('../packages/cli/src/helpers/isFolderEmpty'),
-    import('../packages/cli/src/helpers/isWriteable'),
-    import('../packages/cli/src/helpers/npmVersion'),
-    import('../packages/cli/src/helpers/validateProjectName'),
-    import('../packages/cli/src/registry/adapters'),
-    import('../packages/cli/src/registry/plugins'),
-    import('../packages/cli/src/registry/templates'),
-    import('../packages/cli/src/utils/log'),
-    import('../packages/cli/src/utils/packageManager')
-  ])
+const ROOT = join(import.meta.dir, '..')
+/** Running the CLI entry parses the arguments of this process. */
+const ENTRY = 'packages/cli/src/index.ts'
 
-  expect(true).toBe(true)
+test('every source module loads', async () => {
+  const files = ['core', 'packages/*', 'plugins/*']
+    .flatMap((folder) => [...new Glob(`${folder}/src/**/*.ts`).scanSync(ROOT)])
+    .filter((file) => file !== ENTRY && !file.endsWith('.d.ts') && !file.includes('node_modules'))
+
+  expect(files.length).toBeGreaterThan(100)
+  for (const file of files) await import(join(ROOT, file))
 })

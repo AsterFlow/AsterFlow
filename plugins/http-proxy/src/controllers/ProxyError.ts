@@ -1,14 +1,23 @@
 import { HttpErrorBody, type AsterResponse, type ErrorDetails } from '@asterflow/response'
 import type { ProxyErrorCode } from '../types/proxy'
 
-/** Falha do proxy, convertida no corpo de erro padrão do framework. */
+/** Error codes emitted by the proxy (`ProxyError`). */
+export const ProxyErrorCodes = {
+  BAD_GATEWAY: 'PROXY_BAD_GATEWAY',
+  GATEWAY_TIMEOUT: 'PROXY_GATEWAY_TIMEOUT',
+  FORBIDDEN_TARGET: 'PROXY_FORBIDDEN_TARGET',
+  BODY_CONSUMED: 'PROXY_BODY_CONSUMED',
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE'
+} as const satisfies Record<string, ProxyErrorCode>
+
+/** Proxy failure, converted into the framework standard error body. */
 export class ProxyError extends Error {
   constructor(
-    readonly status: 403 | 500 | 502 | 504,
+    readonly status: 403 | 413 | 500 | 502 | 504,
     readonly code: ProxyErrorCode,
     message: string,
     readonly details?: ErrorDetails,
-    options?: { cause?: unknown }
+    options?: ErrorOptions
   ) {
     super(message, options)
     this.name = 'ProxyError'

@@ -1,22 +1,8 @@
 import type { WebSocketOriginPolicy, WebSocketRequest } from '../types/websocket'
 import { WebSocketError } from './WebSocketError'
+import type { WebSocketHandshakeInfo, WebSocketHandshakeInput } from '../types/websocketHandshake'
 
-/** Dados de um handshake válido. */
-export interface WebSocketHandshakeInfo {
-  key: string
-  /** Subprotocolos pedidos pelo cliente, na ordem do cabeçalho. */
-  protocols: string[]
-}
-
-/** Visão mínima do pedido usada na validação (cabeçalhos em minúsculas). */
-export interface WebSocketHandshakeInput {
-  method: string
-  headers: Record<string, string | string[] | undefined>
-  /** `IncomingMessage.httpVersion` no Node; ausente no Bun (sempre HTTP/1.1). */
-  httpVersion?: string
-}
-
-/** Leitura de cabeçalhos (valor único ou lista separada por vírgulas). */
+/** Header reading (single value or comma-separated list). */
 export const HeaderValue = Object.freeze({
   first(value: string | string[] | undefined): string | undefined {
     return Array.isArray(value) ? value[0] : value
@@ -32,14 +18,14 @@ export const HeaderValue = Object.freeze({
 })
 
 /**
- * Validação do handshake do cliente (RFC 6455 §4.2.1) e da política de `Origin` (§10.2).
- * Objeto, não classe só de estáticos: o construtor implícito de uma classe
- * nunca aparece como executado no coverage de funções do Bun.
+ * Validation of the client handshake (RFC 6455 §4.2.1) and of the `Origin` policy (§10.2).
+ * An object, not a static-only class: the implicit constructor of a class
+ * never shows up as executed in Bun's function coverage.
  */
 export const WebSocketHandshake = Object.freeze({
   VERSION: '13',
 
-  /** Lança `WebSocketError` (400/426) quando o pedido não é um handshake WebSocket válido. */
+  /** Throws `WebSocketError` (400/426) when the request is not a valid WebSocket handshake. */
   validate({ method, headers, httpVersion }: WebSocketHandshakeInput): WebSocketHandshakeInfo {
     if (method.toUpperCase() !== 'GET') throw new WebSocketError(400, 'WS_INVALID_METHOD', 'The WebSocket handshake must be a GET request')
     if (httpVersion !== undefined && !/^(1\.[1-9]|[2-9])/.test(httpVersion)) {
@@ -60,17 +46,17 @@ export const WebSocketHandshake = Object.freeze({
     return { key, protocols: HeaderValue.tokens(headers['sec-websocket-protocol']) }
   },
 
-  /** `Sec-WebSocket-Key`: base64 de exatamente 16 bytes. */
+  /** `Sec-WebSocket-Key`: base64 of exactly 16 bytes. */
   isValidKey(key: string): boolean {
     return /^[A-Za-z0-9+/]{22}==$/.test(key) && Buffer.from(key, 'base64').length === 16
   },
 
   /**
-   * Confere o `Origin` contra a política. Sem `Origin`: vale `allowMissing`,
-   * para qualquer política (o predicado só recebe origens presentes). Sem
-   * política: mesma origem, comparando só o host do `Origin` com `host` (o
-   * esquema não entra: atrás de proxy passe o host público, ver `trustProxy`).
-   * `'null'` e origens inválidas só passam se listadas.
+   * Checks the `Origin` against the policy. Without `Origin`: `allowMissing` applies,
+   * for any policy (the predicate only receives present origins). Without a
+   * policy: same origin, comparing only the `Origin` host with `host` (the
+   * scheme is not considered: behind a proxy pass the public host, see `trustProxy`).
+   * `'null'` and invalid origins only pass if listed.
    */
   checkOrigin(
     origin: string | undefined,
@@ -83,7 +69,7 @@ export const WebSocketHandshake = Object.freeze({
     if (policy) return policy.some((allowed) => WebSocketHandshake.normalizeOrigin(allowed) === normalized)
     if (normalized === 'null' || !host) return false
     try {
-      // Normaliza o Host (minúsculas, sem porta padrão: `x:443` == `x` em https)
+      // Normalizes the Host (lowercase, without the default port: `x:443` == `x` on https)
       const url = new URL(normalized)
       return url.host === new URL(`${url.protocol}//${host}`).host
     } catch {
@@ -91,7 +77,7 @@ export const WebSocketHandshake = Object.freeze({
     }
   },
 
-  /** `scheme://host[:port]` em minúsculas (sem porta padrão); entradas inválidas só são aparadas. */
+  /** Lowercase `scheme://host[:port]` (without the default port); invalid entries are only trimmed. */
   normalizeOrigin(origin: string): string {
     try {
       const url = new URL(origin)
@@ -101,13 +87,13 @@ export const WebSocketHandshake = Object.freeze({
     }
   },
 
-  /** Primeiro subprotocolo suportado (ordem do servidor) entre os pedidos; `undefined` se nenhum. */
+  /** First supported subprotocol (server order) among the requested ones; `undefined` if none. */
   selectProtocol(requested: Iterable<string>, supported: readonly string[] | undefined): string | undefined {
     const wanted = new Set(requested)
     return supported?.find((protocol) => wanted.has(protocol))
   },
 
-  /** Host usado na checagem de mesma origem: `X-Forwarded-Host` (primeiro valor) com `trustProxy`, senão `Host`. */
+  /** Host used in the same-origin check: `X-Forwarded-Host` (first value) with `trustProxy`, otherwise `Host`. */
   effectiveHost(headers: Record<string, string | string[] | undefined>, trustProxy: boolean): string | undefined {
     const forwarded = trustProxy ? HeaderValue.tokens(headers['x-forwarded-host'])[0] : undefined
     return forwarded ?? HeaderValue.first(headers.host)

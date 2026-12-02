@@ -1,14 +1,18 @@
-import { JWTErrorCodes, type JWTPayload, type JWTVerifyOptions } from '../types/jwt'
+import type { JWTPayload, JWTVerifyOptions } from '../types/jwt'
 import { Base64Url } from './Base64Url'
 import { JWTDuration } from './JWTDuration'
 import { JWTError } from './JWTError'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 const C = JWTErrorCodes
 const NUMERIC_DATES = ['exp', 'nbf', 'iat'] as const
 const STRINGS = ['iss', 'sub', 'jti'] as const
 
-/** Claims (RFC 7519 §4.1): tipos, presença e janela de tempo. */
+/** Claims (RFC 7519 §4.1): types, presence and time window. */
 export class JWTClaims {
+  /** Claims required when `requiredClaims` is not set. */
+  static readonly REQUIRED: readonly string[] = ['exp']
+
   static parse(segment: string): JWTPayload {
     const payload = Base64Url.decodeJSON<unknown>(segment)
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
@@ -17,7 +21,7 @@ export class JWTClaims {
     return payload as JWTPayload
   }
 
-  /** Tipos dos claims registrados (RFC 7519 §4.1); lança `CLAIM_INVALID`. Usado também por `sign()`. */
+  /** Types of the registered claims (RFC 7519 §4.1); throws `CLAIM_INVALID`. Also used by `sign()`. */
   static assertTypes(payload: JWTPayload): void {
     const has = (claim: string) => Object.hasOwn(payload, claim)
     for (const claim of NUMERIC_DATES) {
@@ -34,14 +38,19 @@ export class JWTClaims {
     }
   }
 
-  /** `now` em segundos (pode ter fração). Lança o `JWTError` do primeiro problema encontrado. */
+  /** First claim of `requiredClaims` the payload does not carry. */
+  static missing(payload: JWTPayload, { requiredClaims = JWTClaims.REQUIRED }: JWTVerifyOptions): string | undefined {
+    return requiredClaims.find((claim) => payload[claim] === undefined)
+  }
+
+  /** `now` in seconds (may have a fraction). Throws the `JWTError` of the first problem found. */
   static validate(payload: JWTPayload, options: JWTVerifyOptions, now: number): void {
     const tolerance = options.clockTolerance ?? 0
     if (!Number.isFinite(tolerance) || tolerance < 0) throw new JWTError('clockTolerance must be a non-negative number', C.PAYLOAD_INVALID)
     const has = (claim: string) => Object.hasOwn(payload, claim)
     JWTClaims.assertTypes(payload)
 
-    const required = new Set(options.requiredClaims ?? ['exp'])
+    const required = new Set(options.requiredClaims ?? JWTClaims.REQUIRED)
     if (options.issuer !== undefined) required.add('iss')
     if (options.audience !== undefined) required.add('aud')
     if (options.subject !== undefined) required.add('sub')
@@ -65,7 +74,7 @@ export class JWTClaims {
       const expected = JWTClaims.list(options.audience)
       if (!JWTClaims.list(payload.aud!).some((value) => expected.includes(value))) throw new JWTError('Unexpected audience', C.CLAIM_INVALID)
     } else if (has('aud') && (options.strictAudience ?? true)) {
-      // RFC 7519 §4.1.3: quem não se identifica no `aud` DEVE rejeitar (token de outro serviço; RFC 8725 §3.9).
+      // RFC 7519 §4.1.3: a party that does not identify itself in `aud` MUST reject (token of another service; RFC 8725 §3.9).
       throw new JWTError('The token has an audience but none is configured', C.CLAIM_INVALID)
     }
     if (options.subject !== undefined && payload.sub !== options.subject) throw new JWTError('Unexpected subject', C.CLAIM_INVALID)

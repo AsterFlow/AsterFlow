@@ -73,11 +73,11 @@ describe('Plugin hooks for the runtime lifecycle', () => {
   test('beforeClose, onClose and onSend are accepted with the right arguments', () => {
     Plugin.create({ name: 'lifecycle' })
       .config({ flag: true })
-      .on('beforeClose', (app, context) => {
+      .on('beforeClose', ({ instance, context }) => {
         expect(context.flag).type.toBe<boolean>()
-        expect(app.close).type.toBeCallableWith()
+        expect(instance.close).type.toBeCallableWith()
       })
-      .on('onClose', (_app, context) => {
+      .on('onClose', ({ context }) => {
         expect(context.flag).type.toBe<boolean>()
       })
       .on('onSend', ({ response, router, context }) => {

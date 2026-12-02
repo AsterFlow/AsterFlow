@@ -11,22 +11,22 @@ export * from './controllers/HelmetPolicy'
 export * from './types/helmet'
 
 /**
- * Cabeçalhos de segurança no estilo helmet em toda resposta (404/422/500 e
- * curtos-circuitos inclusos), pré-calculados uma vez por app e por rota.
- * Defaults iguais aos do helmet v8; cada cabeçalho pode ser configurado ou
- * desligado, e `.helmet()` sobrescreve por rota.
- * `HelmetResponse`/`HelmetRuntime` são internos (não exportados).
+ * Helmet-style security headers on every response (404/422/500 and
+ * short-circuits included), precomputed once per app and per route.
+ * Defaults equal to helmet v8; each header can be configured or
+ * turned off, and `.helmet()` overrides per route.
+ * `HelmetResponse`/`HelmetRuntime` are internal (not exported).
  */
 export const helmetPlugin = Plugin
-  .create({ name: 'helmet' })
-  // Fonte única das decorações: `HelmetRuntime` as separa das opções no `register`.
+  .create({ name: 'helmet', flatten: false })
+  // Single source of the decorations: `HelmetRuntime` separates them from the options in `register`.
   .decorate('creator', HelmetRuntime.DECORATIONS.creator)
   .decorate('version', HelmetRuntime.DECORATIONS.version)
-  // `{}`: o merge do `build()` é raso, então os defaults são resolvidos por `HelmetPolicy`.
+  /** `{}`: the `build()` merge is shallow, so the defaults are resolved by `HelmetPolicy`. */
   .config<HelmetOptions>({})
   .mixin(HelmetResponse)
-  // Valida as opções (erro no `listen()`, não na primeira requisição) e loga os avisos.
-  .on('beforeInitialize', (app, context, logger) => HelmetRuntime.register(app, context, logger))
+  /** Validates the options (failing `listen()`, not the first request) and logs the warnings. */
+  .on('beforeInitialize', ({ instance, context, logger }) => HelmetRuntime.register(instance, context, logger))
   .on('onRequest', (args) => HelmetRuntime.handle(args))
 
 export default helmetPlugin

@@ -1,227 +1,163 @@
-import type { AnyAsterRequest } from '@asterflow/request'
-import type { AsterResponse } from '@asterflow/response'
-import type { MergeProps, Method, MethodProps, Prettify } from '@asterflow/router'
-import type { AnyAsterflow, ExtendedAsterflow, RouteEntry, RouteMatch } from 'asterflow'
+import type { MergeProps, Prettify } from '@asterflow/router'
+import type { AnyAsterflow } from 'asterflow'
+/* Type-only references to the classes (erased at runtime): this layer describes their instances. */
 import type { Plugin } from '../controllers/Plugin'
-import type { PluginState } from '../controllers/PluginState'
-import type { AnyClass, Mixin } from '../mixin/Mixin'
+import type { ResolvedPlugin } from '../controllers/ResolvedPlugin'
+import type { Mixin } from '../mixin/Mixin'
+import type { HookArgs, HookEvent } from './hooks'
+import type { AnyClass } from './mixin'
+import type { PluginDefinition } from './pluginOptions'
 
-/** Definição única que tipa um plugin; cada elo do builder troca só o campo que muda. */
+/** Single definition that types a plugin; every builder step replaces only the field it changes. */
 export interface PluginProps {
+  /** Plugin name. */
   path: string
+  /** Type of the AsterFlow app the plugin applies to. */
   instance: AnyAsterflow
+  /** Config with defaults (`.config()`). */
   config: Record<string, unknown>
+  /** Static context values (`.decorate()`). */
   decorate: Record<string, unknown>
+  /** Derived context values (`.derive()`). */
   derive: Record<string, unknown>
+  /** Extension applied to the app (`.extends()`). */
   extension: Record<string, unknown>
 }
 
-/** `Runtime` de `@asterflow/adapter` (só tipo). */
+/** `Runtime` from `@asterflow/adapter` (type only). */
 export type { Runtime } from '@asterflow/adapter'
-/** `AsterRequest<Runtime>` (qualquer runtime), o tipo de `HookArgs.request`. */
+/** `AsterRequest<Runtime>` (any runtime), the type of `HookArgs['request']`. */
 export type { AnyAsterRequest } from '@asterflow/request'
 
+/** Initial props of `Plugin.create()`: everything empty. */
 export interface DefaultPluginProps extends PluginProps {
+  /** No config. */
   config: {}
+  /** No static values. */
   decorate: {}
+  /** No derived values. */
   derive: {}
+  /** No app extension. */
   extension: {}
 }
 
-/** `MergeProps` achatado: o hover do plugin mostra o objeto final. */
+/** Flattened `MergeProps`: hovering a plugin shows the final object. */
 export type PatchProps<Props, Patch> = Prettify<MergeProps<Props, Patch>>
 
+/** Any plugin, whatever its `Props`. */
 export type AnyPlugin = Plugin<PluginProps>
-export type AnyPluginHooks = PluginHooks<AnyAsterflow, Record<string, unknown>, object>
-export type AnyPlugins = Record<string, ResolvedPlugin<AnyPlugin>>
-export type AnyPluginInstance = ResolvedPlugin<AnyPlugin> & { hooks: AnyPluginHooks, logger: PluginLogger }
+/** Any resolved plugin, whatever its `Props`. */
+export type AnyResolvedPlugin = ResolvedPlugin<PluginProps>
 
-/** Logger do plugin: filho do logger do core com o nome do plugin (`asterflow:<name>`). */
+/** Plugin logger: a child of the core logger named after the plugin (`asterflow:<name>`). */
 export type PluginLogger = AnyAsterflow['logger']
 
-/** Contexto materializado do plugin: config + decorate + derive. */
+/** Materialized plugin context: config + decorate + derive. */
 export type PluginContext<Props extends PluginProps> = Prettify<Props['config'] & Props['decorate'] & Props['derive']>
 
+/** `Props` of the plugin `P`. */
+export type InferPluginProps<P> = P extends Plugin<infer Props> ? Props : never
+/** App extension (`.extends()`) declared by the plugin `P`. */
 export type InferPluginExtension<P> = P extends Plugin<infer Props> ? Props['extension'] : {}
+/** Context (config + decorate + derive) of the plugin `P`. */
 export type InferPluginContext<P> = P extends Plugin<infer Props> ? PluginContext<Props> : {}
 
-/** Chaves de config sem default, declaradas por `.requires<{...}>()`. */
+/**
+ * Args of the `E` hooks of the plugin `P`, for handlers declared outside the builder chain.
+ *
+ * @example
+ * ```ts
+ * function onRequest(args: PluginHookArgs<typeof plugin, 'onRequest'>) {}
+ * ```
+ */
+export type PluginHookArgs<P, E extends HookEvent> = HookArgs<InferPluginProps<P>, E>
+
+/** Config keys without default, declared by `.requires<{...}>()`. */
 export type InferRequiredConfig<P> = P extends Plugin<infer Props>
   ? Props extends { required: infer R extends object } ? R : {}
   : {}
 
 /**
- * Tipo do contexto de cada plugin pelo nome, para `app.plugin('nome')` sem
- * importar o plugin. Plugins declaram por augmentation:
+ * Context type of each plugin by name, for `app.plugin('name')` without
+ * importing the plugin. Plugins declare it by augmentation:
  * `declare module '@asterflow/plugin' { interface PluginRegistry { cookie: CookieConfig } }`.
  */
 export interface PluginRegistry {}
 
-/** Chaves de `.requires<R>()` a partir das `Props` (`{}` sem `requires`). */
+/** Keys of `.requires<R>()` read from the `Props` (`{}` without `requires`). */
 export type InferRequiredProps<Props> = Props extends { required: infer R extends object } ? R : {}
 
-/** Dependência declarada por `Plugin.optionalDependency()`. */
+/** Dependency declared by `Plugin.optionalDependency()`. */
 export interface OptionalDependency {
-  /** Nome do plugin do qual este depende opcionalmente. */
+  /** Name of the plugin this one optionally depends on. */
   plugin: string
-  /** Chaves de config obrigatórias quando `plugin` não está registrado. */
+  /** Config keys required when `plugin` is not registered. */
   requiresWhenAbsent: readonly string[]
 }
 
 /**
- * Config aceita por `app.use(plugin, config)`: campos com default em
- * `.config()` são opcionais; os de `.requires()` são obrigatórios.
+ * Config accepted by `app.use(plugin, config)`: keys with a default in
+ * `.config()` are optional; keys from `.requires()` are mandatory.
  */
 export type InferConfigArgument<P> = P extends Plugin<infer Props> ? Prettify<Partial<Props['config']> & InferRequiredConfig<P>> : never
 
-/** Argumentos de config do `app.use()`: obrigatório só quando o plugin tem `.requires()`. */
+/** Config args of `app.use()`: mandatory only when the plugin has `.requires()`. */
 export type UseConfigArgs<P> = {} extends InferRequiredConfig<P>
   ? [config?: InferConfigArgument<P>]
   : [config: InferConfigArgument<P>]
 
 /**
- * Posição de um hook (`plugin.on(event, fn, options)`). Ordem final: `order`
- * (`'first'`, padrão, `'last'`), depois `priority` (maior primeiro, padrão 0),
- * depois a ordem de registro. Sem opções, a ordem é a de registro.
- * `final` (só `onSend`): roda depois de todos os outros `onSend`, sobre a
- * resposta que realmente sai (inclusive o 500 que substitui um hook que lançou).
- */
-export interface HookOptions {
-  order?: 'first' | 'last'
-  priority?: number
-  final?: boolean
-}
-
-/** Plugin construído por `build()`, como fica guardado na instância do AsterFlow. */
-export type ResolvedPlugin<P> = P extends Plugin<infer Props>
-  ? {
-    name: Props['path']
-    context: PluginContext<Props>
-    hooks: PluginHooks<AnyAsterflow, PluginContext<Props>, Props['extension']>
-    _extensionFn?: ExtensionFn<Props>
-    resolvers: Resolver[]
-    mixins: readonly (Mixin | AnyClass)[]
-    /** `false`: fora do objeto `plugins` achatado (ver `Plugin.flatten()`). Ausente = `true`. */
-    flatten?: boolean
-    dependencies?: readonly OptionalDependency[]
-  }
-  : never
-
-/**
- * Callback bivariante (truque padrão do TS para handlers de evento): sem ele,
- * `PluginHooks<_, { roles: Role[] }, _>` não seria atribuível ao contrato base
- * e o `.use(plugin)` do core perderia a inferência do contexto de cada plugin.
+ * Bivariant callback (the standard TS trick for event handlers): without it,
+ * `Plugin<{ config: { roles: Role[] } }>` would not be assignable to the base
+ * `Plugin<PluginProps>` and `app.use(plugin)` would lose each plugin's context.
  */
 export type BivariantCallback<Args extends unknown[], Result> = {
   bivarianceHack(...args: Args): Result
 }['bivarianceHack']
 
-export type ExtensionFn<Props extends PluginProps> =
-  BivariantCallback<[app: Props['instance'], context: PluginContext<Props>, logger: PluginLogger], Props['extension']>
-
-type LifecycleHook<Args extends unknown[]> = BivariantCallback<Args, unknown>
-
 /**
- * Hook de ciclo de vida com `state` obrigatório (assinatura principal, a que
- * `Parameters<>` enxerga) e uma sobrecarga de compat sem o 4º argumento, para
- * quem chama o hook direto com `(app, context, logger)`.
+ * The single args object received by a `.extends()` function.
+ *
+ * @typeParam Props - Plugin definition.
  */
-export type StateLifecycleHook<Args extends [unknown, unknown, unknown, unknown]> =
-  LifecycleHook<[Args[0], Args[1], Args[2], state?: Args[3]]> & LifecycleHook<Args>
-
-export type PluginHooks<
-  Instance extends AnyAsterflow,
-  Context extends Record<string, unknown>,
-  Extension extends object = {},
-  State extends object = Record<string, unknown>
-> = {
-  /**
-   * Hooks de ciclo de vida: `state` (4º argumento) é o `PluginState` deste
-   * plugin neste app, o mesmo de `HookArgs.state`. O core sempre o passa, e o
-   * tipo declara `state` obrigatório (`StateLifecycleHook`). A sobrecarga com 3
-   * argumentos fica só para compat de quem chama o hook direto (testes).
-   */
-  beforeInitialize?: StateLifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  afterInitialize?: StateLifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  /** Início do `app.close()`, antes de o servidor parar (feche WebSockets/SSE aqui). */
-  beforeClose?: StateLifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  /** Fim do `app.close()`, depois de o servidor parar (libere conexões, timers...). */
-  onClose?: StateLifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  onRequest?: LifecycleHook<[HookArgs<Instance, Context, State>]>[]
-  onResponse?: LifecycleHook<[HookArgs<Instance, Context, State>]>[]
-  /**
-   * Toda resposta, logo antes de ser enviada: rotas, 404, curto-circuito do
-   * `onRequest`, 422, exceções e erros do adapter. Devolver uma `AsterResponse`
-   * a substitui para os hooks seguintes e para o envio. `router` é `undefined`
-   * quando nenhuma rota casou.
-   */
-  onSend?: LifecycleHook<[HookArgs<Instance, Context, State>]>[]
-  /**
-   * Depois do envio, com a resposta que realmente saiu (rota, substituta de um
-   * `onSend`, 500 do core ou o 500 de fallback do adapter). Roda uma vez por
-   * pedido. Os cabeçalhos já foram escritos: só observe (log, métricas,
-   * limpeza). `error`: falha do envio, se houve. Erros do hook são logados.
-   */
-  onFinal?: LifecycleHook<[OnFinalArgs<Instance, Context, State>]>[]
+export interface ExtensionArgs<Props extends PluginProps> {
+  /** The AsterFlow `instance` the plugin is registered in. */
+  instance: Props['instance']
+  /** Context of the plugin (decorate/derive values are filled on `listen()`). */
+  context: PluginContext<Props>
+  /** Logger of the plugin. */
+  logger: PluginLogger
 }
 
-type LifecycleArgs<Instance extends AnyAsterflow, Context, Extension extends object, State extends object> =
-  [app: ExtendedAsterflow<Instance> & Extension, context: Context, logger: PluginLogger, state: PluginState<State>]
+/** `.extends()` function: receives `{ instance, context, logger }` and returns the extension. */
+export type ExtensionFn<Props extends PluginProps> = BivariantCallback<[args: ExtensionArgs<Props>], Props['extension']>
 
-/**
- * Hooks como `plugin.on(event, handler)` os declara: iguais a `PluginHooks`,
- * mas com `state` obrigatório nos de ciclo de vida (o core sempre o passa),
- * como `HookArgs.state` nos hooks por pedido.
- */
-export type DefinedPluginHooks<
-  Instance extends AnyAsterflow,
-  Context extends Record<string, unknown>,
-  Extension extends object = {},
-  State extends object = Record<string, unknown>
-> = Omit<PluginHooks<Instance, Context, Extension, State>, 'beforeInitialize' | 'afterInitialize' | 'beforeClose' | 'onClose'> & {
-  beforeInitialize?: LifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  afterInitialize?: LifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  beforeClose?: LifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-  onClose?: LifecycleHook<LifecycleArgs<Instance, Context, Extension, State>>[]
-}
-
-/** Schema do `PluginState` declarado por `.state<S>()` (`Record<string, unknown>` sem declaração). */
+/** Schema of the `PluginState` declared by `.state<S>()` (`Record<string, unknown>` when undeclared). */
 export type InferStateProps<Props> = Props extends { state: infer S extends object } ? S : Record<string, unknown>
 
-/** Rota casada vista pelos hooks; `router.route.extensions` tem as `RouteExtensions` (augmentation). */
-export type HookRoute = RouteEntry<string, Method<MethodProps>>
+/** Resolves part of the plugin context on `listen()`; the result is merged into the context. */
+export type Resolver = BivariantCallback<[context: Record<string, unknown>], Record<string, unknown> | Promise<Record<string, unknown>>>
 
-/** `RouteMatch` do core visto pelos hooks. */
-export type HookRouteMatch = RouteMatch<HookRoute>
+/** Plugin mixin entry: a `Mixin` or a class decorated with `@Mixin.target()`. */
+export type PluginMixin = Mixin | AnyClass
 
-export type HookArgs<Instance extends AnyAsterflow, Context = Record<string, unknown>, State extends object = Record<string, unknown>> = {
-  instance: ExtendedAsterflow<Instance>
-  /** `undefined` quando nenhuma rota casou: os hooks também cobrem respostas 404. */
-  router?: HookRoute
-  /**
-   * O `RouteMatch` do pedido (`entry`, `route`, `params`, `url`), o mesmo objeto
-   * que o core usa para `request.url`: ler `match.params` não reparseia. Só nos
-   * hooks `onRequest`/`onResponse`; `undefined` quando nenhuma rota casou.
-   */
-  match?: HookRouteMatch
-  /** O mesmo tipo público `AsterRequest` (qualquer runtime): sem casts nos plugins. */
-  request: AnyAsterRequest
-  response: AsterResponse
-  plugin: AnyPluginInstance
-  /** Contexto deste plugin (config + decorate + derive), já tipado. */
-  context: Context
-  /** Logger deste plugin (`asterflow:<name>`), derivado do logger do core. */
+/** Options of `Plugin.build()`. */
+export interface PluginBuildOptions<Props extends PluginProps> {
+  /** User config merged over the defaults of `.config()`. */
+  config?: Partial<Props['config']>
+  /** Logger handed to the hooks (the core passes `app.logger.child(plugin.name)`). */
   logger: PluginLogger
-  /** Estado deste plugin neste app, o mesmo do 4º argumento dos hooks de ciclo de vida. */
-  state: PluginState<State>
 }
 
-/** Resolve parte do contexto do plugin no `listen()`; o retorno é fundido no contexto. */
-export type Resolver = BivariantCallback<[context: Record<string, unknown>], Promise<Record<string, unknown>>>
-
-export type OnRequestArgs<Instance extends AnyAsterflow = AnyAsterflow, Context = Record<string, unknown>> = HookArgs<Instance, Context>
-export type OnSendArgs<Instance extends AnyAsterflow = AnyAsterflow, Context = Record<string, unknown>> = HookArgs<Instance, Context>
-export type OnFinalArgs<Instance extends AnyAsterflow = AnyAsterflow, Context = Record<string, unknown>, State extends object = Record<string, unknown>> = HookArgs<Instance, Context, State> & {
-  /** Falha do envio (stream abortado, `send` que lançou), se houve. */
-  error?: unknown
+/** Everything a `ResolvedPlugin` is built from (produced by `Plugin.build()`). */
+export interface ResolvedPluginInit<Props extends PluginProps> extends PluginDefinition<Props> {
+  /** Plugin name. */
+  readonly name: Props['path']
+  /** The `Plugin` being registered: tells one plugin used twice from two plugins with one name. */
+  readonly source: object
+  /** Plugin logger. */
+  readonly logger: PluginLogger
 }
+
+/** Optional (`?`) keys of `T`, as strings. */
+export type OptionalKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T] & string

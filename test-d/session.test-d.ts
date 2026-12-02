@@ -6,14 +6,15 @@ import {
   MemoryStore,
   Session,
   SessionError,
-  SessionManager,
   sessionPlugin,
   type SessionConfig,
   type SessionData,
   type SessionErrorCode,
   type SessionRecord,
+  type SessionSetOptions,
   type SessionStore
 } from '@asterflow/session'
+import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
 import { describe, expect, test } from 'tstyche'
 
 declare module '@asterflow/session' {
@@ -60,7 +61,7 @@ describe('config and stores', () => {
   })
 
   test('the data type comes only from SessionData (declaration merging)', () => {
-    // O config não é genérico: um store de outro formato é recusado.
+    // The config is not generic: a store of another shape is refused.
     expect<SessionConfig>().type.not.toBeAssignableFrom({ store: new MemoryStore<{ visits: string }>() })
     expect<SessionConfig>().type.toBeAssignableFrom({ store: new MemoryStore<{ userId?: string, visits?: number }>() })
     expect<SessionConfig['store']>().type.toBe<SessionStore | undefined>()
@@ -68,7 +69,7 @@ describe('config and stores', () => {
 
   test('secrets is optional in .use() (it may come from cookiePlugin); listen() checks SECRET_MISSING', () => {
     const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
-    // A presença do `cookiePlugin` não é tipável: sem segredos em nenhum dos dois, o `listen()` lança SECRET_MISSING.
+    // The presence of `cookiePlugin` cannot be typed: without secrets in either one, `listen()` throws SECRET_MISSING.
     expect(app.use(sessionPlugin)).type.not.toRaiseError()
     expect(app.use(sessionPlugin, { cookieName: 'sid' })).type.not.toRaiseError()
     expect(new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
@@ -85,11 +86,15 @@ describe('config and stores', () => {
   test('custom store shape', () => {
     const store: SessionStore = {
       get: (): SessionRecord | undefined => undefined,
-      set: () => {},
+      set: (_id, _record, _ttl, options) => {
+        expect(options).type.toBe<SessionSetOptions>()
+        return options.create
+      },
       destroy: async () => {},
-      touch: () => {}
+      touch: () => false
     }
     expect(store).type.toBeAssignableTo<SessionStore>()
+    expect<SessionStore['set']>().type.not.toBeAssignableFrom(() => {})
   })
 
   test('error codes and plugin', () => {

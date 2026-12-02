@@ -3,25 +3,25 @@ import * as pkg from '../package.json'
 import './controllers/corsExtension'
 import { CorsPolicy } from './controllers/CorsPolicy'
 import { CorsRuntime } from './controllers/CorsRuntime'
-import './types/asterflow.d.ts'
+import './types/corsExtension.d.ts'
 import type { CorsOptions } from './types/cors'
 
 export * from './controllers/CorsPolicy'
 export * from './types/cors'
 
 /**
- * CORS conforme o Fetch Standard. Registre-o **antes** de plugins que recusam
- * requisições (auth, rate-limit): o preflight não leva credenciais.
- * Os cabeçalhos são gravados num `onSend` `{ final: true }`: valem para toda
- * resposta que sai (inclusive 404/422/500 e curto-circuitos de outros plugins).
+ * CORS per the Fetch Standard. Register it **before** plugins that reject
+ * requests (auth, rate-limit): the preflight carries no credentials.
+ * Headers are written in a `{ final: true }` `onSend`, so they apply to every
+ * outgoing response (including 404/422/500 and other plugins' short-circuits).
  */
 export const corsPlugin = Plugin
-  .create({ name: 'cors' })
+  .create({ name: 'cors', flatten: false })
   .decorate('creator', 'Ashu11-A')
   .decorate('version', pkg.version)
   .config<CorsOptions>(CorsPolicy.DEFAULTS)
-  // Valida as opções (erro no `listen()`, não na primeira requisição) e loga os avisos.
-  .on('beforeInitialize', (app, context, logger) => CorsRuntime.register(app, context, logger))
+  /* Validates the options (fails `listen()`, not the first request) and logs the warnings. */
+  .on('beforeInitialize', ({ instance, context, logger }) => CorsRuntime.register(instance, context, logger))
   .on('onRequest', (args) => CorsRuntime.handle(args))
   .on('onSend', (args) => CorsRuntime.finalize(args), { final: true })
 

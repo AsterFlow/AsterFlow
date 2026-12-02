@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
-import { Method } from '../packages/router/src/index'
+import { Method, RouteInspector } from '../packages/router/src/index'
 import { DEFAULT_CONFIG, WebSocketHub, websocketPlugin, type WebSocketConfig } from '../plugins/websocket/src/index'
 import { WebSocketConnection } from '../plugins/websocket/src/controllers/WebSocketConnection'
 import { BunTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
@@ -30,7 +30,7 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
 })
 
-/** Cliente WebSocket global (nativo do Bun) com fila de mensagens. */
+/** Global WebSocket client (Bun native) with a message queue. */
 class Client {
   readonly messages: string[] = []
   readonly socket: WebSocket
@@ -153,8 +153,8 @@ describe('websocket on bun', () => {
     const native = new Client(url(app, '/raw'))
     await native.opened
     native.socket.send('z'.repeat(200))
-    // O limite nativo (`maxPayloadLength`) é aplicado pelo próprio Bun, que
-    // derruba o socket: o cliente vê 1009 ou 1006 conforme a versão.
+    // The native limit (`maxPayloadLength`) is enforced by Bun itself, which
+    // drops the socket: the client sees 1009 or 1006 depending on the version.
     expect([1006, 1009]).toContain((await native.closed).code)
     await until(() => app.websocket.size === 0, 'all sockets closed')
   })
@@ -171,7 +171,7 @@ describe('websocket on bun', () => {
     const first = new BunSocketHandler(new WebSocketUpgrader(app, { ...DEFAULT_CONFIG, idleTimeout: 2 }, new WebSocketHub()))
     expect(first.idleTimeout).toBe(2)
 
-    // Callbacks sem conexão (antes de `open`) são ignorados; com ela, repassados
+    // Callbacks without a connection (before `open`) are ignored; with one, forwarded
     const calls: string[] = []
     const empty = WebSocketTestHelpers.bunSocket({ create: () => { throw new Error('unused') } })
     first.message(empty, 'x')
@@ -252,5 +252,35 @@ describe('websocket on bun', () => {
     const fake = WebSocketTestHelpers.bunSocket({ create: () => { throw new Error('unused') } }, { getBufferedAmount: () => 7, send: () => -1 })
     const transport = new BunTransport(fake)
     expect([transport.readyState, transport.bufferedAmount, transport.send('x')]).toEqual([1, 7, -1])
+  })
+})
+
+describe('websocket on path-less routes', () => {
+  test('fs-style mounted routes upgrade and answer 426 on plain GET', async () => {
+    const fsRoute = new Method().type(Method.GET).ws({ open(conn) { conn.json({ params: conn.params }) } })
+    RouteInspector.mount(fsRoute, '/fs/:room')
+    const plain = new Method().type(Method.GET).ws({ open(conn) { conn.send('mounted') } })
+    RouteInspector.mount(plain, '/plain')
+    const app = new AsterFlow({ driver: adapters.bun, logger: new MemoryLogger() })
+      .use(websocketPlugin)
+      .controller(fsRoute)
+      .controller(plain)
+    apps.push(app)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+
+    expect(RouteInspector.inspect(fsRoute).extensions.ws).toBeDefined()
+    const a = new Client(url(app, '/fs/lobby'))
+    await a.opened
+    expect(JSON.parse((await a.next())[0]!)).toEqual({ params: { room: 'lobby' } })
+    const b = new Client(url(app, '/plain'))
+    await b.opened
+    expect(await b.next()).toEqual(['mounted'])
+    a.socket.close(); b.socket.close()
+
+    for (const path of ['/fs/lobby', '/plain']) {
+      const res = await fetch(http(app, path))
+      expect(res.status).toBe(426)
+      expect(res.headers.get('upgrade')).toBe('websocket')
+    }
   })
 })

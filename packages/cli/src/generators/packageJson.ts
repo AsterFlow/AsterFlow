@@ -1,67 +1,70 @@
 import { resolveAsterflowVersion, resolveLatestVersion } from '../helpers/npmVersion'
-import type { AdapterDefinition } from '../registry/adapters'
-import type { PluginDefinition } from '../registry/plugins'
+import { ProjectPlan } from './ProjectPlan'
 
-export interface PackageJsonOptions {
-  name: string
-  adapter: AdapterDefinition
-  plugins: PluginDefinition[]
-}
+/** Scripts that keep the route manifest of `@asterflow/fs` fresh. */
+export const FS_SCRIPTS = { predev: 'asterflow generate', prebuild: 'asterflow generate' } as const
 
-export async function generatePackage({ name, adapter, plugins }: PackageJsonOptions): Promise<string> {
-  const usesFs = plugins.some((plugin) => plugin.id === 'fs')
+/** Files written by `asterflow generate`, which git ignores. */
+export const FS_GENERATED = ['src/routes.gen.ts', 'src/routes.types.gen.ts'] as const
 
-  const [asterflowVersion, adapterVersion, cliVersion, routerVersion, tsdownVersion, pluginVersions] = await Promise.all([
-    resolveAsterflowVersion('asterflow'),
-    resolveAsterflowVersion('@asterflow/adapter'),
-    usesFs ? resolveAsterflowVersion('@asterflow/cli') : Promise.resolve(null),
-    // Route files (both templates) `import { Method } from '@asterflow/router'` directly -
-    // without listing it, tsdown/rolldown sees an undeclared dependency and inlines its own
-    // copy instead of treating it as external, which duplicates the `Method` class and
-    // breaks plugins (e.g. `@asterflow/multipart`) that patch the real module's prototype.
-    usesFs ? resolveAsterflowVersion('@asterflow/router') : Promise.resolve(null),
-    // tsdown isn't part of the AsterFlow lockstep versioning - just take whatever's latest.
-    resolveLatestVersion('tsdown', '0.23.0'),
-    Promise.all(plugins.map((plugin) => resolveAsterflowVersion(plugin.packageName)))
-  ])
+/** `package.json` of a `ProjectPlan` (resolved dependencies included). */
+export class PackageGenerator {
+  // Explicit constructor: without it Bun's function coverage counts an implicit constructor that is never "called".
+  constructor() {}
 
-  const dependencies: Record<string, string> = {
-    asterflow: asterflowVersion,
-    '@asterflow/adapter': adapterVersion,
-    zod: '^3.25.67'
+  async render(name: string, plan: ProjectPlan): Promise<string> {
+    const { adapter, plugins, usesFs } = plan
+    const asterflowPackages = [
+      'asterflow',
+      '@asterflow/adapter',
+      // Route files import `Method` from `@asterflow/router`. Undeclared, the bundler would inline a
+      // second copy of the class and plugins that extend the real one would stop working.
+      ...usesFs || plan.examples.length > 0 ? ['@asterflow/router'] : [],
+      ...plugins.map((plugin) => plugin.packageName)
+    ]
+    const [cliVersion, tsdownVersion, ...versions] = await Promise.all([
+      usesFs ? resolveAsterflowVersion('@asterflow/cli') : undefined,
+      resolveLatestVersion('tsdown', '0.23.0'),
+      ...asterflowPackages.map((packageName) => resolveAsterflowVersion(packageName))
+    ])
+
+    const onNode = adapter.runCommand === 'node'
+    const pkg = {
+      name,
+      version: '0.1.0',
+      type: 'module',
+      private: true,
+      // `process.loadEnvFile`, used by src/lib/env.ts, exists since Node 20.12.
+      ...onNode && { engines: { node: '>=20.12.0' } },
+      scripts: {
+        ...usesFs && { predev: FS_SCRIPTS.predev },
+        // Node cannot run the sources (extensionless imports), and Bun may not be installed.
+        dev: onNode ? 'tsx watch src/index.ts' : 'bun run src/index.ts',
+        ...usesFs && { prebuild: FS_SCRIPTS.prebuild },
+        build: 'tsdown',
+        typecheck: 'tsc --noEmit',
+        start: `${adapter.runCommand} dist/index.mjs`
+      },
+      dependencies: PackageGenerator.#sorted({
+        ...Object.fromEntries(asterflowPackages.map((packageName, index) => [packageName, versions[index]!])),
+        ...adapter.dependencies,
+        zod: ProjectPlan.EXTERNAL_VERSIONS.zod!
+      }),
+      devDependencies: PackageGenerator.#sorted({
+        typescript: '^5.8.3',
+        '@types/bun': 'latest',
+        '@types/node': 'latest',
+        tsdown: tsdownVersion,
+        ...onNode && { tsx: '^4.20.0' },
+        ...adapter.devDependencies,
+        ...cliVersion !== undefined && { '@asterflow/cli': cliVersion }
+      })
+    }
+
+    return `${JSON.stringify(pkg, null, 2)}\n`
   }
 
-  if (adapter.dependency) dependencies[adapter.dependency] = 'latest'
-  if (usesFs && routerVersion) dependencies['@asterflow/router'] = routerVersion
-  plugins.forEach((plugin, index) => { dependencies[plugin.packageName] = pluginVersions[index]! })
-
-  const sorted = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)))
-
-  const scripts: Record<string, string> = {
-    ...(usesFs
-      ? { predev: 'asterflow generate', dev: 'bun run src/index.ts', prebuild: 'asterflow generate' }
-      : { dev: 'bun run src/index.ts' }),
-    build: 'tsdown',
-    start: `${adapter.runCommand} dist/index.mjs`
+  static #sorted(dependencies: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)))
   }
-
-  const devDependencies: Record<string, string> = {
-    typescript: '^5.8.3',
-    '@types/bun': 'latest',
-    '@types/node': 'latest',
-    tsdown: tsdownVersion
-  }
-  if (usesFs && cliVersion) devDependencies['@asterflow/cli'] = cliVersion
-
-  const pkg = {
-    name,
-    version: '0.1.0',
-    type: 'module',
-    private: true,
-    scripts,
-    dependencies: sorted,
-    devDependencies
-  }
-
-  return `${JSON.stringify(pkg, null, 2)}\n`
 }

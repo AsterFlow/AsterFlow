@@ -1,0 +1,27 @@
+{
+  "name": "benchmark",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench:micro": "bun micro/index.ts",
+    "bench:micro:node": "node --import tsx micro/index.ts",
+    "bench:http": "bun http/run.ts",
+    "bench:profile": "bun http/run.ts --profile",
+    "bench:kitchen": "bun http/run.ts --app kitchen",
+    "bench:compare": "bun compare.ts",
+    "bench:full": "bash scripts/full-matrix.sh"
+  },
+  "dependencies": {
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "zod": "^3.25.67"
+  },
+  "devDependencies": {
+    "@types/autocannon": "^7.12.7",
+    "@types/node": "^24.0.0",
+    "autocannon": "^9.0.0",
+    "mitata": "^1.0.34",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.3"
+  }
+}

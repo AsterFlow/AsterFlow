@@ -2,7 +2,7 @@ import type { HelmetHeaderTuple, HelmetOptions, ReferrerPolicyToken } from '../t
 import { ContentSecurityPolicy } from './ContentSecurityPolicy'
 import { HelmetValidation } from './HelmetValidation'
 
-/** 1 ano: mínimo do hstspreload.org e default do helmet. */
+/** 1 year: the hstspreload.org minimum and the helmet default. */
 const ONE_YEAR = 31536000
 const REFERRER_TOKENS: readonly ReferrerPolicyToken[] = [
   'no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin',
@@ -10,23 +10,23 @@ const REFERRER_TOKENS: readonly ReferrerPolicyToken[] = [
 ]
 /** `sf-key` (RFC 9651 §3.2). */
 const FEATURE_NAME = /^[a-z*][a-z0-9_.*-]*$/
-/** Conteúdo permitido num sf-string sem escape (ASCII visível, sem `"` e `\`); o URL aceita `"` no host. */
+/** Content allowed in an sf-string without escaping (visible ASCII, no `"` or `\`); the URL accepts `"` in the host. */
 const SF_STRING = /^[\x21\x23-\x5b\x5d-\x7e]+$/
 /**
- * Itens da allowlist do Permissions-Policy emitidos como token (sem aspas). `src`
- * só existe no atributo `allow` de um iframe, não no cabeçalho (Permissions Policy §5.2).
+ * Permissions-Policy allowlist items emitted as tokens (unquoted). `src`
+ * only exists in an iframe's `allow` attribute, not in the header (Permissions Policy §5.2).
  */
 const ALLOW_TOKENS = new Set(['self', '*'])
 
 /**
- * Compiladores dos cabeçalhos (exceto a CSP, ver `ContentSecurityPolicy`).
- * Cada um valida a opção e devolve o par `[nome, valor]` pronto, ou `null`
- * quando o cabeçalho está desligado. `undefined` = default do helmet v8.
+ * Header compilers (except CSP, see `ContentSecurityPolicy`).
+ * Each one validates the option and returns the ready `[name, value]` pair, or `null`
+ * when the header is disabled. `undefined` = helmet v8 default.
  */
 export class HelmetHeaders {
   /**
-   * Cabeçalhos enviados com a config padrão (helmet v8, `helmet/index.ts`);
-   * `X-Powered-By` é removido. A CSP vem de `ContentSecurityPolicy` (fonte única).
+   * Headers sent with the default config (helmet v8, `helmet/index.ts`);
+   * `X-Powered-By` is removed. CSP comes from `ContentSecurityPolicy` (single source).
    */
   static readonly DEFAULTS = Object.freeze({
     'Content-Security-Policy': new ContentSecurityPolicy().value(),
@@ -44,11 +44,11 @@ export class HelmetHeaders {
   } as const satisfies Record<string, string>)
 
   /**
-   * RFC 6797. `preload` exige `maxAge >= 31536000` e `includeSubDomains` (hstspreload.org).
-   * Sai em toda resposta, como no helmet v8; o RFC 6797 §7.2 diz que um host HSTS
-   * não deve enviá-lo em HTTP sem TLS, e os navegadores o ignoram lá (§8.1).
-   * `maxAge` precisa caber em `delta-seconds = 1*DIGIT` (§6.1.1): `1e21` viraria
-   * `max-age=1e+21` e o navegador descartaria o cabeçalho inteiro.
+   * RFC 6797. `preload` requires `maxAge >= 31536000` and `includeSubDomains` (hstspreload.org).
+   * Sent on every response, as in helmet v8; RFC 6797 §7.2 says an HSTS host
+   * should not send it over plain HTTP, and browsers ignore it there (§8.1).
+   * `maxAge` must fit `delta-seconds = 1*DIGIT` (§6.1.1): `1e21` would become
+   * `max-age=1e+21` and the browser would discard the whole header.
    */
   static strictTransportSecurity(option?: HelmetOptions['strictTransportSecurity']): HelmetHeaderTuple | null {
     const path = 'strictTransportSecurity'
@@ -75,7 +75,7 @@ export class HelmetHeaders {
     return HelmetHeaders.#toggle('xContentTypeOptions', option, ['X-Content-Type-Options', 'nosniff'])
   }
 
-  /** RFC 7034: só `DENY`/`SAMEORIGIN`; `ALLOW-FROM` não é suportado (use `frame-ancestors`). */
+  /** RFC 7034: only `DENY`/`SAMEORIGIN`; `ALLOW-FROM` is not supported (use `frame-ancestors`). */
   static xFrameOptions(option?: HelmetOptions['xFrameOptions']): HelmetHeaderTuple | null {
     const path = 'xFrameOptions'
     const options = HelmetValidation.section(path, option)
@@ -89,8 +89,8 @@ export class HelmetHeaders {
   }
 
   /**
-   * Uma lista vira fallback (`a,b`): o navegador usa o último token que conhece.
-   * `''` (string vazia) só vale sozinho; numa lista daria um valor malformado (`,no-referrer`).
+   * A list becomes a fallback (`a,b`): the browser uses the last token it knows.
+   * `''` (empty string) is only valid alone; in a list it would produce a malformed value (`,no-referrer`).
    */
   static referrerPolicy(option?: HelmetOptions['referrerPolicy']): HelmetHeaderTuple | null {
     const path = 'referrerPolicy'
@@ -115,12 +115,12 @@ export class HelmetHeaders {
       ['same-origin', 'same-origin-allow-popups', 'noopener-allow-popups', 'unsafe-none'], 'same-origin')
   }
 
-  /** Só afeta carregamentos `no-cors`: não interfere no CORS. */
+  /** Only affects `no-cors` loads: does not interfere with CORS. */
   static crossOriginResourcePolicy(option?: HelmetOptions['crossOriginResourcePolicy']): HelmetHeaderTuple | null {
     return HelmetHeaders.#policy('crossOriginResourcePolicy', 'Cross-Origin-Resource-Policy', option, ['same-origin', 'same-site', 'cross-origin'], 'same-origin')
   }
 
-  /** Desligado por padrão (como no helmet v8); `true` = `require-corp`. */
+  /** Disabled by default (as in helmet v8); `true` = `require-corp`. */
   static crossOriginEmbedderPolicy(option?: HelmetOptions['crossOriginEmbedderPolicy']): HelmetHeaderTuple | null {
     if (option === undefined) return null
     return HelmetHeaders.#policy('crossOriginEmbedderPolicy', 'Cross-Origin-Embedder-Policy', option, ['require-corp', 'credentialless', 'unsafe-none'], 'require-corp')
@@ -151,14 +151,14 @@ export class HelmetHeaders {
       HelmetValidation.oneOf(`${path}.permittedPolicies`, options.permittedPolicies, ['none', 'master-only', 'by-content-type', 'all'], 'none')]
   }
 
-  /** Desabilita o auditor XSS legado (OWASP): `0`. */
+  /** Disables the legacy XSS auditor (OWASP): `0`. */
   static xXssProtection(option?: boolean): HelmetHeaderTuple | null {
     return HelmetHeaders.#toggle('xXssProtection', option, ['X-XSS-Protection', '0'])
   }
 
   /**
-   * Dicionário Structured Field (RFC 9651): `camera=(), geolocation=(self "https://a.test"), fullscreen=*`.
-   * Desligado por padrão; um objeto vazio também não envia nada.
+   * Structured Field dictionary (RFC 9651): `camera=(), geolocation=(self "https://a.test"), fullscreen=*`.
+   * Disabled by default; an empty object also sends nothing.
    */
   static permissionsPolicy(option?: HelmetOptions['permissionsPolicy']): HelmetHeaderTuple | null {
     if (option === undefined || option === false) return null
@@ -184,7 +184,7 @@ export class HelmetHeaders {
     return `(${items.join(' ')})`
   }
 
-  /** Origem serializada de uma URL http(s); allowlists só casam com origens de documentos (Permissions Policy §2.4). */
+  /** Serialized origin of an http(s) URL; allowlists only match document origins (Permissions Policy §2.4). */
   static #origin(value: string): string | undefined {
     try {
       const url = new URL(value)

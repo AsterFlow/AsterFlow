@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import {
-  Base64Url,
   JWT,
-  JWTAlgorithm,
   JWTError,
   JWTKey,
   type JWTAlgorithmName
 } from '../plugins/jwt/src/index'
+import { Base64Url } from '../plugins/jwt/src/controllers/Base64Url'
+import { JWTAlgorithm } from '../plugins/jwt/src/controllers/JWTAlgorithm'
 
 type KeyPair = { privateKey: CryptoKey, publicKey: CryptoKey }
 
@@ -157,7 +157,7 @@ describe('JWTKey round-trips', () => {
       expect(fromPem.kid).toBe('k1')
       expect(fromPem.canSign && fromPem.canVerify).toBe(true)
       const signature = await fromPem.sign(data)
-      // RFC 7518 §3.4 / RFC 8037: R||S cru (64/96/132 bytes) e Ed25519 com 64 bytes, nunca DER.
+      // RFC 7518 §3.4 / RFC 8037: raw R||S (64/96/132 bytes) and Ed25519 with 64 bytes, never DER.
       const expectedLength = JWTAlgorithm.get(alg).signatureLength
       if (expectedLength !== undefined) expect(signature.byteLength).toBe(expectedLength)
 
@@ -284,7 +284,7 @@ describe('JWTKey rejects unsafe keys', () => {
   test('invalid PEM and JWK material', async () => {
     expect(await code(JWTKey.fromPEM('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----', 'RS256'))).toBe('KEY_INVALID')
     expect(await code(JWTKey.fromPEM('-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----', 'RS256'))).toBe('KEY_INVALID')
-    // OID de RSA correto, mas o DER está truncado.
+    // Correct RSA OID, but the DER is truncated.
     const truncated = pems.RS256!.pub.replace(/\n-----END/, '').slice(0, 120) + '\n-----END PUBLIC KEY-----'
     expect(await code(JWTKey.fromPEM(truncated, 'RS256'))).toBe('KEY_INVALID')
     expect(await code(JWTKey.fromJWK(null as never, 'RS256'))).toBe('KEY_INVALID')

@@ -6,12 +6,12 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
 import { CorsRuntime } from '../plugins/cors/src/controllers/CorsRuntime'
 import * as cors from '../plugins/cors/src/index'
 import defaultExport, { CorsPolicy, corsPlugin, type CorsOptions } from '../plugins/cors/src/index'
 
-// Bun: o `raw` dos testes é um `Request` web, exatamente o tipo cru do runtime Bun.
+// Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
 const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
 
 let warn: Mock<Logger['warn']>
@@ -70,10 +70,10 @@ const listen = async (app: App) => {
 
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
 
-/** Driver do app (cópia por app do `driver` Bun acima, com os mixins). */
+/** App driver (per-app copy of the Bun `driver` above, with the mixins). */
 const driverOf = (app: App) => app.driver as Adapter<Runtime.Bun>
 
-/** Requisição montada com a classe efetiva (com mixins) do app. */
+/** Request built with the app's effective class (with mixins). */
 function makeRequest(app: App, path: string, init: Init = {}) {
   const raw = new globalThis.Request(`http://local${path}`, init)
   const RequestClass = app.classes.get(Request)
@@ -91,7 +91,7 @@ async function call(app: App, path: string, init: Init = {}) {
   return { response, status: Number(response.getStatus()), header: response.context.header, web: response.toResponse() }
 }
 
-/** Envia pelo caminho de transporte do Node/Express (`toServerResponse`) e captura o que chega ao socket. */
+/** Sends through the Node/Express transport path (`toServerResponse`) and captures what reaches the socket. */
 async function callNode(app: App, path: string, init: Init = {}) {
   const heads: Array<{ status: number, headers: Record<string, unknown> }> = []
   const bodies: unknown[] = []
@@ -128,7 +128,7 @@ describe('cors plugin: exports and registration', () => {
   test('an invalid route .cors() registered before listen() fails listen()', async () => {
     const bad = (options: Partial<CorsOptions>) => new Method({ path: '/bad' }).cors(options).handler(({ response }) => response.success({}))
     await expect(listen(makeApp({}, { extra: [bad({ maxAge: -1 })] }))).rejects.toThrow(TypeError)
-    // Origem global padrão '*' + credenciais só na rota: mesma recusa da config global.
+    // Default global origin '*' + credentials only on the route: same refusal as the global config.
     await expect(listen(makeApp({}, { extra: [bad({ credentials: true })] }))).rejects.toThrow('list the allowed origins, or pass origin: true')
   })
 
@@ -286,6 +286,28 @@ describe('cors plugin: actual requests', () => {
     expect(off.header.Vary).toBeUndefined()
   })
 
+  test('path-less new Method().type(...).cors(...) mounted by path (fs style)', async () => {
+    const off = new Method().type(Method.GET).cors(false).handler(({ response }) => response.success({ ok: true }))
+    const only = new Method().type(Method.PUT).cors({ origin: 'https://only.test' }).handler(({ response }) => response.success({ put: true }))
+    RouteInspector.mount(off, '/fs-off')
+    RouteInspector.mount(only, '/fs-only')
+    const app = await listen(makeApp({}, { extra: [off, only] }))
+    const disabled = await call(app, '/fs-off', { headers: ORIGIN })
+    expect(disabled.status).toBe(200)
+    expect(disabled.header['Access-Control-Allow-Origin']).toBeUndefined()
+    const denied = await call(app, '/fs-only', { method: 'PUT', headers: ORIGIN })
+    expect(denied.header['Access-Control-Allow-Origin']).toBeUndefined()
+    const allowed = await call(app, '/fs-only', { method: 'PUT', headers: { origin: 'https://only.test' } })
+    expect(allowed.status).toBe(200)
+    expect(allowed.header['Access-Control-Allow-Origin']).toBe('https://only.test')
+  })
+
+  test('new Method({ path }).type(Method.PUT).cors(...) chain', async () => {
+    const route = new Method({ path: '/typed-put' }).type(Method.PUT).cors({ origin: 'https://only.test' }).handler(({ response }) => response.success({ ok: true }))
+    const app = await listen(makeApp({}, { extra: [route] }))
+    expect((await call(app, '/typed-put', { method: 'PUT', headers: { origin: 'https://only.test' } })).header['Access-Control-Allow-Origin']).toBe('https://only.test')
+  })
+
   test('undefined keys in a route override keep the global values', async () => {
     const loose = new Method({ path: '/loose' }).cors({ allowedHeaders: undefined, origin: undefined }).handler(({ response }) => response.success({ ok: true }))
     const app = await listen(makeApp({ origin: 'https://a.test', allowedHeaders: ['X-A'] }, { extra: [loose] }))
@@ -344,7 +366,7 @@ describe('cors plugin: preflight', () => {
     const node = await callNode(app, '/put', preflight())
     expect(node.writes).toBe(1)
     expect(node.head.status).toBe(204)
-    expect(node.body).toBeNull()
+    expect(node.body ?? null).toBeNull()
     expect(node.head.headers['content-type']).toBeUndefined()
     expect(Object.keys(node.head.headers).filter((name) => name === 'access-control-allow-origin')).toHaveLength(1)
     expect(node.head.headers['access-control-allow-origin']).toBe('*')
@@ -362,8 +384,8 @@ describe('cors plugin: preflight', () => {
   })
 
   test('core null-body serialization keeps CORS headers on a swapped 204 regardless of which object answered', async () => {
-    // Outro plugin troca a resposta do preflight no `onSend` por uma 204 nova (corpo '' + text/plain).
-    // Criada pela classe do app (`instance.classes`), como todo objeto que recebe os mixins por app.
+    // Another plugin replaces the preflight response in `onSend` with a new 204 (body '' + text/plain).
+    // Created by the app's class (`instance.classes`), like every object that receives the per-app mixins.
     const swapper = Plugin.create({ name: 'swapper' }).on('onSend', ({ instance, response }) => {
       if (response.getStatus() !== 204) return
       const fresh = new (instance.classes.get(AsterResponse))().status(204).send('')
@@ -377,7 +399,7 @@ describe('cors plugin: preflight', () => {
     expect(swapped.web.headers.get('content-type')).toBeNull()
     expect(swapped.web.headers.get('access-control-allow-origin')).toBe('*')
     const node = await callNode(app, '/put', preflight())
-    expect(node.body).toBeNull()
+    expect(node.body ?? null).toBeNull()
     expect(node.head.headers['content-type']).toBeUndefined()
   })
 
@@ -399,7 +421,7 @@ describe('cors plugin: preflight', () => {
   test('unknown path still gets 204; optionsSuccessStatus 200', async () => {
     expect((await call(await listen(makeApp()), '/nowhere', preflight())).status).toBe(204)
     const ok = await call(await listen(makeApp({ optionsSuccessStatus: 200 })), '/nowhere', preflight())
-    // 200 não é status "null body": corpo vazio é válido em todo runtime.
+    // 200 is not a "null body" status: an empty body is valid on every runtime.
     expect(ok.status).toBe(200)
     expect(await ok.web.text()).toBe('')
   })
@@ -498,7 +520,7 @@ describe('cors plugin: responses built outside the hook (final onSend)', () => {
     expect(preflighted.status).toBe(429)
     expect(preflighted.header['Access-Control-Allow-Methods']).toBe(ALL_METHODS)
     expect((await call(app, '/off', { headers: ORIGIN })).header.Vary).toBeUndefined()
-    // HEAD em rota GET com .cors(false): o recompute (findRoute HEAD->GET) acha a rota e não aplica nada.
+    // HEAD on a GET route with .cors(false): the recompute (findRoute HEAD->GET) finds the route and applies nothing.
     const head = await call(app, '/off', { method: 'HEAD', headers: ORIGIN })
     expect(head.status).toBe(429)
     expect(head.header['Access-Control-Allow-Origin']).toBeUndefined()

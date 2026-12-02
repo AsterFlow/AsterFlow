@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/fs",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Generates a static route manifest from a file-based routes/ directory and registers it on an AsterFlow app as a plugin.",
   "keywords": [
     "asterflow",
@@ -38,10 +38,13 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

@@ -1,65 +1,85 @@
 import { CallbackInfo } from './CallbackInfo'
+import { FrameworkClasses } from './FrameworkClasses'
 import type { InferPluginContext } from '../types/plugin'
-
-/** Qualquer classe (inclusive abstrata). */
-export type AnyClass<T = any> = abstract new (...args: any[]) => T
-
-/** Nomes de métodos públicos de `T`; `string & {}` libera `protected`/`private` (não aparecem em `keyof`). */
-export type MethodName<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T] & string | (string & {})
-
-type Fn = (...args: unknown[]) => unknown
-/** Qualquer método decorado (parâmetros contravariantes aceitam qualquer assinatura). */
-type DecoratedMethod = (...args: never[]) => unknown
-type ArgsOf<T, M> = M extends keyof T ? T[M] extends (...args: infer A) => unknown ? A : unknown[] : unknown[]
-type ReturnOf<T, M> = M extends keyof T ? T[M] extends (...args: never[]) => infer R ? R : unknown : unknown
-
-export type InjectAt = 'before' | 'after'
-
-export interface MixinOptions {
-  /** Ordem entre mixins do mesmo alvo (padrão 1000): maior fica por fora no `around`, roda primeiro no `before` e por último no `after`. */
-  priority?: number
-  /** Nome usado nas mensagens de erro (padrão: nome da classe do mixin ou do alvo). */
-  name?: string
-  /**
-   * Registra uma vez por app: o mesmo mixin (mesma instância) vindo de outro
-   * `use()` (ex.: o mesmo plugin com duas configs) é ignorado em vez de virar
-   * `MixinConflictError`. Um mixin recriado em `build(config)` também conta como
-   * o mesmo quando ambos têm `once`, o mesmo plugin dono, o mesmo `name` e o
-   * mesmo alvo. Padrão `false` (o registro repetido conflita, como antes).
-   */
-  once?: boolean
-}
-
-/** Operações de um mixin. `member` é o membro da classe-mixin que a declarou (decorators). */
-export type MixinOperation = { member?: PropertyKey } & (
-  | { kind: 'overwrite', method: string, fn: Fn }
-  | { kind: 'around', method: string, fn: Fn }
-  | { kind: 'inject', method: string, at: InjectAt, fn: Fn }
-  | { kind: 'accessor', property: string, field: string }
-  | { kind: 'add', property: string | symbol, descriptor: PropertyDescriptor }
-)
+import type { PluginRef } from '../types/pluginOptions'
+import type { AnyClass, ArgsOf, ContextSource, DecoratedMethod, FrameworkClassName, InjectAt, InjectResult, MethodName, MixinFn, MixinOperation, MixinOptions, ReturnOf } from '../types/mixin'
 
 const DEFAULT_PRIORITY = 1000
 
-/** Chave dos metadados (`Symbol.metadata`) gravados pelos decorators. */
-const OPS = Symbol('asterflow.mixin.ops')
-/** Mixin compilado anexado à classe decorada com `@Mixin.target()`. */
-const COMPILED = Symbol('asterflow.mixin')
+/**
+ * Operations recorded by the stage 3 decorators, keyed by the decorator
+ * metadata object (`Symbol.metadata`) of the mixin class being decorated.
+ */
+const OPERATIONS = new WeakMap<object, MixinOperation[]>()
+/**
+ * Marks a `Mixin` and points a class decorated with `@Mixin.target()` at its `Mixin`.
+ * `Symbol.for`, not `instanceof`: an ESM app accepts the mixins of a CommonJS plugin,
+ * which come from another copy of this package.
+ */
+const MIXIN: unique symbol = Symbol.for('asterflow.mixin')
+/**
+ * Symbol set on a compiled class, pointing at the `ClassRegistry` (the app)
+ * that compiled it. `Symbol.for` survives duplicated copies of the package.
+ */
+const REGISTRY: unique symbol = Symbol.for('asterflow.mixin.registry')
 
-// Runtimes sem `Symbol.metadata` nativo (o esbuild usa o mesmo fallback).
+// Runtimes without a native `Symbol.metadata` (esbuild uses the same fallback).
 ;(Symbol as { metadata?: symbol }).metadata ??= Symbol.for('Symbol.metadata')
 
-type Metadata = Record<PropertyKey, unknown>
-
-function opsOf(metadata: Metadata): MixinOperation[] {
-  if (!Object.hasOwn(metadata, OPS)) metadata[OPS] = []
-  return metadata[OPS] as MixinOperation[]
+/**
+ * Operations recorded so far for one decorated mixin class.
+ *
+ * @param metadata - Decorator metadata object of the class.
+ * @returns The (mutable) operation list of that class.
+ */
+function operationsOf(metadata: object): MixinOperation[] {
+  let operations = OPERATIONS.get(metadata)
+  if (!operations) {
+    operations = []
+    OPERATIONS.set(metadata, operations)
+  }
+  return operations
 }
 
 /**
- * Reescrita de uma classe do framework, aplicada **por app** (ver `ClassRegistry`).
+ * Narrows a value to the registry view stored under `Mixin.REGISTRY`.
  *
- * API programática:
+ * @param value - Value read from a compiled class.
+ * @returns `true` when `value` exposes a `context(owner)` method.
+ */
+function isContextSource(value: unknown): value is ContextSource {
+  return typeof value === 'object' && value !== null && 'context' in value && typeof value.context === 'function'
+}
+
+/**
+ * Erases the typed signature of a mixin callback for storage.
+ *
+ * The operation list is heterogeneous (one entry per method of the target), so
+ * it can only keep `MixinFn`; the typed signature was already checked at the
+ * public API (`overwrite`/`around`/`inject`). This is the single, documented
+ * cast of the class.
+ *
+ * @typeParam A - Parameters of the callback.
+ * @param fn - Typed callback.
+ * @returns The same function seen as `MixinFn`.
+ */
+function erase<A extends unknown[]>(fn: (this: never, ...args: A) => unknown): MixinFn {
+  return fn as MixinFn
+}
+
+/**
+ * @param property - Property added by an accessor.
+ * @param field - Field it mirrors.
+ * @throws {TypeError} When the accessor would call itself.
+ */
+function assertAccessor(property: string, field: string): void {
+  if (!field || field === property) throw new TypeError(`Mixin accessor "${property}" needs the name of the field it mirrors, different from its own: accessor('${property}', '<field>')`)
+}
+
+/**
+ * Rewrite of a framework class, applied **per app** (see `ClassRegistry`).
+ *
+ * Programmatic API:
  * ```ts
  * Mixin.into(AsterResponse)
  *   .inject('json', 'before', (info) => { info.args[0] = normalize(info.args[0]) })
@@ -76,59 +96,118 @@ function opsOf(metadata: Metadata): MixinOperation[] {
  *   @Mixin.around('send') wrap(proceed: Function, ...args: unknown[]) { return proceed(...args) }
  *   @Mixin.overwrite() status(code: number) { return this }
  *   @Mixin.accessor('context') accessor ctx: unknown
- *   pretty() {} // sem decorator => método novo
+ *   pretty() {} // no decorator => new method
  * }
  * ```
+ *
+ * @typeParam T - Instance type of the target class.
  */
 export class Mixin<T extends object = object> {
+  /** @internal */
+  readonly [MIXIN]: Mixin = this as unknown as Mixin
+  /** Recorded operations, in declaration order. */
   readonly operations: MixinOperation[] = []
+  /** Priority among the mixins of the same target. */
   readonly priority: number
+  /** Name used in error messages. */
   readonly name: string
-  /** Ver `MixinOptions.once`. */
+  /** See `MixinOptions.once`. */
   readonly once: boolean
+  /** @internal Shared name of `target`, when it is a request or response class. */
+  readonly targetName: FrameworkClassName | undefined
 
+  /**
+   * @param target - Class rewritten by this mixin.
+   * @param options - Mixin options.
+   */
   constructor(readonly target: AnyClass<T>, options: MixinOptions = {}) {
     this.priority = options.priority ?? DEFAULT_PRIORITY
     this.name = options.name ?? `${target.name}Mixin`
     this.once = options.once ?? false
+    this.targetName = FrameworkClasses.nameOf(target)
   }
 
+  /**
+   * Starts a programmatic mixin of `target`.
+   *
+   * @typeParam T - Instance type of the target.
+   * @param target - Class to rewrite.
+   * @param options - Mixin options.
+   * @returns A new, empty mixin.
+   */
   static into<T extends object>(target: AnyClass<T>, options?: MixinOptions): Mixin<T> {
     return new Mixin(target, options)
   }
 
-  /** Substitui o método inteiro (para chamar o original, use `around`). */
+  /**
+   * Replaces the whole method (use `around` to call the original).
+   *
+   * @param method - Method name.
+   * @param fn - Replacement, called with the target as `this`.
+   * @returns This mixin.
+   */
   overwrite<M extends MethodName<T>>(method: M, fn: (this: T, ...args: ArgsOf<T, M>) => ReturnOf<T, M>): this {
-    this.operations.push({ kind: 'overwrite', method, fn: fn as Fn })
+    this.operations.push({ kind: 'overwrite', method, fn: erase(fn) })
     return this
   }
 
-  /** Envolve o método: `proceed(...args)` chama a próxima camada (ou o original). */
+  /**
+   * Wraps the method: `proceed(...args)` calls the next layer (or the original).
+   *
+   * @param method - Method name.
+   * @param fn - Wrapper receiving `proceed` and the call arguments.
+   * @returns This mixin.
+   */
   around<M extends MethodName<T>>(
     method: M,
     fn: (this: T, proceed: (...args: ArgsOf<T, M>) => ReturnOf<T, M>, ...args: ArgsOf<T, M>) => ReturnOf<T, M>
   ): this {
-    this.operations.push({ kind: 'around', method, fn: fn as Fn })
+    this.operations.push({ kind: 'around', method, fn: erase(fn) })
     return this
   }
 
-  /** Executa antes (pode alterar args/cancelar) ou depois (pode trocar o retorno) do método. */
+  /**
+   * Runs before (may change the arguments or cancel) or after (may replace the
+   * return value) the method. The callback may only be async when the method returns
+   * a promise: it is awaited before the method (or the next callback) runs. On a
+   * synchronous method an async callback throws; use `around` there.
+   *
+   * @param method - Method name.
+   * @param at - Injection point.
+   * @param fn - Callback receiving the `CallbackInfo` of the call.
+   * @returns This mixin.
+   */
   inject<M extends MethodName<T>>(
     method: M,
     at: InjectAt,
-    fn: (this: T, info: CallbackInfo<ArgsOf<T, M>, Awaited<ReturnOf<T, M>>>) => void | Promise<void>
+    fn: (this: T, info: CallbackInfo<ArgsOf<T, M>, Awaited<ReturnOf<T, M>>>) => InjectResult<ReturnOf<T, M>>
   ): this {
-    this.operations.push({ kind: 'inject', method, at, fn: fn as Fn })
+    this.operations.push({ kind: 'inject', method, at, fn: erase(fn) })
     return this
   }
 
-  /** Expõe `field` (inclusive `private`/`protected` do TS) como `property` no alvo. Não alcança `#campos`. */
-  accessor(property: string, field: string = property): this {
+  /**
+   * Exposes `field` (TS `private`/`protected` included) under another name on the
+   * target. It cannot reach `#private` fields.
+   *
+   * @param property - Property added to the target.
+   * @param field - Instance field mirrored (a different name).
+   * @returns This mixin.
+   * @throws {TypeError} When `field` is missing or equal to `property`: the accessor would call itself.
+   */
+  accessor(property: string, field: string): this {
+    assertAccessor(property, field)
     this.operations.push({ kind: 'accessor', property, field })
     return this
   }
 
-  /** Adiciona métodos/campos novos. Nome já existente no alvo => erro (use `overwrite`). */
+  /**
+   * Adds new methods/fields. A name that already exists on the target throws
+   * on compile (use `overwrite`).
+   *
+   * @param members - Members to add (their property descriptors are copied).
+   * @returns This mixin.
+   */
   add(members: Record<string | symbol, unknown>): this {
     for (const property of Reflect.ownKeys(members)) {
       const descriptor = Object.getOwnPropertyDescriptor(members, property)
@@ -137,92 +216,152 @@ export class Mixin<T extends object = object> {
     return this
   }
 
-  /** `true` se `value` é um `Mixin` ou uma classe decorada com `@Mixin.target()`. */
+  /**
+   * @param value - Any value.
+   * @returns `true` when `value` is a `Mixin` or a class decorated with `@Mixin.target()`.
+   */
   static is(value: unknown): value is Mixin | AnyClass {
-    return value instanceof Mixin || (typeof value === 'function' && COMPILED in value)
+    return (typeof value === 'object' || typeof value === 'function') && value !== null && MIXIN in value
   }
 
-  /** Normaliza `Mixin` ou classe decorada. */
+  /**
+   * Normalizes a `Mixin` or a decorated class into a `Mixin`.
+   *
+   * @param value - Mixin or decorated class.
+   * @returns The mixin.
+   * @throws {TypeError} When `value` is a class without `@Mixin.target()`.
+   */
   static from(value: Mixin | AnyClass): Mixin {
-    if (value instanceof Mixin) return value
-    const compiled = (value as unknown as Record<symbol, unknown>)[COMPILED]
-    if (compiled instanceof Mixin) return compiled
+    if (MIXIN in value) return value[MIXIN] as Mixin
     throw new TypeError(`"${value.name}" is not a mixin: decorate it with @Mixin.target(<Class>)`)
   }
 
-  /**
-   * Símbolo da classe compilada que aponta para o `ClassRegistry` (o app)
-   * que a compilou. `Mixin.context()` o usa; `Symbol.for` sobrevive a
-   * cópias duplicadas do pacote.
-   */
-  static readonly REGISTRY: unique symbol = Symbol.for('asterflow.mixin.registry') as never
+  /** Symbol of a compiled class that points at the `ClassRegistry` (the app) that compiled it. */
+  static readonly REGISTRY: typeof REGISTRY = REGISTRY
 
   /**
-   * Contexto resolvido (config + decorate + derive) do plugin `plugin` no app
-   * dono de `self` (uma instância criada por `app.classes.get(...)` ou
-   * atualizada por `upgrade()`). Use dentro de um método de mixin:
-   * `Mixin.context(this, cookiePlugin)`. `undefined` quando `self` não vem de
-   * uma classe compilada, o plugin não está registrado nesse app ou o app
-   * não ligou o registro (`ClassRegistry.bindContext`). Antes do `listen()`
-   * só a config existe (sem `derive`).
+   * Resolved context (config + decorate + derive) of `plugin` in the app that
+   * owns `self` (an instance created by `app.classes.get(...)` or upgraded by
+   * `upgrade()`). Use it inside a mixin method: `Mixin.context(this, cookiePlugin)`.
+   * Before `listen()` only the config exists (no `derive`).
+   *
+   * @typeParam P - Plugin reference.
+   * @param self - Instance of a compiled class.
+   * @param plugin - Plugin (or plugin name) whose context is read.
+   * @returns The context, or `undefined` when `self` does not come from a
+   * compiled class, the plugin is not registered in that app or the app did not
+   * bind the registry (`ClassRegistry.bindContext`).
    */
-  static context<P extends { name: string }>(self: object, plugin: P | string): InferPluginContext<P> | undefined {
-    const registry = (self.constructor as unknown as Record<symbol, { context?: (name: string) => object | undefined } | undefined> | undefined)?.[Mixin.REGISTRY]
-    return registry?.context?.(typeof plugin === 'string' ? plugin : plugin.name) as InferPluginContext<P> | undefined
+  static context<P extends PluginRef>(self: object, plugin: P | string): InferPluginContext<P> | undefined {
+    const ctor: unknown = self.constructor
+    if (typeof ctor !== 'function' || !(REGISTRY in ctor)) return undefined
+    const registry = ctor[REGISTRY]
+    if (!isContextSource(registry)) return undefined
+    // The registry resolves contexts by plugin name at runtime, so it can only
+    // return `object`; the plugin reference `P` is what types it. This cast is
+    // the documented contract of `Mixin.context()`.
+    return registry.context(typeof plugin === 'string' ? plugin : plugin.name) as InferPluginContext<P> | undefined
   }
 
-  /** Base tipada para classes de mixin: `this` dentro dos métodos é a instância do alvo. */
+  /**
+   * Typed base for mixin classes: `this` inside the methods is the target instance.
+   *
+   * @typeParam C - Target class.
+   * @param target - Target class.
+   * @returns An empty class named after the target, typed as producing `InstanceType<C>`.
+   */
   static of<C extends AnyClass>(target: C): new () => InstanceType<C> {
-    // Classe vazia nomeada como o alvo (stack traces legíveis); só os tipos vêm do alvo.
+    // Empty class named after the target (readable stack traces); only the types come from the target.
     const name = `${target.name}Mixin`
-    // Construtor explícito: o JSC não marca como chamado o construtor implícito (cobertura de funções).
+    // Explicit constructor: JSC does not mark the implicit one as called (function coverage).
+    // The class is never instantiated as the target: it only lends its type to `extends`,
+    // and the decorator copies its members onto the compiled target. Hence the cast.
     return { [name]: class { constructor() {} } }[name] as new () => InstanceType<C>
   }
 
-  // ----- decorators stage 3 -----
-
-  /** Decorator de classe: transforma a classe num `Mixin` do alvo. */
-  static target<T extends object>(target: AnyClass<T>, options: MixinOptions = {}) {
-    return (cls: AnyClass, context: ClassDecoratorContext): void => {
+  /**
+   * Class decorator: turns the decorated class into a `Mixin` of `target`.
+   * Members without a decorator become `add` operations (new methods).
+   *
+   * @typeParam T - Instance type of the target.
+   * @param target - Class to rewrite.
+   * @param options - Mixin options.
+   * @returns The class decorator.
+   */
+  static target<T extends object>(target: AnyClass<T>, options: MixinOptions = {}): (cls: AnyClass, context: ClassDecoratorContext) => void {
+    return function mixinTarget(cls: AnyClass, context: ClassDecoratorContext): void {
       const mixin = new Mixin(target, { name: String(context.name ?? cls.name), ...options })
-      const ops = opsOf(context.metadata as Metadata)
+      const ops = operationsOf(context.metadata)
       mixin.operations.push(...ops)
 
-      // Membros sem decorator viram `add` (como métodos novos de um mixin Java).
-      const claimed = new Set(ops.map((op) => op.member))
+      const claimed = new Set(ops.map(Mixin.#memberOf))
       for (const property of Reflect.ownKeys(cls.prototype)) {
         if (property === 'constructor' || claimed.has(property)) continue
         const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, property)
         if (descriptor) mixin.operations.push({ kind: 'add', property, descriptor })
       }
-      Object.defineProperty(cls, COMPILED, { value: mixin })
+      Object.defineProperty(cls, MIXIN, { value: mixin })
     }
   }
 
-  /** `@Mixin.overwrite()` substitui o método de mesmo nome; `@Mixin.overwrite('outro')` escolhe o alvo. */
-  static overwrite(method?: string) {
-    return (fn: DecoratedMethod, context: ClassMethodDecoratorContext): void => {
-      opsOf(context.metadata as Metadata).push({ kind: 'overwrite', method: method ?? String(context.name), fn: fn as Fn, member: context.name })
+  /**
+   * `@Mixin.overwrite()` replaces the method with the same name;
+   * `@Mixin.overwrite('other')` picks the target method.
+   *
+   * @param method - Target method (defaults to the decorated member name).
+   * @returns The method decorator.
+   */
+  static overwrite(method?: string): (fn: DecoratedMethod, context: ClassMethodDecoratorContext) => void {
+    return function mixinOverwrite(fn: DecoratedMethod, context: ClassMethodDecoratorContext): void {
+      operationsOf(context.metadata).push({ kind: 'overwrite', method: method ?? String(context.name), fn: erase(fn), member: context.name })
     }
   }
 
-  static around(method: string) {
-    return (fn: DecoratedMethod, context: ClassMethodDecoratorContext): void => {
-      opsOf(context.metadata as Metadata).push({ kind: 'around', method, fn: fn as Fn, member: context.name })
+  /**
+   * `@Mixin.around('method')` wraps `method`; the decorated member receives `proceed` first.
+   *
+   * @param method - Target method.
+   * @returns The method decorator.
+   */
+  static around(method: string): (fn: DecoratedMethod, context: ClassMethodDecoratorContext) => void {
+    return function mixinAround(fn: DecoratedMethod, context: ClassMethodDecoratorContext): void {
+      operationsOf(context.metadata).push({ kind: 'around', method, fn: erase(fn), member: context.name })
     }
   }
 
-  static inject(method: string, at: InjectAt) {
-    return (fn: DecoratedMethod, context: ClassMethodDecoratorContext): void => {
-      opsOf(context.metadata as Metadata).push({ kind: 'inject', method, at, fn: fn as Fn, member: context.name })
+  /**
+   * `@Mixin.inject('method', at)` runs the decorated member before or after `method`.
+   *
+   * @param method - Target method.
+   * @param at - Injection point.
+   * @returns The method decorator.
+   */
+  static inject(method: string, at: InjectAt): (fn: DecoratedMethod, context: ClassMethodDecoratorContext) => void {
+    return function mixinInject(fn: DecoratedMethod, context: ClassMethodDecoratorContext): void {
+      operationsOf(context.metadata).push({ kind: 'inject', method, at, fn: erase(fn), member: context.name })
     }
   }
 
-  /** Em `accessor` ou getter: espelha `field` do alvo. */
-  static accessor(field?: string) {
-    return (_value: unknown, context: ClassAccessorDecoratorContext | ClassGetterDecoratorContext): void => {
+  /**
+   * On an `accessor` or a getter: mirrors `field` of the target under the member name.
+   *
+   * @param field - Target field (a name other than the decorated member).
+   * @returns The accessor/getter decorator.
+   * @throws {TypeError} When `field` is the decorated member name: the accessor would call itself.
+   */
+  static accessor(field: string): (value: unknown, context: ClassAccessorDecoratorContext | ClassGetterDecoratorContext) => void {
+    return function mixinAccessor(_value: unknown, context: ClassAccessorDecoratorContext | ClassGetterDecoratorContext): void {
       const property = String(context.name)
-      opsOf(context.metadata as Metadata).push({ kind: 'accessor', property, field: field ?? property, member: context.name })
+      assertAccessor(property, field)
+      operationsOf(context.metadata).push({ kind: 'accessor', property, field, member: context.name })
     }
+  }
+
+  /**
+   * @param operation - A recorded operation.
+   * @returns The mixin-class member that declared it.
+   */
+  static #memberOf(operation: MixinOperation): PropertyKey | undefined {
+    return operation.member
   }
 }

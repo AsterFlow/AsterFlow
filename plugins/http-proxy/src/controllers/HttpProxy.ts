@@ -1,61 +1,65 @@
+import { BodyTooLargeError } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
-import { ProxyErrorCodes, type ProxyContext, type ProxyLogger, type ProxyRequest, type ProxyTarget } from '../types/proxy'
-import { ClientAbort, ClientConnection } from './ClientConnection'
+import type { FetchErrorCause, ResolvedTarget } from '../types/httpProxy'
+import type { ProxyContext, ProxyLogger, ProxyRequest, ProxyTarget } from '../types/proxy'
+import type { ProxyRoute } from '../types/proxyRouter'
+import type { Upstream, UpstreamRequest } from '../types/upstream'
+import { ClientAbort } from './ClientAbort'
 import { ForwardedHeaders } from './ForwardedHeaders'
 import { HopByHop } from './HopByHop'
-import { ProxyError } from './ProxyError'
+import { NodeTransport } from './NodeTransport'
+import { ProxyError, ProxyErrorCodes } from './ProxyError'
+import { UpstreamTimer } from './UpstreamTimer'
 
-/** Onde a requisição casou e o que vai ao upstream. */
-export interface ProxyRoute {
-  /** Prefixo removido do path (ausente quando nada foi removido). */
-  prefix?: string
-  /** Path enviado ao upstream antes da reescrita (normalizado, sem query). */
-  rest: string
-  /** Query original, com `?` (ou `''`). */
-  search?: string
-}
-
-/** Não-op compartilhado (logger silencioso e falhas de `cancel()` ignoradas). */
+/** Shared no-op (silent logger and ignored `cancel()` failures). */
 const NOOP = (): void => {}
 const SILENT: ProxyLogger = { debug: NOOP, warn: NOOP, error: NOOP }
 const NO_BODY_METHODS = new Set(['GET', 'HEAD'])
-/** Cabeçalhos que o `fetch` recusa ou recalcula. */
-const REQUEST_DROP = ['content-length', 'expect', 'host']
+/** Headers `fetch` refuses or recomputes, plus `accept-encoding` (always replaced by `identity`). */
+const REQUEST_DROP: ReadonlySet<string> = new Set(['content-length', 'expect', 'host', 'accept-encoding'])
 
-/** Encaminha uma requisição a um upstream via `fetch`, em streaming nos dois sentidos. */
+/** Forwards a request to an upstream, streaming in both directions. */
 export class HttpProxy {
-  /** Segmento `.`/`..` (cru ou `%2e`); compartilhado com `ProxyRouter`. */
+  /** `.`/`..` segment (raw or `%2e`); shared with `ProxyRouter`. */
   static readonly DOT_SEGMENT = /(^|\/)(\.|%2e){1,2}(\/|$)/i
-  /** Igual a `DOT_SEGMENT`, mas também com `\\` (o setter de `pathname` o trata como `/`). */
+  /** Same as `DOT_SEGMENT`, but also with `\\` (the `pathname` setter treats it as `/`). */
   static readonly DOT_SEGMENT_ANY = /(^|[/\\])(\.|%2e){1,2}([/\\]|$)/i
-  /** `rewrite` em mapa, compilado uma vez. */
+  /** `rewrite` as a map, compiled once. */
   private readonly rules: ReadonlyArray<readonly [RegExp, string]>
-  /** Alvo fixo já validado, ou a função avaliada por requisição. */
-  private readonly resolved: { readonly kind: 'fixed', readonly value: URL } | { readonly kind: 'dynamic', readonly fn: (request: ProxyRequest) => string | URL }
+  /** Already validated fixed target, or the function evaluated per request. */
+  private readonly resolved: ResolvedTarget
+  /** Upstream client chosen once from `options.transport`. */
+  private readonly send: (input: UpstreamRequest) => Promise<Upstream>
 
   constructor(readonly options: ProxyTarget, readonly logger: ProxyLogger = SILENT) {
     const { rewrite, target } = options
     this.rules = typeof rewrite === 'object' ? Object.entries(rewrite).map(([pattern, replacement]) => [new RegExp(pattern), replacement] as const) : []
-    // Alvo fixo inválido (ou regex inválida acima) lança aqui: com o router
-    // montado no `beforeInitialize`, o erro sai no `listen()`.
+    // An invalid fixed target (or invalid regex above) throws here: with the router
+    // built in `beforeInitialize`, the error comes out on `listen()`.
     this.resolved = typeof target === 'function' ? { kind: 'dynamic', fn: target } : { kind: 'fixed', value: HttpProxy.fixedTarget(target) }
+    const transport = options.transport ?? 'auto'
+    this.send = transport === 'node' || (transport === 'auto' && NodeTransport.isNode) ? NodeTransport.send : HttpProxy.viaFetch
   }
 
-  /** Alvo fixo é configuração: erro simples (sem status 502/403, que valem só por requisição). */
-  static fixedTarget(target: string | URL): URL {
+  /** A fixed target is configuration: a plain error (no 502/403 status, which only apply per request). */
+  static fixedTarget(target: string | URL | undefined): URL {
     try {
-      return HttpProxy.parseTarget(target)
+      return HttpProxy.parseTarget(target ?? '')
     } catch (cause) {
-      throw new Error(`Invalid proxy target ${String(target)}: ${(cause as Error).message}`, { cause })
+      if (target === undefined) throw new Error('Invalid proxy target: "target" is missing', { cause })
+      const text = String(target)
+      // `localhost:3000` parses as the scheme `localhost:`; `api.internal` does not parse at all.
+      const hint = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) || !URL.canParse(`http://${text}`) ? '' : `. Did you mean "http://${text}"?`
+      throw new Error(`Invalid proxy target "${text}": it must be an absolute http:// or https:// URL${hint}`, { cause })
     }
   }
 
-  /** Rotas por prefixo removem o prefixo (padrão `true`). */
+  /** Prefix routes remove the prefix (default `true`). */
   get stripPrefix(): boolean {
     return this.options.stripPrefix !== false
   }
 
-  /** `URL` http(s) do alvo, sem barra final no base path; inválido vira 502, outro protocolo 403. */
+  /** http(s) `URL` of the target, without a trailing slash in the base path; invalid becomes 502, another protocol 403. */
   static parseTarget(value: string | URL): URL {
     let url: URL
     try {
@@ -70,14 +74,14 @@ export class HttpProxy {
     return url
   }
 
-  /** Base path do alvo, sem barra final (`''` na raiz). */
+  /** Base path of the target, without a trailing slash (`''` at the root). */
   static basePath(target: URL): string {
     return target.pathname === '/' ? '' : target.pathname
   }
 
   /**
-   * Resolve o alvo. Alvo fixo é validado no construtor; função é avaliada por
-   * requisição e precisa de `allowedHosts` (ou `allowAnyHost: true`): 403.
+   * Resolves the target. A fixed target is validated in the constructor; a function is evaluated per
+   * request and needs `allowedHosts` (or `allowAnyHost: true`): 403.
    */
   resolveTarget(request: ProxyRequest): URL {
     const { resolved } = this
@@ -91,7 +95,7 @@ export class HttpProxy {
     return url
   }
 
-  /** `host` casa qualquer porta; `host:porta` casa a porta (a padrão do protocolo é normalizada). */
+  /** `host` matches any port; `host:port` matches the port (the protocol default is normalized). */
   static hostMatches(entry: string, url: URL): boolean {
     let allowed: URL
     try {
@@ -102,7 +106,7 @@ export class HttpProxy {
     return /:\d+$/.test(entry) ? allowed.host === url.host : allowed.hostname === url.hostname
   }
 
-  /** Aplica `rewrite` ao path. */
+  /** Applies `rewrite` to the path. */
   rewritePath(path: string, request: ProxyRequest): string {
     const { rewrite } = this.options
     if (typeof rewrite === 'function') return rewrite(path, request)
@@ -113,10 +117,10 @@ export class HttpProxy {
   }
 
   /**
-   * URL final: origem do alvo + base path + path reescrito + query original.
-   * O path é atribuído a `pathname` (nunca concatenado à origem), então
-   * `//evil.com` ou uma URL absoluta não trocam o host; um path reescrito com
-   * segmentos `.`/`..` (crus ou `%2e`) vira 403, porque sairia do escopo.
+   * Final URL: target origin + base path + rewritten path + original query.
+   * The path is assigned to `pathname` (never concatenated to the origin), so
+   * `//evil.com` or an absolute URL do not change the host; a rewritten path with
+   * `.`/`..` segments (raw or `%2e`) becomes 403, because it would leave the scope.
    */
   buildUrl(request: ProxyRequest, target: URL, route: ProxyRoute): URL {
     const base = HttpProxy.basePath(target)
@@ -128,38 +132,64 @@ export class HttpProxy {
     return url
   }
 
-  /** Cabeçalhos para o upstream: sem hop-by-hop, com encaminhamento e `Host`. */
-  requestHeaders(request: ProxyRequest, target: URL, client: ClientConnection): Headers {
-    const headers = new Headers()
-    for (const [name, value] of Object.entries<unknown>(request.getHeaders())) {
-      // Campos repetidos (RFC 9110 §5.3) podem chegar como array.
-      if (typeof value === 'string') headers.set(name, value)
-      else if (Array.isArray(value)) for (const item of value as unknown[]) if (typeof item === 'string') headers.append(name, item)
+  /**
+   * Origin the client used (`https://app.example`): the socket protocol and the
+   * `Host` header or, with `trustForwarded`, what the proxy in front of the app reported.
+   *
+   * @returns `undefined` without a valid host.
+   */
+  clientOrigin(request: ProxyRequest): URL | undefined {
+    const origin = request.getOrigin({ trustProxy: this.options.trustForwarded === true })
+    return origin === undefined ? undefined : new URL(origin)
+  }
+
+  /**
+   * Headers for the upstream: without hop-by-hop, with forwarding and `Host`.
+   * Built in one pass: dropped names (hop-by-hop, `Connection`-listed, framing,
+   * untrusted forwarding) are skipped while copying instead of set-then-deleted.
+   */
+  requestHeaders(request: ProxyRequest, target: URL, client: URL | undefined = this.clientOrigin(request)): Headers {
+    const raw: Record<string, unknown> = request.getHeaders()
+    const trustForwarded = this.options.trustForwarded === true
+    let listed: string[] | undefined
+    for (const name in raw) {
+      if (name.toLowerCase() !== 'connection') continue
+      const value = raw[name]
+      listed = HopByHop.listed(typeof value === 'string' ? value : Array.isArray(value) ? value.join(',') : undefined)
     }
-    HopByHop.strip(headers)
-    for (const name of REQUEST_DROP) headers.delete(name)
-    if (this.options.trustForwarded !== true) ForwardedHeaders.strip(headers)
-    // O `fetch` descomprime sempre (sem passthrough cru): pedir `identity` evita recomprimir.
+    const headers = new Headers()
+    for (const name in raw) {
+      const lower = name.toLowerCase()
+      if (HopByHop.isHopByHop(lower) || REQUEST_DROP.has(lower) || listed?.includes(lower) === true) continue
+      if (!trustForwarded && ForwardedHeaders.isForwarded(lower)) continue
+      const value = raw[name]
+      // Repeated fields (RFC 9110 §5.3) may arrive as an array.
+      if (typeof value === 'string') headers.append(lower, value)
+      else if (Array.isArray(value)) for (const item of value as unknown[]) if (typeof item === 'string') headers.append(lower, item)
+    }
+    // Both transports decompress: asking for `identity` avoids the round trip.
     headers.set('accept-encoding', 'identity')
 
-    const info = { ip: request.getIp(), proto: client.protocol, host: client.host }
+    const info = { ip: request.getIp(), proto: client?.protocol.slice(0, -1), host: client?.host }
     if (this.options.xForwarded !== false) ForwardedHeaders.applyXForwarded(headers, info)
     if (this.options.forwarded) ForwardedHeaders.applyForwarded(headers, info)
     if (this.options.via) headers.append('via', `1.1 ${this.options.via}`)
-    const host = this.options.changeOrigin ? target.host : info.host
+    const host = this.options.changeOrigin ? target.host : request.getHeaders().host
     if (host !== undefined) headers.set('host', host)
     return headers
   }
 
   /**
-   * Corpo para o upstream: o stream cru; se outro plugin já o consumiu, o
-   * `getBody()` no formato certo. `FormData`/`URLSearchParams` vão como estão
-   * (o `fetch` define o `Content-Type`/boundary); objeto só vira JSON se o
-   * `Content-Type` for JSON ou ausente, senão 500 em vez de um corpo trocado.
+   * Body for the upstream: the raw stream; if another plugin already consumed it, the
+   * `getBody()` in the right format. `FormData`/`URLSearchParams` go as they are
+   * (`fetch` sets the `Content-Type`/boundary); an object only becomes JSON if the
+   * `Content-Type` is JSON or absent, otherwise 500 instead of a swapped body.
    */
   async requestBody(request: ProxyRequest, headers: Headers): Promise<RequestInit['body']> {
     if (NO_BODY_METHODS.has(request.getMethod().toUpperCase())) return undefined
-    const stream = request.getBodyStream()
+    // Without a body there is nothing to read: the parsed body of an empty request may be `{}`.
+    if (!HttpProxy.declaresBody(request)) return undefined
+    const stream = request.getBodyStream({ maxBytes: this.options.maxBodyBytes })
     if (stream) return stream
     const body: unknown = await request.getBody()
     if (body === undefined || body === null) return undefined
@@ -177,12 +207,22 @@ export class HttpProxy {
   }
 
   /**
-   * `Location` no alvo -> URL do cliente + prefixo removido. Aceita URL
-   * absoluta na origem do alvo ou path absoluto (`/x`, não `//x`); fora do
-   * base path, outra origem ou inválido fica como está. Path absoluto
-   * continua relativo (sem origem).
+   * `true` when the client sent a body: without `Transfer-Encoding` and with no
+   * (or a zero) `Content-Length` there is none (RFC 9112 §6.3), even if the adapter
+   * has a stream to offer.
    */
-  rewriteLocation(value: string, target: URL, client: ClientConnection, route: ProxyRoute): string {
+  static declaresBody(request: ProxyRequest): boolean {
+    const headers = request.getHeaders()
+    return headers['transfer-encoding'] !== undefined || (headers['content-length'] ?? '0') !== '0'
+  }
+
+  /**
+   * `Location` on the target -> client URL + removed prefix. Accepts an
+   * absolute URL on the target origin or an absolute path (`/x`, not `//x`); outside the
+   * base path, another origin or invalid stays as it is. An absolute path
+   * stays relative (no origin).
+   */
+  rewriteLocation(value: string, target: URL, client: URL | undefined, route: ProxyRoute): string {
     const relative = value.startsWith('/') && !value.startsWith('//')
     let location: URL
     try {
@@ -191,30 +231,45 @@ export class HttpProxy {
       return value
     }
     const base = HttpProxy.basePath(target)
-    if (location.origin !== target.origin || (!relative && client.host === undefined)) return value
+    if (location.origin !== target.origin || (!relative && client === undefined)) return value
     if (base !== '' && location.pathname !== base && !location.pathname.startsWith(`${base}/`)) return value
     const prefix = route.prefix === '/' ? '' : route.prefix ?? ''
     const path = `${prefix}${location.pathname.slice(base.length)}${location.search}${location.hash}`
-    return relative ? path || '/' : `${client.protocol}://${client.host}${path}`
+    return relative ? path || '/' : `${client!.origin}${path}`
   }
 
-  /** Encaminha `request` e escreve a resposta do upstream em `response`. */
+  /** Forwards `request` and writes the upstream response into `response`. */
   async forward(request: ProxyRequest, response: AsterResponse, route: ProxyRoute): Promise<AsterResponse> {
     try {
       return await this.run(request, response, route)
     } catch (error) {
       if (error instanceof ClientAbort) {
-        // Ninguém lê esta resposta: sem corpo de erro nem log de erro. O 499
-        // (convenção do nginx) só aparece em logs/métricas do lado do servidor.
+        // Nobody reads this response: no error body and no error log. The 499
+        // (nginx convention) only shows up in server-side logs/metrics.
         this.logger.debug('Proxy request aborted by the client', { Path: request.getPathname() })
         return response.status(499)
       }
-      const proxyError = error instanceof ProxyError
-        ? error
-        : new ProxyError(502, ProxyErrorCodes.BAD_GATEWAY, 'Proxy failed', undefined, { cause: error })
+      const proxyError = HttpProxy.toProxyError(error)
+      if (proxyError.status === 413) {
+        this.logger.debug('Request body over the limit', { Path: request.getPathname() })
+        // The rest of the upload is not read: the connection cannot be reused.
+        return proxyError.toResponse(response.setHeader('Connection', 'close'))
+      }
       this.logger.error('Proxy request failed', proxyError.cause ?? proxyError, { Code: proxyError.code, Path: request.getPathname() })
       return proxyError.toResponse(response)
     }
+  }
+
+  /**
+   * Error answered to the client: a body over `maxBodyBytes` (it fails the upload stream, so it
+   * arrives as the cause of the transport error) is a 413; anything unknown is a 502.
+   */
+  static toProxyError(error: unknown): ProxyError {
+    for (let current: unknown = error; current instanceof Error; current = current.cause) {
+      if (!BodyTooLargeError.is(current)) continue
+      return new ProxyError(413, ProxyErrorCodes.PAYLOAD_TOO_LARGE, `Request body exceeds the limit of ${current.limit} bytes`, { limit: current.limit }, { cause: error })
+    }
+    return error instanceof ProxyError ? error : new ProxyError(502, ProxyErrorCodes.BAD_GATEWAY, 'Proxy failed', undefined, { cause: error })
   }
 
   private async run(request: ProxyRequest, response: AsterResponse, route: ProxyRoute): Promise<AsterResponse> {
@@ -222,12 +277,14 @@ export class HttpProxy {
     if (clientSignal.aborted) throw new ClientAbort()
     const target = this.resolveTarget(request)
     const url = this.buildUrl(request, target, route)
-    const client = new ClientConnection(request)
+    const client = this.clientOrigin(request)
     const context: ProxyContext = { request, url, target, prefix: route.prefix }
 
     let headers = this.requestHeaders(request, target, client)
-    headers = HttpProxy.sanitizeRequestHeaders(this.options.rewriteRequestHeaders?.(headers, context) ?? headers)
-    const body = await this.requestBody(request, headers)
+    const rewrite = this.options.rewriteRequestHeaders
+    // Without a hook the headers are already clean: no second sanitize pass.
+    if (rewrite) headers = HttpProxy.sanitizeRequestHeaders(rewrite(headers, context) ?? headers)
+    let body = await this.requestBody(request, headers)
     const length = HttpProxy.requestLength(request, body)
     if (length !== undefined) headers.set('content-length', length)
 
@@ -237,54 +294,87 @@ export class HttpProxy {
       timedOut = true
       controller.abort(new ProxyError(504, ProxyErrorCodes.GATEWAY_TIMEOUT, 'Upstream timed out'))
     }
-    const timeout = this.options.timeout ?? 30_000
-    const headersTimer = timeout > 0 ? setTimeout(abortOnTimeout, timeout) : undefined
+    const headersTimer = new UpstreamTimer(this.options.timeout ?? 30_000, abortOnTimeout)
+    headersTimer.start()
+    if (body instanceof ReadableStream) body = headersTimer.watch(body)
     const totalTimer = this.options.proxyTimeout ? setTimeout(abortOnTimeout, this.options.proxyTimeout) : undefined
     const onClientAbort = () => controller.abort(new ClientAbort())
     clientSignal.addEventListener('abort', onClientAbort, { once: true })
     const finish = () => {
-      clearTimeout(headersTimer)
+      headersTimer.stop()
       clearTimeout(totalTimer)
       clientSignal.removeEventListener('abort', onClientAbort)
     }
 
-    let upstream: globalThis.Response
+    const method = request.getMethod().toUpperCase()
+    let upstream: Upstream
     try {
-      upstream = await fetch(url, {
-        method: request.getMethod().toUpperCase(),
-        headers,
-        body,
-        redirect: 'manual',
-        signal: controller.signal,
-        duplex: 'half'
-      } as RequestInit)
-    } catch (cause) {
+      upstream = await this.send({ url, method, headers, body, signal: controller.signal })
+    } catch (failed) {
       finish()
+      const cause = headersTimer.uploadError ?? failed
       if (clientSignal.aborted) throw new ClientAbort()
       if (timedOut) throw new ProxyError(504, ProxyErrorCodes.GATEWAY_TIMEOUT, 'Upstream timed out', undefined, { cause })
-      const code = (cause as { cause?: { code?: unknown } }).cause?.code
+      const failure = cause as FetchErrorCause & { code?: unknown }
+      // `fetch` nests the system error in `cause`; `node:http` rejects with it directly.
+      const code = failure.cause?.code ?? failure.code
       throw new ProxyError(502, ProxyErrorCodes.BAD_GATEWAY, 'Upstream request failed', typeof code === 'string' ? { reason: code } : undefined, { cause })
     }
-    clearTimeout(headersTimer)
-    this.logger.debug('Proxied request', { Method: request.getMethod(), Upstream: url.href, Status: upstream.status })
+    headersTimer.stop()
+    this.logger.debug('Proxied request', { Method: method, Upstream: url.href, Status: upstream.status })
 
+    // Read before the hooks run: they cannot change the stream framing or type.
+    const contentType = upstream.headers.get('content-type') ?? undefined
+    let contentLength: number | undefined
     try {
+      // `HEAD` and 304 announce the length of the body they stand for; 204 and 205 must not have one.
+      contentLength = upstream.decoded || upstream.status === 204 || upstream.status === 205 ? undefined : HttpProxy.contentLength(upstream.headers)
       this.writeResponse(upstream, response, { ...context, status: upstream.status }, client, route)
     } catch (error) {
       finish()
-      void upstream.body?.cancel().catch(NOOP)
+      upstream.cancel()
       throw error
     }
-    return response.stream(HttpProxy.relay(upstream.body, finish), {
-      contentType: upstream.headers.get('content-type') ?? undefined,
-      length: upstream.body && !HttpProxy.isDecoded(upstream.headers) ? HttpProxy.contentLength(upstream.headers) : undefined
+    return response.stream(upstream.body(finish), {
+      contentType,
+      length: contentLength,
+      // The upstream already answered: its headers do not wait for a body that may stay idle.
+      immediate: true
     })
   }
 
-  private writeResponse(upstream: globalThis.Response, response: AsterResponse, context: ProxyContext, client: ClientConnection, route: ProxyRoute): void {
-    let headers = HopByHop.strip(new Headers(upstream.headers))
-    // `fetch` já descomprimiu: codificação e tamanho originais não valem mais.
-    if (HttpProxy.isDecoded(upstream.headers)) headers.delete('content-encoding')
+  /** `fetch` transport (Bun/Deno, or `transport: 'fetch'`): the body goes through `relay`. */
+  static async viaFetch(input: UpstreamRequest): Promise<Upstream> {
+    // `fetch` takes the TLS name from the `Host` header, which the client chooses: Bun accepts
+    // another one per request and Node does not, so Node uses its own client.
+    const renamed = input.url.protocol === 'https:' && input.headers.get('host') !== null && input.headers.get('host') !== input.url.host
+    if (renamed && NodeTransport.isNode) return NodeTransport.send(input)
+    const response = await fetch(input.url, {
+      method: input.method,
+      headers: input.headers,
+      body: input.body,
+      redirect: 'manual',
+      signal: input.signal,
+      duplex: 'half',
+      ...(renamed ? { tls: { serverName: NodeTransport.hostname(input.url) } } : {})
+    } as RequestInit)
+    const body = response.body
+    return {
+      status: response.status,
+      // `fetch` headers are immutable: the proxy edits a copy.
+      headers: new Headers(response.headers),
+      decoded: HttpProxy.isDecoded(response.headers),
+      body: (finish) => HttpProxy.relay(body, finish),
+      cancel: () => {
+        void body?.cancel().catch(NOOP)
+      }
+    }
+  }
+
+  private writeResponse(upstream: Upstream, response: AsterResponse, context: ProxyContext, client: URL | undefined, route: ProxyRoute): void {
+    let headers = HopByHop.strip(upstream.headers)
+    // The transport already decompressed: the original encoding and size no longer apply.
+    if (upstream.decoded) headers.delete('content-encoding')
     headers.delete('content-length')
     if (this.options.rewriteLocation !== false) {
       for (const name of ['location', 'content-location']) {
@@ -299,24 +389,24 @@ export class HttpProxy {
       if (name === 'set-cookie' || name === 'content-type') continue
       response.setHeader(name, value)
     }
-    // Cada linha como veio (RFC 6265 §4.1): nomes repetidos com `Path`
-    // diferentes e linhas sem `=` são repassados sem alteração.
+    // Each line as it came (RFC 6265 §4.1): repeated names with different `Path`
+    // and lines without `=` are passed through unchanged.
     for (const line of headers.getSetCookie()) response.appendCookie(line)
   }
 
   /**
-   * Reaplica a limpeza após `rewriteRequestHeaders`: hop-by-hop e framing são
-   * sempre do proxy. Cabeçalhos de encaminhamento definidos pelo hook ficam.
+   * Reapplies the cleanup after `rewriteRequestHeaders`: hop-by-hop and framing always
+   * belong to the proxy. Forwarding headers set by the hook stay.
    */
   static sanitizeRequestHeaders(headers: Headers): Headers {
     HopByHop.strip(headers)
-    // `host` já foi decidido pela política (`changeOrigin`) e pode ser trocado pelo hook.
+    // `host` was already decided by the policy (`changeOrigin`) and can be replaced by the hook.
     headers.delete('content-length')
     headers.delete('expect')
     return headers
   }
 
-  /** Reaplica a limpeza após `rewriteResponseHeaders`: framing (RFC 9112 §6.1) é do core. */
+  /** Reapplies the cleanup after `rewriteResponseHeaders`: framing (RFC 9112 §6.1) belongs to the core. */
   static sanitizeResponseHeaders(headers: Headers): Headers {
     HopByHop.strip(headers)
     headers.delete('content-length')
@@ -325,33 +415,33 @@ export class HttpProxy {
   }
 
   /**
-   * `Content-Length` do cliente, repassado só quando o corpo é o stream cru
-   * (mesmo tamanho): sem ele o `fetch` reenquadra em chunked e upstreams que
-   * exigem tamanho respondem 411 (RFC 9112 §6.3).
+   * Client `Content-Length`, passed on only when the body is the raw stream
+   * (same size): without it the transport frames it as chunked and upstreams that
+   * require a length answer 411 (RFC 9112 §6.3).
    */
   static requestLength(request: ProxyRequest, body: RequestInit['body']): string | undefined {
     if (!(body instanceof ReadableStream)) return undefined
-    // Transfer-Encoding prevalece sobre Content-Length (RFC 9112 §6.1/§6.3): repassar
-    // o tamanho com corpo chunked abriria brecha de request smuggling.
+    // Transfer-Encoding prevails over Content-Length (RFC 9112 §6.1/§6.3): passing
+    // the size with a chunked body would open a request smuggling hole.
     if (request.getHeaders()['transfer-encoding'] !== undefined) return undefined
     const value: unknown = request.getHeaders()['content-length']
     return typeof value === 'string' && /^\d+$/.test(value) ? value : undefined
   }
 
-  /** `Content-Length` só se for um inteiro único (`10, 10` ou lixo viram `undefined`). */
+  /** `Content-Length` only if it is a single integer (`10, 10` or garbage become `undefined`). */
   static contentLength(headers: Headers): number | undefined {
     const value = headers.get('content-length')
     return value !== null && /^\d+$/.test(value) ? Number(value) : undefined
   }
 
-  /** O `fetch` descomprime gzip/deflate/br/zstd sozinho; outras codificações passam intactas. */
+  /** `fetch` decompresses gzip/deflate/br/zstd by itself; other encodings go through untouched. */
   static isDecoded(headers: Headers): boolean {
     return /\b(gzip|x-gzip|deflate|br|zstd)\b/i.test(headers.get('content-encoding') ?? '')
   }
 
   /**
-   * Repassa o corpo do upstream chamando `finish` no fim, no erro ou no
-   * cancelamento (cliente saiu: o cancelamento chega ao `fetch`).
+   * Passes the upstream body on, calling `finish` at the end, on error or on
+   * cancellation (the client left: the cancellation reaches `fetch`).
    */
   static relay(body: ReadableStream<Uint8Array> | null, finish: () => void): ReadableStream<Uint8Array> {
     if (!body) {

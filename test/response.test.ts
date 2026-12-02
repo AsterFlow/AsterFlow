@@ -4,7 +4,7 @@ import {
   AsterResponse,
   isAsterResponse
 } from '../packages/response/src/controllers/Response'
-import { errorBody, HttpErrorBody } from '../packages/response/src/utils/errorBody'
+import { HttpErrorBody } from '../packages/response/src/utils/errorBody'
 import { sniffContentType } from '../packages/response/src/utils/sniffContentType'
 
 describe('AsterResponse', () => {
@@ -126,14 +126,14 @@ describe('AsterResponse', () => {
   })
 })
 
-describe('errorBody', () => {
+describe('HttpErrorBody.create', () => {
   test('builds the canonical body with and without details', () => {
-    expect(errorBody(404, 'NOT_FOUND', 'missing')).toEqual({
+    expect(HttpErrorBody.create(404, 'NOT_FOUND', 'missing')).toEqual({
       error: 'NOT_FOUND',
       code: 'NOT_FOUND',
       message: 'missing'
     })
-    expect(errorBody(415, 'INVALID_MIME_TYPE', 'bad', { field: 'a' })).toEqual({
+    expect(HttpErrorBody.create(415, 'INVALID_MIME_TYPE', 'bad', { field: 'a' })).toEqual({
       error: 'UNSUPPORTED_MEDIA_TYPE',
       code: 'INVALID_MIME_TYPE',
       message: 'bad',
@@ -192,8 +192,8 @@ describe('sniffContentType', () => {
 
 describe('error labels for 499/503', () => {
   test('503 and 499 have canonical labels and serviceUnavailable() sets 503', () => {
-    expect(errorBody(503, 'STORE_DOWN', 'x').error).toBe('SERVICE_UNAVAILABLE')
-    expect(errorBody(499, 'GONE', 'x').error).toBe('CLIENT_CLOSED_REQUEST')
+    expect(HttpErrorBody.create(503, 'STORE_DOWN', 'x').error).toBe('SERVICE_UNAVAILABLE')
+    expect(HttpErrorBody.create(499, 'GONE', 'x').error).toBe('CLIENT_CLOSED_REQUEST')
     expect(new AsterResponse().serviceUnavailable({}).getStatus()).toBe(503)
   })
 })

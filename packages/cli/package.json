@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/cli",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "CLI for scaffolding AsterFlow projects, adding plugins, and generating the static fs-routing manifest.",
   "keywords": [
     "asterflow",
@@ -8,9 +8,6 @@
     "scaffolding",
     "generator"
   ],
-  "main": "dist/cjs/index.cjs",
-  "module": "dist/mjs/index.js",
-  "types": "dist/types/index.d.ts",
   "type": "module",
   "license": "MIT",
   "author": "Ashu11-A",
@@ -22,34 +19,36 @@
     "url": "https://github.com/AsterFlow/AsterFlow/issues"
   },
   "homepage": "https://github.com/AsterFlow/AsterFlow",
+  "files": [
+    "dist",
+    "templates",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "asterflow": "dist/cjs/index.cjs"
   },
-  "exports": {
-    ".": {
-      "import": {
-        "types": "./dist/types/index.d.ts",
-        "default": "./dist/mjs/index.js"
-      },
-      "require": {
-        "types": "./dist/types/index.d.cts",
-        "default": "./dist/cjs/index.cjs"
-      }
-    }
-  },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || ^22.12.0 || >=23"
   },
   "scripts": {
     "dev": "bun run src/index.ts"
   },
   "dependencies": {
-    "@asterflow/fs": "workspace:../../plugins/fs",
+    "@asterflow/fs": "workspace:*",
     "@clack/prompts": "^0.9.1",
     "chalk": "^4.1.2",
     "ci-info": "^4.1.0",
     "validate-npm-package-name": "^6.0.0",
     "yargs": "^18.0.0"
+  },
+  "peerDependencies": {
+    "typescript": "^5.8.3"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/validate-npm-package-name": "^4.0.2",

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
-import { AsterResponse, errorBody } from '../packages/response/src/index'
+import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode, type JWTErrorResponseOptions } from '../plugins/jwt/src/index'
 
@@ -55,7 +55,7 @@ describe('applyHeaders and body overrides', () => {
   test('publicCode and message override only the body (controls stripped)', () => {
     const response = run('TOKEN_EXPIRED', { publicCode: 'TOKEN_INVALID', message: 'Session\r\nSet-Cookie: x\x00 ended' })
     expect(response.getStatus()).toBe(401)
-    expect(response.body).toEqual(errorBody(401, 'TOKEN_INVALID', 'SessionSet-Cookie: x ended'))
+    expect(response.body).toEqual(HttpErrorBody.create(401, 'TOKEN_INVALID', 'SessionSet-Cookie: x ended'))
     expect(header(response)).toContain('error_description="The access token expired"')
   })
 
@@ -73,7 +73,7 @@ describe('applyHeaders and body overrides', () => {
       // Nem Bearer substituto nem header injetado; status e corpo intocados.
       expect([header(response), response.getStatus(), response.body]).toEqual([undefined, 200, undefined])
     }
-    // Status sem desafio (503/500/403 genérico) ignoram o desafio inseguro e mantêm o sinal original.
+    // Statuses without a challenge (503/500/generic 403) ignore the unsafe challenge and keep the original signal.
     const outage = run('JWKS_UNAVAILABLE', { challenge: 'x\r\ny', retryAfter: 7 })
     expect([outage.getStatus(), outage.getHeader('Retry-After'), header(outage)]).toEqual([503, '7', undefined])
     expect(run('INTERNAL', { challenge: '' }).getStatus()).toBe(500)
@@ -97,9 +97,9 @@ describe('applyHeaders and body overrides', () => {
 
   test('publicCode accepts caller codes and strips controls', () => {
     const response = new JWTError('x', 'JWKS_UNAVAILABLE').toResponse(new AsterResponse(), { realm: 'api', publicCode: 'UNAVAILABLE', message: 'down' })
-    expect(response.body).toEqual(errorBody(503, 'UNAVAILABLE', 'down'))
+    expect(response.body).toEqual(HttpErrorBody.create(503, 'UNAVAILABLE', 'down'))
     const dirty = new JWTError('x', 'FORBIDDEN').toResponse(new AsterResponse(), { realm: 'api', publicCode: 'A\r\nB\x00' })
-    expect(dirty.body).toEqual(errorBody(403, 'AB', JWTError.MESSAGES.FORBIDDEN))
+    expect(dirty.body).toEqual(HttpErrorBody.create(403, 'AB', JWTError.MESSAGES.FORBIDDEN))
   })
 
   test('describe opts the override into error_description', () => {
@@ -183,7 +183,7 @@ describe('follow-up 2 through an app', () => {
 
     const forbid = await call('/forbid')
     expect(forbid.getStatus()).toBe(403)
-    expect(forbid.body).toEqual(errorBody(403, 'INSUFFICIENT_SCOPE', 'The access token lacks the required scope'))
+    expect(forbid.body).toEqual(HttpErrorBody.create(403, 'INSUFFICIENT_SCOPE', 'The access token lacks the required scope'))
     expect(header(forbid)).toBeUndefined()
 
     const missing = await call('/basic', { authorization: 'Bearer t' })

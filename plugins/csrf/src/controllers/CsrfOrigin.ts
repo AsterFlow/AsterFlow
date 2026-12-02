@@ -1,33 +1,25 @@
-import { CsrfFailures, type CsrfFailure, type CsrfOriginCheck } from '../types/csrf'
+import { CsrfFailures } from './CsrfFailures'
+import type { CsrfFailure, CsrfOriginCheck } from '../types/csrf'
 import { CsrfError } from './CsrfError'
+import type { CsrfDefaultPorts, CsrfTrustedOrigins } from '../types/csrfOrigin'
+import type { CsrfGuardHeaders } from '../types/csrfGuard'
 
 /**
- * Allowlist já normalizada: origens exatas (`scheme://host[:porta]`) e padrões
- * ancorados.
+ * `Origin`/`Referer` check (defense in depth, OWASP).
  *
- * @internal
- */
-export interface CsrfTrustedOrigins {
-  readonly exact: ReadonlySet<string>
-  readonly patterns: readonly RegExp[]
-}
-
-/**
- * Verificação de `Origin`/`Referer` (defesa em profundidade, OWASP).
- *
- * Origem do próprio servidor: com `selfOrigin` configurado, comparação por
- * origem completa (esquema + host + porta, RFC 6454 §4). Sem ela, fallback
- * documentado: só host:porta do header `Host` (como o `CrossOriginProtection`
- * do Go), pois atrás de um proxy TLS o servidor não sabe o esquema. As demais
- * origens só passam por igualdade exata com a allowlist ou por RegExp ancorada.
+ * Origin of the server itself: with `selfOrigin` configured, comparison by
+ * full origin (scheme + host + port, RFC 6454 §4). Without it, documented
+ * fallback: only host:port of the `Host` header (like Go's `CrossOriginProtection`),
+ * since behind a TLS proxy the server does not know the scheme. The other
+ * origins only pass by exact equality with the allowlist or by an anchored RegExp.
  *
  * @internal
  */
 export class CsrfOrigin {
   /**
-   * Normaliza a allowlist (`new URL(x).origin`); entrada inválida lança
-   * `INVALID_CONFIG`. RegExps viram `^(?:fonte)$` sem as flags `g`/`y`
-   * (sem estado de `lastIndex` e sem casar `https://example.com.attacker.net`).
+   * Normalizes the allowlist (`new URL(x).origin`); an invalid entry throws
+   * `INVALID_CONFIG`. RegExps become `^(?:source)$` without the `g`/`y` flags
+   * (no `lastIndex` state and no matching `https://example.com.attacker.net`).
    */
   static trusted(list: readonly (string | RegExp)[] = []): CsrfTrustedOrigins {
     const exact = new Set<string>()
@@ -42,14 +34,14 @@ export class CsrfOrigin {
     return Object.freeze({ exact, patterns: Object.freeze(patterns) })
   }
 
-  /** Origem serializada de uma entrada de config; inválida ou opaca lança `INVALID_CONFIG`. */
+  /** Serialized origin of a config entry; an invalid or opaque one throws `INVALID_CONFIG`. */
   static origin(entry: string, label: string): string {
     const origin = CsrfOrigin.parse(entry)
     if (!origin || origin === 'null') throw new CsrfError(`Invalid ${label}: ${JSON.stringify(entry)}`, 'INVALID_CONFIG')
     return origin
   }
 
-  /** Origem serializada de uma URL, ou `undefined` se não for parseável. */
+  /** Serialized origin of a URL, or `undefined` if it is not parseable. */
   static parse(value: string): string | undefined {
     try {
       return new URL(value).origin
@@ -58,20 +50,20 @@ export class CsrfOrigin {
     }
   }
 
-  /** `true` se `origin` (serializada) está na allowlist. */
+  /** `true` if `origin` (serialized) is in the allowlist. */
   static isTrusted(origin: string, trusted: CsrfTrustedOrigins): boolean {
     return trusted.exact.has(origin) || trusted.patterns.some((pattern) => pattern.test(origin))
   }
 
   /**
-   * `true` se `origin` é a do próprio servidor: igualdade com `self` quando
-   * configurado; senão (fallback) mesmo host:porta do header `Host`.
+   * `true` if `origin` is the server's own: equality with `self` when
+   * configured; otherwise (fallback) the same host:port of the `Host` header.
    */
-  static isSelf(origin: string, headers: Readonly<Record<string, string>>, self?: ReadonlySet<string>): boolean {
+  static isSelf(origin: string, headers: CsrfGuardHeaders, self?: ReadonlySet<string>): boolean {
     if (self) return self.has(origin)
     const host = headers.host
     if (!host) return false
-    // `origin` já é serializada (`scheme://host[:porta]`, sem porta padrão).
+    // `origin` is already serialized (`scheme://host[:port]`, without the default port).
     const sep = origin.indexOf('//')
     const scheme = origin.slice(0, sep)
     let expected = host.toLowerCase()
@@ -80,10 +72,10 @@ export class CsrfOrigin {
     return origin.slice(sep + 2) === expected
   }
 
-  static readonly #DEFAULT_PORTS: Readonly<Record<string, string>> = { 'http:': ':80', 'https:': ':443' }
+  static readonly #DEFAULT_PORTS: CsrfDefaultPorts = { 'http:': ':80', 'https:': ':443' }
 
-  /** Falha se `Origin` (ou, na falta dele, `Referer`) não for permitido. */
-  static check(headers: Readonly<Record<string, string>>, mode: CsrfOriginCheck, trusted: CsrfTrustedOrigins, self?: ReadonlySet<string>): CsrfFailure | undefined {
+  /** Fails if `Origin` (or, lacking it, `Referer`) is not allowed. */
+  static check(headers: CsrfGuardHeaders, mode: CsrfOriginCheck, trusted: CsrfTrustedOrigins, self?: ReadonlySet<string>): CsrfFailure | undefined {
     const source = headers.origin ?? headers.referer
     if (source === undefined || source === '') return mode === 'strict' ? CsrfFailures.ORIGIN_MISMATCH : undefined
     const origin = CsrfOrigin.parse(source)

@@ -1,151 +1,156 @@
-// Somente tipos: importado via `import type`/`export type *`, nunca carregado em runtime.
-import type { Runtime } from '@asterflow/adapter'
-import type { AsterRequest } from '@asterflow/request'
+/**
+ * @file Public types of the rate limit plugin.
+ * Types only: imported via `import type`/`export type *`, never loaded at runtime.
+ */
+import type { PluginLogger } from '@asterflow/plugin'
+import type { AnyAsterRequest } from '@asterflow/request'
+import type { AsterResponse } from '@asterflow/response'
+import type { RouteDefinition } from '@asterflow/router'
 
-/** Valor síncrono ou assíncrono (local: não faz parte da API pública). */
+/** Synchronous or asynchronous value (local: not part of the public API). */
 type Awaitable<T> = T | Promise<T>
 
-/** `fixed-window`: contador por janela. `sliding-window`: aproximação ponderada (Cloudflare). */
+/** `fixed-window`: counter per window. `sliding-window`: weighted approximation (Cloudflare). */
 export type RateLimitAlgorithm = 'fixed-window' | 'sliding-window'
 
-/** `draft-11`: `RateLimit-Policy` + `RateLimit` (IETF atual). `draft-6`: `RateLimit-Limit/Remaining/Reset`. */
+/** `draft-11`: `RateLimit-Policy` + `RateLimit` (current IETF draft). `draft-6`: `RateLimit-Limit/Remaining/Reset`. */
 export type RateLimitHeaderFormat = 'draft-11' | 'draft-6' | false
 
-/** Header de proxy lido com `trustProxy` (somente ele: nunca há fallback para o outro). */
+/** Proxy header read with `trustProxy` (only it: there is never a fallback to the other one). */
 export type RateLimitProxyHeader = 'x-forwarded-for' | 'forwarded'
 
 /**
- * Requisição cujo endereço o resolvedor padrão não achou: `shared` conta todas
- * num contador comum, `reject` responde 400 e `allow` deixa passar sem limite.
+ * Request whose address the default resolver did not find: `shared` counts all of them
+ * in a common counter, `reject` answers 400 and `allow` lets it pass without a limit.
  */
 export type RateLimitMissingKeyMode = 'shared' | 'reject' | 'allow'
 
-/** Request recebido por `keyGenerator` e `skip` (qualquer runtime). */
-export type RateLimitRequest = AsterRequest<Runtime>
+/** Request received by `keyGenerator` and `skip` (any runtime). */
+export type RateLimitRequest = AnyAsterRequest
 
 /**
- * Armazenamento de contadores com TTL. Basta um contador atômico: Redis
- * implementa com `INCR` + `PEXPIRE key ttl NX`.
+ * Counter storage with a TTL. An atomic counter is enough: Redis
+ * implements it with `INCR` + `PEXPIRE key ttl NX`.
  */
 export interface RateLimitStore {
-  /** +1 atômico. Chave nova ou expirada começa em 1 com o TTL dado. Retorna o novo total (inteiro >= 1, senão é falha do store). */
+  /** Atomic +1. A new or expired key starts at 1 with the given TTL. Returns the new total (integer >= 1, otherwise it is a store failure). */
   increment(key: string, ttlMs: number): Awaitable<number>
-  /** Total atual (inteiro >= 0), ou `undefined` se a chave não existe/expirou. */
+  /** Current total (integer >= 0), or `undefined` if the key does not exist/expired. */
   get(key: string): Awaitable<number | undefined>
-  /** Remove a chave. */
+  /** Removes the key. */
   reset(key: string): Awaitable<void>
 }
 
-/** Política de uma rota (`.rateLimit({...})`) e base da config global. */
+/** Policy of a route (`.rateLimit({...})`) and base of the global config. */
 export interface RateLimitOptions {
-  /** Requisições permitidas por janela (inteiro >= 0). */
+  /** Requests allowed per window (integer >= 0). */
   limit: number
-  /** Duração da janela em ms (> 0, finito). */
+  /** Window duration in ms (> 0, finite). */
   window: number
+  /** Counting algorithm. Default `fixed-window`. */
   algorithm?: RateLimitAlgorithm
   /**
-   * Nome da política nos headers `draft-11` (ASCII imprimível). Numa rota sem
-   * `name`, é derivado do nome global + rota (ex.: `default:get:/login`).
+   * Policy name in the `draft-11` headers (printable ASCII). On a route without
+   * `name`, it is derived from the global name + route (e.g. `default:get:/login`).
    */
   name?: string
-  /** Chave do cliente; `undefined`/`''` deixa a requisição passar sem limite. */
+  /** Client key; `undefined`/`''` lets the request pass without a limit. */
   keyGenerator?: (request: RateLimitRequest) => Awaitable<string | undefined>
 }
 
-/** Subconjunto estrutural de `RouteEntry` lido pelo limiter. */
+/** Structural subset of `RouteEntry` read by the limiter. */
 export interface RateLimitRoute {
+  /** Path of the route. */
   readonly path: string
+  /** HTTP methods of the route. */
   readonly methods: readonly string[]
-  readonly route: { readonly extensions: { readonly rateLimit?: RateLimitOptions | false } }
+  /** Route state (`entry.definition`, a core `RouteDefinition`) with the builder extensions (`.rateLimit(...)`). */
+  readonly definition: Pick<RouteDefinition, 'extensions'>
 }
 
+/** Resolved global configuration of the plugin (every option filled in, except `keyGenerator`). */
 export interface RateLimitConfig extends Required<Omit<RateLimitOptions, 'keyGenerator'>> {
+  /** Client key; default: address resolved by `ClientAddress`. */
   keyGenerator?: RateLimitOptions['keyGenerator']
-  /** `true` pula a requisição: nada é contado e nenhum header é enviado. */
+  /** `true` skips the request: nothing is counted and no header is sent. */
   skip?: (request: RateLimitRequest, route?: RateLimitRoute) => Awaitable<boolean>
-  /** Padrão: um `MemoryStore` novo por app (criado no `listen()`). */
+  /** Default: a new `MemoryStore` per app (created on `listen()`). */
   store?: RateLimitStore
+  /** Format of the `RateLimit` headers sent. */
   headers: RateLimitHeaderFormat
-  /** Também envia `X-RateLimit-Limit/Remaining/Reset`. */
+  /** Also sends `X-RateLimit-Limit/Remaining/Reset`. */
   legacyHeaders: boolean
-  /** `true`: confia em toda a lista do header de proxy. Número: quantidade de proxies confiáveis. */
+  /** `true`: trusts the whole proxy header list. Number: count of trusted proxies. */
   trustProxy: boolean | number
-  /** Header que o proxy escreve; precisa bater com o proxy (o outro é ignorado). */
+  /** Header the proxy writes; it must match the proxy (the other one is ignored). */
   proxyHeader: RateLimitProxyHeader
-  /** Prefixo IPv6 usado como chave (bits), ou `false` para o endereço inteiro. */
+  /** IPv6 prefix used as the key (bits), or `false` for the whole address. */
   ipv6Subnet: number | false
   /**
-   * `true`: cada cliente tem a janela deslocada por um hash da chave, então as
-   * cotas não renovam todas no mesmo instante. `false`: janelas alinhadas à época.
+   * `true`: each client has its window shifted by a hash of the key, so the
+   * quotas do not all renew at the same instant. `false`: windows aligned to the epoch.
    */
   staggerWindows: boolean
+  /** Body of the 429 response. */
   message: string
-  /** `true`: erro no store/`skip`/`keyGenerator` é logado e a requisição passa. `false`: responde 503. */
+  /** `true`: an error in the store/`skip`/`keyGenerator` is logged and the request passes. `false`: answers 503. */
   failOpen: boolean
   /**
-   * Sem endereço do cliente (e sem `keyGenerator`). Padrão `shared`: nunca
-   * deixa passar sem contar. Um `keyGenerator` que devolve `undefined` é
-   * isenção deliberada e não passa por aqui.
+   * Without a client address (and without `keyGenerator`). Default `shared`: never
+   * lets a request through without counting. A `keyGenerator` that returns `undefined` is a
+   * deliberate exemption and does not go through here.
    */
   onMissingKey: RateLimitMissingKeyMode
-  /** Relógio em ms (padrão `Date.now`). */
+  /** Clock in ms (default `Date.now`). */
   clock?: () => number
 }
 
-/** Resultado de uma contagem; também publicado em `request.rateLimit`. */
+/** Result of a count; also published in `request.rateLimit`. */
 export interface RateLimitResult {
+  /** Counted client key. */
   key: string
-  /** Nome da política. */
+  /** Name of the policy. */
   policy: string
-  /** Namespace dos contadores da política (`global` ou `route:<métodos>:<path>`); identifica o contador em `reset(result)`. */
+  /** Namespace of the policy counters (`global` or `route:<methods>:<path>`); identifies the counter in `reset(result)`. */
   namespace: string
+  /** Limit of the policy. */
   limit: number
+  /** Remaining quota in the window. */
   remaining: number
-  /** Hits na janela atual (inclusive este). */
+  /** Hits in the current window (including this one). */
   count: number
-  /** ms até a cota renovar (igual a `retryAfterMs` quando recusado). */
+  /** ms until the quota renews (equal to `retryAfterMs` when refused). */
   resetMs: number
-  /** ms até a próxima tentativa poder passar; 0 quando permitido. */
+  /** ms until the next attempt may pass; 0 when allowed. */
   retryAfterMs: number
+  /** `true` when the request passes. */
   allowed: boolean
 }
 
-/** Opções de header fixas por app. */
+/** Fixed header options per app. */
 export interface RateLimitHeaderOptions {
+  /** Format of the `RateLimit` headers. */
   headers: RateLimitHeaderFormat
+  /** Also sends `X-RateLimit-*`. */
   legacyHeaders: boolean
 }
 
-/** Dados da política usados nos headers (pré-calculados uma vez por política). */
+/** Policy data used in the headers (precomputed once per policy). */
 export interface RateLimitHeaderPolicy {
-  /** Nome já como sf-string (`"default"`). */
+  /** Name already as an sf-string (`"default"`). */
   readonly quotedName: string
-  /** Janela em segundos inteiros, ou `undefined` quando não é um número inteiro de segundos (`w` é omitido). */
+  /** Window in whole seconds, or `undefined` when it is not a whole number of seconds (`w` is omitted). */
   readonly windowSeconds: number | undefined
 }
 
-export interface MemoryStoreOptions {
-  clock?: () => number
-  /** Intervalo mínimo entre varreduras de chaves expiradas (ms, finito >= 0). Padrão 60 000. */
-  sweepIntervalMs?: number
-  /** Máximo de entradas examinadas por chamada durante uma varredura (inteiro >= 1). Padrão 1 000. */
-  sweepBatchSize?: number
-  /**
-   * Máximo de chaves guardadas (inteiro >= 1). Padrão 100 000. Ao atingir, sai
-   * uma expirada (se houver entre as mais antigas) ou a mais antiga viva, cuja
-   * cota recomeça do zero.
-   */
-  maxKeys?: number
-  /**
-   * Chamado a cada despejo de uma chave **viva** (sinal de `maxKeys` pequeno ou
-   * rotação de chaves). Sem ele, um `process.emitWarning` é emitido uma vez.
-   */
-  onLiveEviction?: (key: string) => void
-}
-
-export interface ClientAddressOptions {
-  trustProxy: boolean | number
-  ipv6Subnet: number | false
-  /** Padrão `'x-forwarded-for'`. */
-  proxyHeader?: RateLimitProxyHeader
+/** Arguments of `RateLimiter.handle` (subset of the `onRequest` hook args). */
+export interface RateLimitHandleArgs {
+  /** Current request. */
+  request: RateLimitRequest
+  /** Response (gets 429/503 when refused). */
+  response: AsterResponse
+  /** Matched route, if any. */
+  router?: RateLimitRoute
+  /** Plugin logger. */
+  logger: PluginLogger
 }

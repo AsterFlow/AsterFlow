@@ -1,189 +1,267 @@
 import { CallbackInfo } from './CallbackInfo'
-import { Mixin, type AnyClass, type MixinOperation } from './Mixin'
+import { FrameworkClasses } from './FrameworkClasses'
+import { Mixin } from './Mixin'
+import { MixinPhaseError } from './MixinPhase'
+import { isThenable } from '../utils'
+import type { AnyClass, ContextResolver, MixinOperation, RegisteredMixin as Registered, RegisteredOperation as Op, RegistryFn as Fn } from '../types/mixin'
 
-type Fn = (this: unknown, ...args: unknown[]) => unknown
-type Registered = { mixin: Mixin, owner: string, order: number }
-type Op<K extends MixinOperation['kind']> = Extract<MixinOperation, { kind: K }> & { owner: string, priority: number }
-
+/** Raised when mixins conflict or target a missing member (registering after `lock()` raises `MixinPhaseError`).
+ *
+ * @internal
+ */
 export class MixinConflictError extends Error {
-  // `name` atribuído no construtor, sem declarar o campo: um campo de classe (mesmo sem
-  // inicializador) vira uma função sintética que o `bun --coverage` atribui à linha
-  // seguinte (`export class ClassRegistry`, `DA:..,0`) e conta como nunca chamada.
+  // `name` is assigned in the constructor without declaring the field: a class field (even
+  // without an initializer) becomes a synthetic function that `bun --coverage` attributes to
+  // the next line (`export class ClassRegistry`, `DA:..,0`) and counts as never called.
+  /**
+   * @param message - Error message.
+   * @param options - Standard error options (`cause`).
+   */
   constructor(message?: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'MixinConflictError'
   }
 }
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  typeof value === 'object' && value !== null && typeof (value as { then?: unknown }).then === 'function'
+/**
+ * @param value - Any value.
+ * @returns `true` when `value` is callable.
+ */
+function isRegistryFn(value: unknown): value is Fn {
+  return typeof value === 'function'
+}
 
 /**
- * Registro de mixins **de um app**. Cada app tem o seu: o mesmo `AsterResponse`
- * pode ser reescrito num app e intacto em outro.
+ * @param value - Any value.
+ * @returns `true` when `value` is a function, i.e. a possible class.
+ */
+function isClass(value: unknown): value is AnyClass {
+  return typeof value === 'function'
+}
+
+/**
+ * Narrows a target class to a concrete, variadic constructor that can be extended.
  *
- * - `register()` aceita mixins até `lock()`; depois disso lança.
- * - `get(Base)` devolve a classe efetiva: a própria `Base` quando nenhum mixin a
- *   alcança (custo zero) ou uma subclasse compilada (uma vez, em cache).
- * - `upgrade(instancia)` troca o prototype de um objeto já criado (app, driver, logger).
+ * A compiled class only forwards its arguments to `super(...)`: they come from
+ * whoever constructs the target, so they match its real signature. An abstract
+ * target is fine too: the compiled subclass is only instantiated where the
+ * target itself would be (through a concrete subclass or `classes.get()`).
+ *
+ * @param base - Target class (possibly abstract).
+ * @returns `true` for any function (every class).
+ */
+function isExtendable(base: AnyClass): base is AnyClass & (new (...args: unknown[]) => object) {
+  return typeof base === 'function'
+}
+
+/**
+ * Mixin registry **of one app**. Every app has its own: the same `AsterResponse`
+ * can be rewritten in one app and stay untouched in another.
+ *
+ * - `register()` accepts mixins until `lock()`; afterwards it throws.
+ * - `get(Base)` returns the effective class: `Base` itself when no mixin reaches
+ *   it (zero cost) or a compiled subclass (compiled once, cached).
+ * - `upgrade(instance)` swaps the prototype of an object that already exists (app, driver, logger).
  */
 export class ClassRegistry {
   readonly #mixins: Registered[]
-  readonly #compiled: Map<AnyClass, AnyClass>
+  readonly #compiled: WeakMap<AnyClass, AnyClass>
   readonly #outputs: WeakSet<AnyClass>
   #locked: boolean
-  #resolveContext: ((owner: string) => object | undefined) | undefined
+  #resolveContext: ContextResolver | undefined
 
-  // Campos inicializados no construtor pelo mesmo motivo de `MixinConflictError` (o
-  // inicializador de campos também vira uma função sintética sem hits na linha da classe).
+  // Fields are initialized in the constructor for the same reason as `MixinConflictError`
+  // (field initializers also become a synthetic function with no hits on the class line).
   constructor() {
     this.#mixins = []
-    this.#compiled = new Map()
+    this.#compiled = new WeakMap()
     this.#outputs = new WeakSet()
     this.#locked = false
     this.#resolveContext = undefined
   }
 
   /**
-   * Liga o registro ao app: `resolve(nome)` devolve o contexto do plugin
-   * `nome`. O core chama isto no construtor do app; `Mixin.context()` lê.
+   * Binds the registry to its app. The core calls this in the app constructor;
+   * `Mixin.context()` reads it.
+   *
+   * @param resolve - Returns the context of the plugin with the given name.
    */
-  bindContext(resolve: (owner: string) => object | undefined): void {
+  bindContext(resolve: ContextResolver): void {
     this.#resolveContext = resolve
   }
 
-  /** Contexto do plugin `owner` neste app (ver `bindContext`). */
+  /**
+   * @param owner - Plugin name.
+   * @returns The context of plugin `owner` in this app (see `bindContext`).
+   */
   context(owner: string): object | undefined {
     return this.#resolveContext?.(owner)
   }
 
+  /** `true` after `lock()`. */
   get locked(): boolean {
     return this.#locked
   }
 
+  /** Number of registered mixins. */
   get size(): number {
     return this.#mixins.length
   }
 
+  /**
+   * Registers a mixin.
+   *
+   * @param value - Mixin or class decorated with `@Mixin.target()`.
+   * @param owner - Name of the plugin that owns it.
+   * @throws {MixinPhaseError} After `lock()`.
+   */
   register(value: Mixin | AnyClass, owner: string): void {
-    if (this.#locked) throw new MixinConflictError(`Cannot register mixin from "${owner}": mixins are compiled on listen(); call use() before listen()`)
+    if (this.#locked) throw new MixinPhaseError(`Cannot register mixin from "${owner}": mixins are compiled on listen(); call use() before listen()`)
     const mixin = Mixin.from(value)
-    // `once`: o mesmo mixin (mesmo plugin usado com duas configs) registra uma vez só. Vale
-    // pela instância e também por (dono, nome, alvo): um `Mixin` recriado dentro de
-    // `build(config)` com o mesmo nome conta como o mesmo.
-    if (mixin.once && this.#mixins.some((registered) => ClassRegistry.#same(registered, mixin, owner))) return
-    this.#mixins.push({ mixin, owner, order: this.#mixins.length })
-  }
-
-  /** Trava o registro e compila todos os alvos agora, para que conflitos apareçam no `listen()`. */
-  lock(): void {
-    this.#locked = true
-    for (const { mixin } of this.#mixins) this.get(mixin.target)
-  }
-
-  /** Classe efetiva de `base` neste app. */
-  // `C extends object` (e não `AnyClass`): preserva os genéricos da classe na inferência.
-  get<C extends object>(target: C): C {
-    const base = target as unknown as AnyClass
-    const cached = this.#compiled.get(base)
-    if (cached) return cached as unknown as C
-    if (this.#outputs.has(base)) return target
-    const applicable = this.#mixins.filter(({ mixin }) => base === mixin.target || base.prototype instanceof mixin.target)
-    const effective = applicable.length === 0 ? base : this.#compile(base, applicable)
-    this.#compiled.set(base, effective)
-    this.#outputs.add(effective)
-    return effective as unknown as C
+    const target = FrameworkClasses.resolve(mixin)
+    // `once`: the same mixin (same plugin used with two configs) registers only once, by
+    // instance and also by (owner, name, target).
+    if (mixin.once && this.#mixins.some((registered) => ClassRegistry.#same(registered, mixin, owner, target))) return
+    this.#mixins.push({ mixin, owner, order: this.#mixins.length, target })
   }
 
   /**
-   * Insere a subclasse compilada na cadeia de prototypes de um objeto existente.
-   * Objetos intermediários (ex.: o singleton `adapters.node` sob o driver do app)
-   * são copiados, nunca alterados.
+   * Locks the registry and compiles every target now, so conflicts surface on `listen()`.
+   *
+   * @throws {MixinConflictError} On conflicting mixins.
+   */
+  lock(): void {
+    this.#locked = true
+    for (const { target } of this.#mixins) this.get(target)
+  }
+
+  /**
+   * Effective class of `target` in this app.
+   *
+   * @typeParam C - The target class. Constrained to `object` rather than
+   * `AnyClass` on purpose: it keeps the generics of the class in inference
+   * (a constructor constraint would collapse them).
+   * @param target - Framework class.
+   * @returns `target` itself, or its compiled subclass.
+   * @throws {TypeError} When `target` is not a class.
+   */
+  get<C extends object>(target: C): C {
+    if (!isClass(target)) throw new TypeError('ClassRegistry.get() expects a class')
+    const cached = this.#compiled.get(target)
+    if (cached) return ClassRegistry.#asClass(target, cached)
+    if (this.#outputs.has(target)) return target
+    const applicable = this.#mixins.filter((mixin) => target === mixin.target || target.prototype instanceof mixin.target)
+    const effective = applicable.length === 0 ? target : this.#compile(target, applicable)
+    this.#compiled.set(target, effective)
+    this.#outputs.add(effective)
+    return ClassRegistry.#asClass(target, effective)
+  }
+
+  /**
+   * Inserts the compiled subclass into the prototype chain of an existing object.
+   * Intermediate objects (e.g. the `adapters.node` singleton under the app
+   * driver) are copied, never mutated.
+   *
+   * @typeParam T - Instance type.
+   * @param instance - Object created before the lock.
+   * @returns The same object.
    */
   upgrade<T extends object>(instance: T): T {
     if (this.#mixins.length === 0) return instance
     const chain: object[] = []
-    let proto = Object.getPrototypeOf(instance) as object | null
+    let proto: object | null = Reflect.getPrototypeOf(instance)
     while (proto && !Object.hasOwn(proto, 'constructor')) {
       chain.push(proto)
-      proto = Object.getPrototypeOf(proto) as object | null
+      proto = Reflect.getPrototypeOf(proto)
     }
-    if (!proto) return instance
-
-    const base = (proto as { constructor: AnyClass }).constructor
+    const base: unknown = proto ? Reflect.get(proto, 'constructor') : undefined
+    if (!isClass(base)) return instance
     const effective = this.get(base)
     if (effective === base) return instance
 
-    let parent: object = effective.prototype as object
-    for (const layer of chain.reverse()) parent = Object.create(parent, Object.getOwnPropertyDescriptors(layer)) as object
+    let parent: object = effective.prototype
+    for (const layer of chain.reverse()) parent = Object.create(parent, Object.getOwnPropertyDescriptors(layer))
     Object.setPrototypeOf(instance, parent)
     return instance
   }
 
+  /**
+   * Returns a class stored in the cache as the caller's class type.
+   *
+   * The cache holds `AnyClass` values, but every entry for `target` is either
+   * `target` itself or a subclass compiled from it (`class extends target`),
+   * so it is a `C`. TS cannot track that per-key relation in a `WeakMap`.
+   *
+   * @typeParam C - The requested class type.
+   * @param _target - The requested class (anchors `C`).
+   * @param value - `target` or its compiled subclass.
+   * @returns `value` typed as `C`.
+   */
+  static #asClass<C extends object>(_target: C, value: AnyClass): C {
+    return value as C
+  }
+
+  /**
+   * Compiles the subclass of `base` with every applicable mixin.
+   *
+   * @param base - Target class.
+   * @param registered - Mixins that reach `base`.
+   * @returns The compiled subclass.
+   * @throws {MixinConflictError} On conflicts or missing members.
+   */
   #compile(base: AnyClass, registered: Registered[]): AnyClass {
-    // Estável: prioridade desc, depois ordem de registro.
-    const sorted = [...registered].sort((a, b) => b.mixin.priority - a.mixin.priority || a.order - b.order)
-    const ops = sorted.flatMap(({ mixin, owner }) => mixin.operations.map((op) => ({ ...op, owner, priority: mixin.priority })))
-    const of = <K extends MixinOperation['kind']>(kind: K) => ops.filter((op): op is Op<K> => op.kind === kind)
+    // Stable: priority desc, then registration order.
+    const sorted = [...registered].sort(ClassRegistry.#byPriority)
+    const ops = sorted.flatMap(ClassRegistry.#annotate)
 
-    // Construtor explícito: o implícito vira uma função sintética que o `bun --coverage`
-    // atribui à linha de `export class ClassRegistry`.
-    const Compiled = { [base.name]: class extends (base as new (...args: unknown[]) => object) {
+    if (!isExtendable(base)) throw new TypeError(`Cannot compile mixins for ${String(base)}: not a class`)
+    const Parent = base
+    // Explicit constructor: the implicit one becomes a synthetic function that
+    // `bun --coverage` attributes to the `export class ClassRegistry` line.
+    const Compiled = class extends Parent {
       constructor(...args: unknown[]) { super(...args) }
-    } }[base.name]!
-    // Liga a classe ao registro (o app) para `Mixin.context(this, plugin)`.
-    Object.defineProperty(Compiled, Mixin.REGISTRY, { value: this })
-    const proto = Compiled.prototype as Record<PropertyKey, unknown>
-    const method = (op: { method: string, owner: string }): Fn => {
-      const current = proto[op.method]
-      if (typeof current !== 'function') {
-        throw new MixinConflictError(`Mixin from "${op.owner}" targets ${base.name}.${op.method}(), which does not exist`)
-      }
-      return current as Fn
     }
+    Object.defineProperty(Compiled, 'name', { value: base.name })
+    // Binds the class to the registry (the app) for `Mixin.context(this, plugin)`.
+    Object.defineProperty(Compiled, Mixin.REGISTRY, { value: this })
+    const proto: object = Compiled.prototype
 
-    // 1. overwrite: um vencedor por método.
+    // 1. overwrite: one winner per method.
     const overwrites = new Map<string, Op<'overwrite'>>()
-    for (const op of of('overwrite')) {
-      method(op)
+    for (const op of ClassRegistry.#ofKind(ops, 'overwrite')) {
+      ClassRegistry.#method(proto, base, op)
       const previous = overwrites.get(op.method)
       if (previous?.priority === op.priority) {
         throw new MixinConflictError(`${base.name}.${op.method}() is overwritten by "${previous.owner}" and "${op.owner}" with the same priority (${op.priority})`)
       }
       if (!previous) overwrites.set(op.method, op)
     }
-    for (const op of overwrites.values()) proto[op.method] = op.fn
+    for (const op of overwrites.values()) Reflect.set(proto, op.method, op.fn)
 
-    // 2. around: menor prioridade por dentro, maior por fora.
-    for (const op of of('around').reverse()) {
-      const inner = method(op)
-      const fn = op.fn
-      proto[op.method] = function (this: unknown, ...args: unknown[]) {
-        return fn.call(this, (...next: unknown[]) => inner.apply(this, next), ...args)
-      }
+    // 2. around: lowest priority innermost, highest outermost.
+    for (const op of ClassRegistry.#ofKind(ops, 'around').reverse()) {
+      Reflect.set(proto, op.method, ClassRegistry.#around(ClassRegistry.#method(proto, base, op), op.fn))
     }
 
-    // 3. inject: before (prioridade desc) e after (prioridade asc) por método.
-    // Sem `Map.groupBy`: o pacote suporta Node 20.
+    // 3. inject: before (priority desc) and after (priority asc) per method.
+    // No `Map.groupBy`: the package supports Node 20.
     const injects = new Map<string, Op<'inject'>[]>()
-    for (const op of of('inject')) injects.set(op.method, [...injects.get(op.method) ?? [], op])
+    for (const op of ClassRegistry.#ofKind(ops, 'inject')) injects.set(op.method, [...injects.get(op.method) ?? [], op])
     for (const [name, list] of injects) {
-      const original = method({ method: name, owner: list[0]!.owner })
-      const before = list.filter((op) => op.at === 'before').map((op) => op.fn)
-      const after = list.filter((op) => op.at === 'after').map((op) => op.fn).reverse()
-      proto[name] = ClassRegistry.#inject(name, original, before, after)
+      const original = ClassRegistry.#method(proto, base, { method: name, owner: list[0]?.owner ?? '' })
+      const before = list.filter(ClassRegistry.#isBefore).map(ClassRegistry.#fnOf)
+      const after = list.filter(ClassRegistry.#isAfter).map(ClassRegistry.#fnOf).reverse()
+      Reflect.set(proto, name, ClassRegistry.#inject(name, original, before, after))
     }
 
-    // 4. accessor e 5. add.
-    for (const op of of('accessor')) {
-      const { field } = op
-      Object.defineProperty(proto, op.property, {
-        configurable: true,
-        get(this: Record<string, unknown>) { return this[field] },
-        set(this: Record<string, unknown>, value: unknown) { this[field] = value }
-      })
+    // 4. accessor and 5. add.
+    for (const op of ClassRegistry.#ofKind(ops, 'accessor')) {
+      if (op.property in proto) {
+        throw new MixinConflictError(`Mixin from "${op.owner}" adds the accessor ${base.name}.${op.property}, which already exists (choose another name)`)
+      }
+      Object.defineProperty(proto, op.property, ClassRegistry.#accessor(op.field))
     }
-    for (const op of of('add')) {
+    for (const op of ClassRegistry.#ofKind(ops, 'add')) {
       if (op.property in proto) {
         throw new MixinConflictError(`Mixin from "${op.owner}" adds ${base.name}.${String(op.property)}, which already exists (use overwrite)`)
       }
@@ -193,32 +271,208 @@ export class ClassRegistry {
     return Compiled
   }
 
-  static #same(registered: Registered, mixin: Mixin, owner: string): boolean {
-    if (registered.mixin === mixin) return true
-    return registered.mixin.once && registered.owner === owner && registered.mixin.name === mixin.name && registered.mixin.target === mixin.target
+  /**
+   * @param a - Registered mixin.
+   * @param b - Registered mixin.
+   * @returns Sort order: priority desc, then registration order.
+   */
+  static #byPriority(a: Registered, b: Registered): number {
+    return b.mixin.priority - a.mixin.priority || a.order - b.order
   }
 
+  /**
+   * @param registered - Registered mixin.
+   * @returns Its operations annotated with owner and priority.
+   */
+  static #annotate({ mixin, owner }: Registered): (MixinOperation & { owner: string, priority: number })[] {
+    return mixin.operations.map(function annotateOperation(op) {
+      return { ...op, owner, priority: mixin.priority }
+    })
+  }
+
+  /**
+   * @typeParam K - Operation kind.
+   * @param ops - Annotated operations.
+   * @param kind - Kind to keep.
+   * @returns The operations of kind `kind`.
+   */
+  static #ofKind<K extends MixinOperation['kind']>(ops: (MixinOperation & { owner: string, priority: number })[], kind: K): Op<K>[] {
+    return ops.filter(function isKind(op): op is Op<K> {
+      return op.kind === kind
+    })
+  }
+
+  /**
+   * @param op - Inject operation.
+   * @returns `true` for `before` injections.
+   */
+  static #isBefore(op: Op<'inject'>): boolean {
+    return op.at === 'before'
+  }
+
+  /**
+   * @param op - Inject operation.
+   * @returns `true` for `after` injections.
+   */
+  static #isAfter(op: Op<'inject'>): boolean {
+    return op.at === 'after'
+  }
+
+  /**
+   * @param op - Inject operation.
+   * @returns Its callback.
+   */
+  static #fnOf(op: Op<'inject'>): Fn {
+    return op.fn
+  }
+
+  /**
+   * Reads the current implementation of a method on the compiled prototype.
+   *
+   * @param proto - Compiled prototype.
+   * @param base - Target class (error messages).
+   * @param op - Method name and owner plugin.
+   * @returns The current implementation.
+   * @throws {MixinConflictError} When the method does not exist.
+   */
+  static #method(proto: object, base: AnyClass, op: { method: string, owner: string }): Fn {
+    const current: unknown = Reflect.get(proto, op.method)
+    if (!isRegistryFn(current)) {
+      throw new MixinConflictError(`Mixin from "${op.owner}" targets ${base.name}.${op.method}(), which does not exist`)
+    }
+    return current
+  }
+
+  /**
+   * Builds an `around` layer.
+   *
+   * @param inner - Next layer (or the original).
+   * @param fn - Wrapper receiving `proceed` and the arguments.
+   * @returns The wrapped method.
+   */
+  static #around(inner: Fn, fn: Fn): Fn {
+    return function aroundLayer(this: unknown, ...args: unknown[]): unknown {
+      const proceed = (...next: unknown[]): unknown => inner.apply(this, next)
+      return fn.call(this, proceed, ...args)
+    }
+  }
+
+  /**
+   * @param field - Instance field mirrored.
+   * @returns The property descriptor of an `accessor` operation.
+   */
+  static #accessor(field: string): PropertyDescriptor {
+    return {
+      configurable: true,
+      get(this: Record<string, unknown>): unknown { return this[field] },
+      set(this: Record<string, unknown>, value: unknown): void { this[field] = value }
+    }
+  }
+
+  /**
+   * @param registered - Already registered mixin.
+   * @param mixin - Mixin being registered.
+   * @param owner - Owner of `mixin`.
+   * @param target - Class `mixin` rewrites in this app.
+   * @returns `true` when both count as the same `once` mixin.
+   */
+  static #same(registered: Registered, mixin: Mixin, owner: string, target: AnyClass): boolean {
+    if (registered.mixin === mixin) return true
+    return registered.mixin.once && registered.owner === owner && registered.mixin.name === mixin.name && registered.target === target
+  }
+
+  /**
+   * Builds the method that runs the `inject` callbacks around `original`.
+   *
+   * @param name - Method name.
+   * @param original - Current implementation.
+   * @param before - `before` callbacks.
+   * @param after - `after` callbacks.
+   * @returns The injected method.
+   */
   static #inject(name: string, original: Fn, before: Fn[], after: Fn[]): Fn {
-    const runAfter = (self: unknown, info: CallbackInfo) => {
-      for (const fn of after) fn.call(self, info)
-      return info.returnValue
+    return function injected(this: unknown, ...args: unknown[]): unknown {
+      const info = new CallbackInfo(typeof this === 'object' && this !== null ? this : {}, name, args)
+      return new InjectedCall(this, info, original, before, after).run()
     }
-    return function (this: unknown, ...args: unknown[]) {
-      const info = new CallbackInfo(this as object, name, args)
-      for (const fn of before) {
-        fn.call(this, info)
-        if (info.cancelled) return info.returnValue
-      }
-      const result = original.apply(this, info.args)
-      if (after.length === 0) return result
-      if (isThenable(result)) {
-        return Promise.resolve(result).then((value) => {
-          info.returnValue = value
-          return runAfter(this, info)
-        })
-      }
-      info.returnValue = result
-      return runAfter(this, info)
+  }
+}
+
+/**
+ * One call of a method with `inject` callbacks. It stays synchronous while nothing returns
+ * a promise; from the first one on, every callback is awaited before the next step.
+ */
+class InjectedCall {
+  /**
+   * @param self - Instance the method was called on.
+   * @param info - Call state.
+   * @param original - Current implementation.
+   * @param before - `before` callbacks.
+   * @param after - `after` callbacks.
+   */
+  constructor(readonly self: unknown, readonly info: CallbackInfo, readonly original: Fn, readonly before: readonly Fn[], readonly after: readonly Fn[]) {}
+
+  /** @returns What the caller of the method receives. */
+  run(): unknown {
+    for (let index = 0; index < this.before.length; index++) {
+      const returned = this.before[index]!.call(this.self, this.info)
+      if (isThenable(returned)) return this.#resume(returned, index + 1)
+      if (this.info.cancelled) return this.info.returnValue
     }
+    const result = this.original.apply(this.self, this.info.args)
+    if (this.after.length === 0) return result
+    return isThenable(result) ? Promise.resolve(result).then((value) => this.#settleAsync(value)) : this.#settle(result)
+  }
+
+  /**
+   * Continues after a `before` callback returned a promise.
+   *
+   * @param pending - The promise.
+   * @param next - Index of the following callback.
+   */
+  async #resume(pending: PromiseLike<unknown>, next: number): Promise<unknown> {
+    await pending
+    for (let index = next; index < this.before.length && !this.info.cancelled; index++) await this.before[index]!.call(this.self, this.info)
+    if (this.info.cancelled) return this.info.returnValue
+    const result = this.original.apply(this.self, this.info.args)
+    if (!isThenable(result)) throw this.#asyncOnSync('before')
+    return await this.#settleAsync(await result)
+  }
+
+  /**
+   * Runs the `after` callbacks of a synchronous method.
+   *
+   * @param value - Value returned by the method.
+   * @returns The value, possibly replaced by a callback.
+   */
+  #settle(value: unknown): unknown {
+    this.info.returnValue = value
+    for (const fn of this.after) {
+      const returned = fn.call(this.self, this.info)
+      if (!isThenable(returned)) continue
+      // Its own failure is secondary to the error below.
+      returned.then(undefined, () => {})
+      throw this.#asyncOnSync('after')
+    }
+    return this.info.returnValue
+  }
+
+  /**
+   * Runs the `after` callbacks of an async method, awaiting each one.
+   *
+   * @param value - Value the method resolved to.
+   */
+  async #settleAsync(value: unknown): Promise<unknown> {
+    this.info.returnValue = value
+    for (const fn of this.after) {
+      const returned = fn.call(this.self, this.info)
+      if (isThenable(returned)) await returned
+    }
+    return this.info.returnValue
+  }
+
+  #asyncOnSync(at: 'before' | 'after'): TypeError {
+    const owner = (this.self as object | undefined)?.constructor.name ?? 'the target'
+    return new TypeError(`An async inject(${at}) callback was used on ${owner}.${this.info.method}(), which is synchronous: make the callback synchronous or use around()`)
   }
 }

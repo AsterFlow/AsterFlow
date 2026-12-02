@@ -4,6 +4,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig } from 'eslint/config'
 
 export default defineConfig([
+  // Build output and files that git ignores are not source code.
+  { ignores: ['**/dist/**', '.cache/**', 'publish/**', 'local-packages/**', 'benchmark/results/**', 'benchmark/reports/**', 'example/**', '.handoff/**', 'test/.node-build/**'] },
   { files: ['**/*.{js,mjs,cjs,ts,mts,cts}'], plugins: { js }, extends: ['js/recommended'] },
   { files: ['**/*.{js,mjs,cjs,ts,mts,cts}'], languageOptions: { globals: {...globals.browser, ...globals.node} } },
   ...tseslint.configs.recommended,

@@ -1,13 +1,10 @@
 import type { Runtime } from '@asterflow/adapter'
 import { AsterFlow } from 'asterflow'
 import type { AsterRequest } from '@asterflow/request'
-import { Method, type MethodClass } from '@asterflow/router'
+import { Method, type MethodClass, type RouteDefinition } from '@asterflow/router'
 import {
-  ClientAddress,
   MemoryStore,
   RateLimiter,
-  RateLimitHeaders,
-  RateLimitPolicy,
   rateLimitPlugin,
   type RateLimitConfig,
   type RateLimitMissingKeyMode,
@@ -17,7 +14,6 @@ import {
   type RateLimitRoute,
   type RateLimitStore
 } from '@asterflow/rate-limit'
-import { AsterResponse } from '@asterflow/response'
 import { describe, expect, test } from 'tstyche'
 
 declare const request: RateLimitRequest
@@ -70,22 +66,35 @@ describe('rate-limit types', () => {
       })
     expect(new Method({ path: '/x' }).rateLimit).type.not.toBeCallableWith({ limit: 1 })
     expect(new Method({ path: '/x' }).rateLimit).type.not.toBeCallableWith(true)
-    // Como os demais elos, some após `.handler()`.
+    // Like the other links, it disappears after `.handler()`.
     expect(new Method({ path: '/x' }).handler(({ response }) => response.success({}))).type.not.toHaveProperty('rateLimit')
+  })
+
+  test('path-less builder: .rateLimit after .type() and internals hidden', () => {
+    new Method().type(Method.POST).rateLimit({ limit: 1, window: 1 }).handler(({ response }) => response.success({}))
+    const chain = new Method().type(Method.POST).rateLimit({ limit: 1, window: 1 })
+    expect(chain).type.toHaveProperty('handler')
+    expect(chain).type.not.toHaveProperty('extensions')
+    expect(chain).type.not.toHaveProperty('path')
+    expect(chain).type.not.toHaveProperty('middlewares')
+    expect(chain).type.not.toHaveProperty('getHandler')
+    expect(chain).type.not.toHaveProperty('mount')
+    expect(new Method().rateLimit(false)).type.not.toHaveProperty('extensions')
+  })
+
+  test('core RouteDefinition is assignable to RateLimitRoute.definition', () => {
+    expect<RouteDefinition>().type.toBeAssignableTo<RateLimitRoute['definition']>()
   })
 
   test('public classes', () => {
     expect(new MemoryStore()).type.toBeAssignableTo<RateLimitStore>()
-    expect(RateLimitPolicy.DEFAULTS).type.toBe<Readonly<RateLimitConfig>>()
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).consume('k')).type.toBe<Promise<RateLimitResult>>()
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).reset(result)).type.toBe<Promise<void>>()
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).resolveKey(request)).type.toBe<string | undefined>()
     expect(RateLimiter.reset(request)).type.toBe<Promise<void>>()
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).policyFor()).type.toBe<RateLimitPolicy | null>()
-    expect(RateLimiter.ownerOf(result)).type.toBe<RateLimiter | undefined>()
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).applyHeaders(request, new AsterResponse())).type.toBe<void>()
-    expect(ClientAddress.resolve(request, { trustProxy: false, ipv6Subnet: 56 })).type.toBe<string | undefined>()
-    expect(RateLimitHeaders.apply(new AsterResponse(), result, RateLimitPolicy.from({ limit: 1, window: 1 }), { headers: 'draft-11', legacyHeaders: false })).type.toBe<AsterResponse>()
+    const limiter = new AsterFlow().use(rateLimitPlugin).plugin(rateLimitPlugin)?.rateLimiter
+    expect(limiter).type.toBe<RateLimiter | undefined>()
+    if (limiter) {
+      expect(limiter.consume('k')).type.toBe<Promise<RateLimitResult>>()
+      expect(limiter.reset(result)).type.toBe<Promise<void>>()
+    }
     expect<RateLimitOptions>().type.toBeAssignableFrom({ limit: 1, window: 1, keyGenerator: async () => 'k' })
   })
 })

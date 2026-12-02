@@ -1,32 +1,26 @@
-import type { BunUpgradeContext, UpgradeContext } from '@asterflow/adapter'
-import type { AnyAsterflow } from 'asterflow'
+import type { Adapter, BunUpgradeContext, Runtime, UpgradeContext } from '@asterflow/adapter'
+import { AsterResponse } from '@asterflow/response'
 import { WebSocketServer } from 'ws'
 import type { WebSocketConfig, WebSocketRequest } from '../types/websocket'
 import { Heartbeat } from './Heartbeat'
-import { WebSocketConnection, type WebSocketLogger } from './WebSocketConnection'
+import { RawResponse } from './RawResponse'
+import { UpgradeGuards } from './UpgradeGuards'
+import { WebSocketConnection } from './WebSocketConnection'
 import { WebSocketError } from './WebSocketError'
 import { HeaderValue, WebSocketHandshake } from './WebSocketHandshake'
 import type { WebSocketHub } from './WebSocketHub'
-import { WebSocketRouter, type WebSocketRouteMatch } from './WebSocketRouter'
-import { BunTransport, NodeTransport, type BunServerSocketLike, type WebSocketTransport } from './WebSocketTransport'
-
-/** Rota aceita: o match e os params já resolvidos. */
-type AcceptedRoute = WebSocketRouteMatch & { params: Record<string, unknown> }
-
-/** App visto pelo upgrader: o driver (API de upgrade) e as rotas. */
-export type WebSocketApp = Pick<AnyAsterflow, 'driver' | 'matchRoute'>
-
-/** `ws.data` no Bun: cria a conexão quando o socket abre. */
-export interface BunSocketData {
-  create(transport: WebSocketTransport): WebSocketConnection<Record<string, unknown>, object>
-  conn?: WebSocketConnection<Record<string, unknown>, object>
-}
+import { WebSocketRouter } from './WebSocketRouter'
+import type { WebSocketLogger } from '../types/websocketConnection'
+import type { WebSocketRouteMatch } from '../types/websocketRouter'
+import type { AcceptedRoute, BunSocketData, WebSocketApp } from '../types/websocketUpgrader'
+import type { BunServerSocketLike, WebSocketTransport } from '../types/websocketTransport'
+import { BunTransport, NodeTransport } from './WebSocketTransport'
 
 /**
- * Handlers `websocket` do `Bun.serve` de um upgrader. Registrado por app com
- * `upgrades.replaceBunWebSocket()` no `start()` e removido com
- * `clearBunWebSocket()` no `stop()`. As opções são getters lidos pelo
- * `Bun.serve` a cada `listen()`.
+ * `websocket` handlers of the `Bun.serve` of an upgrader. Registered per app with
+ * `upgrades.replaceBunWebSocket()` in `start()` and removed with
+ * `clearBunWebSocket()` in `stop()`. The options are getters read by
+ * `Bun.serve` on every `listen()`.
  */
 export class BunSocketHandler {
   readonly sendPings = true
@@ -50,27 +44,28 @@ export class BunSocketHandler {
     else void conn.handleMessage(new Uint8Array(message), true, message.byteLength)
   }
 
-  // O Bun chama `open` antes de qualquer outro callback; `conn` existe a partir daí
+  // Bun calls `open` before any other callback; `conn` exists from then on
   drain(ws: BunServerSocketLike<BunSocketData>): void { ws.data.conn?.handleDrain() }
   close(ws: BunServerSocketLike<BunSocketData>, code: number, reason: string): void { ws.data.conn?.handleClose(code, reason) }
 }
 
 /**
- * Aceita (ou recusa) os upgrades WebSocket de um app. Um por app, criado no
- * `beforeInitialize` (`start`) e desligado no `onClose` (`stop`).
+ * Accepts (or refuses) the WebSocket upgrades of an app. One per app, created in
+ * `beforeInitialize` (`start`) and turned off in `onClose` (`stop`).
  */
 export class WebSocketUpgrader {
-  /** Recusas no Bun, entregues pelo `onRequest` (o handler de upgrade só devolve boolean). */
-  static readonly #rejections = new WeakMap<object, WebSocketError>()
-  /** Upgrader ativo de cada app (entre `beforeInitialize` e `onClose`). */
+  /** Refusals on Bun, delivered by `onRequest` (the upgrade handler only returns a boolean). */
+  static readonly #refusals = new WeakMap<object, AsterResponse>()
+  /** Active upgrader of each app (between `beforeInitialize` and `onClose`). */
   static readonly #active = new WeakMap<object, WebSocketUpgrader>()
 
   readonly heartbeat: Heartbeat
   readonly router: WebSocketRouter
-  /** Node: um `WebSocketServer` por limite efetivo, para o `ws` recusar frames grandes já na leitura. */
+  /** Node: one `WebSocketServer` per effective limit, so `ws` refuses large frames already on read. */
   readonly #servers = new Map<number, WebSocketServer>()
   #off: (() => void) | undefined
   #bunHandler: BunSocketHandler | undefined
+  #draining = false
 
   constructor(
     readonly app: WebSocketApp,
@@ -82,12 +77,12 @@ export class WebSocketUpgrader {
     this.router = new WebSocketRouter(app)
   }
 
-  /** Upgrader ativo do app, se houver. */
+  /** Active upgrader of the app, if any. */
   static for(app: WebSocketApp): WebSocketUpgrader | undefined {
     return WebSocketUpgrader.#active.get(app)
   }
 
-  /** Para o upgrader anterior do app (se houver), cria um novo e o inicia. */
+  /** Stops the previous upgrader of the app (if any), creates a new one and starts it. */
   static attach(app: WebSocketApp, config: WebSocketConfig, hub: WebSocketHub, logger?: WebSocketLogger): WebSocketUpgrader {
     WebSocketUpgrader.release(app)
     const upgrader = new WebSocketUpgrader(app, config, hub, logger)
@@ -96,22 +91,22 @@ export class WebSocketUpgrader {
     return upgrader
   }
 
-  /** Para e esquece o upgrader ativo do app. */
+  /** Stops and forgets the active upgrader of the app. */
   static release(app: WebSocketApp): void {
     WebSocketUpgrader.#active.get(app)?.stop()
     WebSocketUpgrader.#active.delete(app)
   }
 
-  /** Remove e devolve a recusa guardada para o pedido (Bun). */
-  static takeRejection(request: object): WebSocketError | undefined {
-    const error = WebSocketUpgrader.#rejections.get(request)
-    WebSocketUpgrader.#rejections.delete(request)
-    return error
+  /** Removes and returns the refusal kept for the request (Bun). */
+  static takeRefusal(request: object): AsterResponse | undefined {
+    const response = WebSocketUpgrader.#refusals.get(request)
+    WebSocketUpgrader.#refusals.delete(request)
+    return response
   }
 
   get running(): boolean { return this.#off !== undefined }
 
-  /** Registra o handler de upgrade (e, no Bun, os handlers de socket). */
+  /** Registers the upgrade handler (and, on Bun, the socket handlers). */
   start(): void {
     if (this.#off) return
     this.#off = this.app.driver.onUpgrade((context: UpgradeContext) => this.handle(context))
@@ -121,10 +116,16 @@ export class WebSocketUpgrader {
     } else this.heartbeat.start()
   }
 
+  /** From here on every handshake, also one whose hooks are still running, is refused with 503. */
+  drain(): void {
+    this.#draining = true
+  }
+
+  /** Removes the handlers and closes the native servers. */
   stop(): void {
     this.#off?.()
     this.#off = undefined
-    // Só limpa se o handler registrado ainda é o deste upgrader
+    // Only clears if the registered handler is still this upgrader's
     if (this.#bunHandler && this.app.driver.upgrades.bunWebSocket === this.#bunHandler) this.app.driver.upgrades.clearBunWebSocket()
     this.#bunHandler = undefined
     this.heartbeat.stop()
@@ -132,16 +133,19 @@ export class WebSocketUpgrader {
     this.#servers.clear()
   }
 
-  /** `UpgradeHandler`: `true` quando o pedido foi assumido (aceito, ou recusado no Node). */
+  /** `UpgradeHandler`: `true` when the request was taken over (accepted, or refused on Node). */
   async handle(context: UpgradeContext): Promise<boolean> {
     const request = context.request
     const match = this.router.match(request)
     if (!match) return false
+    // As `dispatch()` does: the hooks below may call `request.getOrigin()`.
+    request.trustProxy ??= this.app.driver.trustProxy
 
     let data: object
     let protocols: string[]
     let params: Record<string, unknown>
     try {
+      this.assertOpen()
       params = this.router.resolve(match, request)
       const headers: Record<string, string | string[] | undefined> = request.getHeaders()
       protocols = WebSocketHandshake.validate({
@@ -155,11 +159,12 @@ export class WebSocketUpgrader {
         allowMissing: this.config.allowMissingOrigin
       })
       if (!allowed) throw new WebSocketError(403, 'WS_ORIGIN_FORBIDDEN', 'Origin not allowed')
-      data = await this.authorize(match, request)
-      // O app pode ter fechado durante o hook `upgrade`: não cria servidor/socket novo
-      if (!this.running) throw new WebSocketError(503, 'WS_SHUTTING_DOWN', 'Server shutting down')
+      const guards = await UpgradeGuards.run(this.app, match.match.entry.definition, request)
+      if (guards.refusal) return await this.refuse(context, guards.refusal)
+      data = await this.authorize(match, request, guards.context)
+      this.assertOpen()
     } catch (err) {
-      return this.reject(context, err)
+      return this.refuse(context, this.toResponse(err))
     }
 
     const accepted = { ...match, params }
@@ -169,36 +174,51 @@ export class WebSocketUpgrader {
   }
 
   /**
-   * Hook `upgrade` da rota: `false` -> 401 (`WWW-Authenticate: Bearer`);
-   * objeto -> `conn.data` (a mesma instância); `WebSocketError` lançado -> o
-   * status dele; outro erro -> 500.
+   * Route `upgrade` hook: only `true` or an object (`conn.data`, the same instance)
+   * accepts; anything else -> 401 (`WWW-Authenticate: Bearer`), so a hook that forgets to
+   * answer lets nobody in. A thrown `WebSocketError` -> its status; another error -> 500.
    */
-  private async authorize(match: WebSocketRouteMatch, request: WebSocketRequest): Promise<object> {
+  private async authorize(match: WebSocketRouteMatch, request: WebSocketRequest, context: Record<string, unknown>): Promise<object> {
     if (!match.options.upgrade) return {}
     let result: unknown
     try {
-      result = await match.options.upgrade(request)
+      result = await match.options.upgrade(request, context)
     } catch (err) {
       if (err instanceof WebSocketError) throw err
       this.logger?.error('WebSocket upgrade hook failed', err)
       throw new WebSocketError(500, 'WS_UPGRADE_FAILED', 'Internal server error')
     }
-    if (result === false) throw new WebSocketError(401, 'WS_UNAUTHORIZED', 'WebSocket upgrade not authorized', { 'WWW-Authenticate': 'Bearer' })
-    return typeof result === 'object' && result !== null ? result : {}
+    if (result === true) return {}
+    if (typeof result === 'object' && result !== null) return result
+    throw new WebSocketError(401, 'WS_UNAUTHORIZED', 'WebSocket upgrade not authorized', { 'WWW-Authenticate': 'Bearer' })
   }
 
-  private reject(context: UpgradeContext, err: unknown): boolean {
+  /** The app may close while the hooks of a handshake run: no connection may open after `closeAll()`. */
+  private assertOpen(): void {
+    if (this.#draining || !this.running) throw new WebSocketError(503, 'WS_SHUTTING_DOWN', 'Server shutting down')
+  }
+
+  private toResponse(err: unknown): AsterResponse {
     if (!(err instanceof WebSocketError)) this.logger?.error('WebSocket upgrade failed', err)
     const error = err instanceof WebSocketError ? err : new WebSocketError(500, 'WS_UPGRADE_FAILED', 'Internal server error')
+    return error.toResponse(new (this.app.driver.classes.get(AsterResponse))())
+  }
+
+  /**
+   * Answers the handshake with an HTTP response that goes through the `onSend` and `onFinal`
+   * hooks, like any other.
+   *
+   * @returns Whether the request was taken over: on Bun the normal routing delivers the response.
+   */
+  private async refuse(context: UpgradeContext, response: AsterResponse): Promise<boolean> {
     if (context.runtime === 'bun') {
-      WebSocketUpgrader.#rejections.set(context.request, error)
+      WebSocketUpgrader.#refusals.set(context.request, response)
       return false
     }
     const { socket } = context
-    // Um reset do cliente durante a escrita não pode virar 'error' sem listener
+    // Without a listener, a client reset during the write would be an uncaught exception.
     socket.once('error', () => socket.destroy())
-    if (socket.writable) socket.end(error.toRaw(), () => socket.destroy())
-    else socket.destroy()
+    await (this.app.driver as Adapter<Runtime>).dispatch(context.request, (final) => RawResponse.end(socket, final), response)
     return true
   }
 
@@ -206,7 +226,7 @@ export class WebSocketUpgrader {
     return new WebSocketConnection<Record<string, unknown>, object>({ transport, request, params: match.params, protocol, data, route: match.options, config: this.config, hub: this.hub, logger: this.logger })
   }
 
-  /** `WebSocketServer` (noServer) do limite efetivo da rota; o `ws` negocia o subprotocolo. */
+  /** `WebSocketServer` (noServer) of the effective route limit; `ws` negotiates the subprotocol. */
   private server(maxPayload: number): WebSocketServer {
     let wss = this.#servers.get(maxPayload)
     if (!wss) {

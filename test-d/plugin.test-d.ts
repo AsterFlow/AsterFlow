@@ -4,6 +4,7 @@ import {
   type InferConfigArgument,
   type InferPluginContext,
   type InferPluginExtension,
+  type InferPluginProps,
   type ResolvedPlugin
 } from '@asterflow/plugin'
 import { describe, expect, test } from 'tstyche'
@@ -12,7 +13,7 @@ const plugin = Plugin.create({ name: 'demo' })
   .config({ base: 1 })
   .decorate('creator', 'me')
   .derive('double', (context) => context.base * 2)
-  .extends((_app, context) => ({ hello: () => context.double }))
+  .extends(({ context }) => ({ hello: () => context.double }))
 
 describe('Plugin types', () => {
   test('context merges config, decorate and derive', () => {
@@ -36,7 +37,7 @@ describe('Plugin types', () => {
   })
 
   test('ResolvedPlugin exposes name and context', () => {
-    type Resolved = ResolvedPlugin<typeof plugin>
+    type Resolved = ResolvedPlugin<InferPluginProps<typeof plugin>>
 
     expect<Resolved['name']>().type.toBe<'demo'>()
     expect<Resolved['context']['base']>().type.toBe<number>()

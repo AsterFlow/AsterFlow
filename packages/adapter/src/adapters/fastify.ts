@@ -1,5 +1,5 @@
-import { createFastifyRequest, IncomingBody, Request } from '@asterflow/request'
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { createFastifyRequest, Request } from '@asterflow/request'
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Adapter } from '../controllers/Adapter'
 import { Runtime } from '../types/adapter'
 import { AdapterErrors } from '../utils/errorHandler'
@@ -8,27 +8,41 @@ import { NodeServer } from '../utils/NodeServer'
 export default new Adapter({
   runtime: Runtime.Fastify,
   async listen(instance: FastifyInstance, params, callback) {
-    const conflict = this.alreadyListening()
-    if (conflict) {
-      callback?.(conflict, '')
-      return
+    const answer = async (request: FastifyRequest, reply: FastifyReply): Promise<Response> => {
+      const aster = createFastifyRequest(request, this.classes.get(Request), reply.raw)
+      return await this.dispatch(aster, (response) => {
+        if (this.closing) NodeServer.endConnection(reply.raw)
+        return response.toResponse({ method: request.method, onStreamError: (err) => this.reportStreamError(err) }, aster)
+      }) ?? AdapterErrors.bare()
     }
-    const handler = async (request: FastifyRequest, reply?: FastifyReply) => {
-      // Um corpo descartado (413) só fecha o socket depois que a resposta sai.
-      if (request.raw && reply?.raw) IncomingBody.link(request.raw, reply.raw)
-      return await this.dispatch(createFastifyRequest(request, this.classes.get(Request), reply?.raw), (response) => response.toResponse({ method: request.method, onStreamError: (err) => this.reportStreamError(err) })) ?? AdapterErrors.bare()
-    }
-    // `maxBodyBytes` vira o `bodyLimit` da rota: o parser do Fastify recusa (413) antes de bufferizar.
-    if (this.maxBodyBytes === undefined) instance.all('*', handler)
-    else instance.all('*', { bodyLimit: this.maxBodyBytes }, handler)
 
+    let address: string
     try {
-      const address = await instance.listen(params)
-      // `instance.server` é o `http.Server` do Fastify (ausente só em mocks estruturais).
-      if (instance.server) this.handle = NodeServer.handle(this, instance.server, () => instance.close())
-      callback?.(null, address)
+      const conflict = this.alreadyListening()
+      if (conflict) throw conflict
+      if (typeof instance?.register !== 'function' || (params !== undefined && typeof params !== 'object')) {
+        throw new TypeError('adapters.fastify needs your instance and the listen options: app.listen(fastify(), { port: 3000 })')
+      }
+      // Encapsulated scope: the parsers and the error handler below do not affect the user's own Fastify routes.
+      await instance.register(async (scope) => {
+        // The payload is left untouched: AsterFlow reads and parses it as on the other adapters.
+        scope.removeAllContentTypeParsers()
+        scope.addContentTypeParser('*', (_request, _payload, done) => done(null))
+        scope.setErrorHandler<FastifyError>((err, request, reply) => {
+          // A `Content-Type` Fastify cannot parse: AsterFlow reads the body, so it decides, as on the other
+          // adapters. Errors of the user's own hooks go to their handler.
+          if (!err.code?.startsWith('FST_ERR_CTP_')) throw err
+          return answer(request, reply)
+        })
+        scope.all('*', (request, reply) => answer(request, reply))
+      })
+      address = await instance.listen(params)
+      this.handle = NodeServer.handle(this, instance.server, () => instance.close())
     } catch (err) {
-      callback?.(AdapterErrors.toError(err), '')
+      const error = AdapterErrors.toError(err)
+      callback?.(error, '')
+      throw error
     }
+    callback?.(null, address)
   }
 })

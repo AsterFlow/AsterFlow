@@ -2,18 +2,14 @@ import { Method, type RouteExtensions } from '@asterflow/router'
 import type { AsterResponse } from '@asterflow/response'
 import * as proxyModule from '@asterflow/http-proxy'
 import {
-  HttpProxy,
   ProxyError,
   ProxyErrorCodes,
-  ProxyRouter,
   httpProxyPlugin,
   type HttpProxyConfig,
   type ProxyContext,
   type ProxyErrorCode,
-  type ProxyMatch,
   type ProxyOptions,
   type ProxyRequest,
-  type ProxyRoute,
   type ProxyTarget
 } from '@asterflow/http-proxy'
 import { describe, expect, test } from 'tstyche'
@@ -27,6 +23,26 @@ describe('http-proxy types', () => {
     expect(new Method({ path: '/a' }).proxy).type.not.toBeCallableWith({ target: 1 })
   })
 
+  test('builder style and hidden internals', () => {
+    expect(new Method().type([Method.GET, Method.POST]).proxy('http://u')).type.not.toRaiseError()
+    expect(new Method().type(Method.POST).proxy('http://u').handler(({ response }) => response.success({}))).type.not.toRaiseError()
+    const route = new Method().proxy('http://u')
+    expect(route).type.toHaveProperty('proxy')
+    expect(route).type.toHaveProperty('handler')
+    expect(route).type.toHaveProperty('use')
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('methods')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('middlewares')
+    expect(route).type.not.toHaveProperty('getHandler')
+    expect(route).type.not.toHaveProperty('getSchema')
+    expect(route).type.not.toHaveProperty('mount')
+    expect(route).type.not.toHaveProperty('extend')
+    expect(route).type.not.toHaveProperty('definition')
+    expect<keyof typeof route>().type.toBeAssignableFrom<'proxy'>()
+    expect<keyof typeof route>().type.not.toBeAssignableFrom<'extensions'>()
+  })
+
   test('route extension and config typing', () => {
     expect<RouteExtensions['proxy']>().type.toBe<ProxyTarget | undefined>()
     expect<HttpProxyConfig>().type.toBeAssignableFrom({ routes: { '/api': 'http://u', '/b': { target: 'http://b', timeout: 10 } } })
@@ -34,24 +50,17 @@ describe('http-proxy types', () => {
     expect(httpProxyPlugin.name).type.toBe<'http-proxy'>()
   })
 
-  test('classes', () => {
-    expect(new ProxyRouter({}).match('/x')).type.toBe<ProxyMatch | undefined>()
-    expect(new HttpProxy({ target: 'http://u' }).options).type.toBe<ProxyTarget>()
+  test('errors', () => {
     expect(ProxyErrorCodes.BAD_GATEWAY).type.toBeAssignableTo<ProxyErrorCode>()
     expect(new ProxyError(502, 'PROXY_BAD_GATEWAY', 'x').toResponse).type.toBeCallableWith({} as AsterResponse)
     expect(ProxyError).type.toBeConstructableWith(500, 'PROXY_BODY_CONSUMED', 'x')
+    expect(ProxyError).type.toBeConstructableWith(413, 'PAYLOAD_TOO_LARGE', 'x')
     expect(ProxyError).type.not.toBeConstructableWith(418, 'PROXY_BAD_GATEWAY', 'x')
-    expect(new ProxyRouter({}).mayMatch('/x')).type.toBe<boolean>()
-    expect(ProxyRouter.resolvePath('/x')).type.toBe<string>()
-    expect(HttpProxy.requestLength).type.toBeCallableWith({} as ProxyRequest, undefined)
-    expect(new HttpProxy({ target: 'http://u' }).forward).type.toBeCallableWith({} as ProxyRequest, {} as AsterResponse, { rest: '/x' })
   })
 
-  test('public surface and route shapes', () => {
-    expect<ProxyRoute>().type.toBe<{ prefix?: string, rest: string, search?: string }>()
-    expect<ProxyMatch['proxy']>().type.toBe<HttpProxy>()
-    expect<ProxyMatch>().type.toBeAssignableFrom({ prefix: '/a', proxy: new HttpProxy({ target: 'http://u' }), rest: '/x' })
-    expect(proxyModule).type.not.toHaveProperty('ClientConnection')
+  test('public surface', () => {
+    expect(proxyModule).type.not.toHaveProperty('HttpProxy')
+    expect(proxyModule).type.not.toHaveProperty('ProxyRouter')
     expect(proxyModule).type.not.toHaveProperty('HopByHop')
     expect(proxyModule).type.not.toHaveProperty('ForwardedHeaders')
   })

@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/plugin",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "The plugin-authoring system used to build AsterFlow plugins - a typed builder for context, config and lifecycle hooks.",
   "keywords": [
     "asterflow",
@@ -37,9 +37,13 @@
   "engines": {
     "node": ">=20"
   },
-  "devDependencies": {
-    "asterflow": "workspace:../../core",
-    "@asterflow/response": "workspace:../response",
-    "@asterflow/request": "workspace:../request"
+  "dependencies": {
+    "@asterflow/adapter": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   }
 }

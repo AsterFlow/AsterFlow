@@ -24,8 +24,29 @@ describe('Mixin types', () => {
         expect(info).type.toBe<CallbackInfo<[value: number], number>>()
       })
 
-    // @ts-expect-error -- o overwrite precisa devolver o mesmo tipo do original
+    // @ts-expect-error -- overwrite returns the same type as the original
     Mixin.into(Greeter).overwrite('greet', () => 1)
+  })
+
+  test('inject accepts an async callback only for a method that returns a promise', () => {
+    const mixin = Mixin.into(Greeter)
+    mixin.inject('load', 'before', async (info) => { info.cancel(1) })
+    mixin.inject('load', 'before', (info) => info.cancel(1))
+    mixin.inject('greet', 'before', (info) => { info.args[0] = 'x' })
+    mixin.inject('greet', 'before', (info) => info.cancel('x'))
+    // A protected method is only known by name: both forms are accepted and checked at runtime.
+    mixin.inject('hidden', 'before', async () => {})
+    mixin.inject('hidden', 'before', () => {})
+    // @ts-expect-error -- greet() is synchronous: nothing would wait for the callback
+    mixin.inject('greet', 'before', async () => {})
+    // @ts-expect-error -- greet() is synchronous: nothing would wait for the callback
+    mixin.inject('greet', 'after', async () => {})
+  })
+
+  test('an accessor needs the field it mirrors', () => {
+    expect(Mixin.into(Greeter).accessor).type.toBeCallableWith('alias', 'prefix')
+    expect(Mixin.into(Greeter).accessor).type.not.toBeCallableWith('alias')
+    expect(Mixin.accessor).type.not.toBeCallableWith()
   })
 
   test('Mixin.of types `this` as the target instance', () => {

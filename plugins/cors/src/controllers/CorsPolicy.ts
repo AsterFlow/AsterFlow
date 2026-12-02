@@ -1,34 +1,65 @@
+import { assertKnownOptions, mergeDefined } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
 import type { CorsHeaders, CorsLogger, CorsOptions, CorsOriginMatcher, CorsRequest, CorsRequestInfo, CorsRouteOptions } from '../types/cors'
+import type { OriginRule } from '../types/corsPolicy'
 
-/** `tchar` do RFC 9110 §5.6.2 (já em minúsculas para nomes de cabeçalho). */
+/** RFC 9110 §5.6.2 `tchar` (already lowercase for header names). */
+const OPTION_NAMES: readonly (keyof CorsOptions)[] = [
+  'origin', 'credentials', 'methods', 'allowedHeaders', 'exposedHeaders', 'maxAge',
+  'preflightContinue', 'optionsSuccessStatus', 'allowPrivateNetwork', 'matcherTimeoutMs'
+]
+/** Names other CORS libraries use. */
+const ALIASES: Readonly<Record<string, keyof CorsOptions>> = {
+  origins: 'origin', allowedOrigins: 'origin', allowOrigin: 'origin', allowMethods: 'methods', allowedMethods: 'methods',
+  allowHeaders: 'allowedHeaders', headers: 'allowedHeaders', exposeHeaders: 'exposedHeaders'
+}
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 /**
- * Uma origem serializada (RFC 6454 §6.2): `scheme://host[:port]`. O host só aceita
- * ASCII visível sem `@` (credenciais), `?`, `#`, `/`, `,`, `\\`, espaço, controle ou obs-text.
+ * A serialized origin (RFC 6454 §6.2): `scheme://host[:port]`. The host only accepts
+ * visible ASCII without `@` (credentials), `?`, `#`, `/`, `,`, `\\`, space, control or obs-text.
  */
 const ORIGIN_SYNTAX = /^[a-z][a-z0-9+.-]*:\/\/[A-Za-z0-9.\-_~%!$&'()*+;=:[\]]+$/i
-/** Métodos que o Fetch normaliza para maiúsculas ("normalize a method"); os outros são comparados com a caixa exata. */
+/** Methods Fetch normalizes to uppercase ("normalize a method"); the others are compared with exact case. */
 const NORMALIZED_METHODS: ReadonlySet<string> = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'])
-/** Resultado da corrida de um matcher assíncrono que estourou o `matcherTimeoutMs`. */
+/** Result of the race of an async matcher that exceeded `matcherTimeoutMs`. */
 const TIMEOUT = Symbol('cors.matcherTimeout')
-/** Intervalo mínimo entre dois logs de falha do matcher na mesma política (evita inundar o log). */
+/** Minimum interval between two matcher failure logs on the same policy (avoids flooding the log). */
 const FAILURE_LOG_INTERVAL_MS = 60_000
-/** Prefixo dos cabeçalhos do protocolo CORS; com política ativa, só os do plugin chegam ao cliente. */
+/** Prefix of the CORS protocol headers; with an active policy, only the plugin ones reach the client. */
 const CORS_PREFIX = 'access-control-'
-
-/** Forma normalizada de `origin`. */
-type OriginRule =
-  | { kind: 'any' }
-  | { kind: 'reflect' }
-  | { kind: 'list', exact: ReadonlySet<string>, patterns: readonly RegExp[] }
-  | { kind: 'matcher', matcher: CorsOriginMatcher }
+/** Maximum distinct origins memoized per list policy; the cache is cleared when full (bounded memory under origin spraying). */
+const ORIGIN_CACHE_LIMIT = 256
+/** Maximum distinct `Vary` values memoized by `applyTo` (policies produce a handful). */
+const VARY_CACHE_LIMIT = 64
 
 /**
- * Política CORS (Fetch Standard, "CORS protocol") de uma config: normaliza e
- * valida as opções uma vez, pré-calcula os valores fixos e calcula os
- * cabeçalhos de cada requisição. Instâncias são imutáveis e cacheadas por
- * `CorsPolicy.for(config, rota)`.
+ * Frozen result of `CorsPolicy.inspect()`. The private brand tells it from a
+ * hand-built object (which is treated as a request) without a `WeakSet` entry per request.
+ */
+class InspectedRequest implements CorsRequestInfo {
+  readonly #inspected = true
+
+  /** See `CorsRequestInfo` for the fields. */
+  constructor(
+    readonly request: CorsRequest,
+    readonly headers: CorsRequestInfo['headers'],
+    readonly preflight: boolean,
+    readonly routeMethod: string
+  ) {
+    Object.freeze(this)
+  }
+
+  /** Only trusts objects created by `inspect()` itself. */
+  static is(target: CorsRequest | CorsRequestInfo): target is CorsRequestInfo {
+    return #inspected in target
+  }
+}
+
+/**
+ * CORS policy (Fetch Standard, "CORS protocol") of a config: normalizes and
+ * validates the options once, precomputes the fixed values and computes the
+ * headers of each request. Instances are immutable and cached by
+ * `CorsPolicy.for(config, route)`.
  */
 export class CorsPolicy {
   static readonly DEFAULTS: CorsOptions = Object.freeze({
@@ -42,12 +73,12 @@ export class CorsPolicy {
     matcherTimeoutMs: 5000
   })
 
-  /** Requisição real recusada (ou sem `Origin`): só o `Vary`. */
+  /** Actual request refused (or without `Origin`): only the `Vary`. */
   static readonly #DENIED_ACTUAL: CorsHeaders = Object.freeze({ Vary: 'Origin' })
   static readonly #cache = new WeakMap<object, WeakMap<object, CorsPolicy>>()
   static readonly #NO_ROUTE = {}
-  /** Só objetos criados por `inspect()` contam como `CorsRequestInfo` (um objeto montado à mão é tratado como request). */
-  static readonly #infos = new WeakSet<object>()
+  /** `Vary` value of a computed header set -> its normalized form (see `#mergeVary`). */
+  static readonly #varyCache = new Map<string, string>()
 
   readonly credentials: boolean
   readonly methods: readonly string[]
@@ -58,10 +89,10 @@ export class CorsPolicy {
   readonly optionsSuccessStatus: 200 | 204
   readonly allowPrivateNetwork: boolean
   readonly matcherTimeoutMs: number
-  /** Configurações válidas porém arriscadas; o plugin as loga uma vez. */
+  /** Valid but risky configurations; the plugin logs them once. */
   readonly warnings: readonly string[]
   readonly #origin: OriginRule
-  // Valores que só dependem da política: calculados uma vez, nunca por requisição.
+  // Values that depend only on the policy: computed once, never per request.
   readonly #methodWildcard: boolean
   readonly #headerWildcard: boolean
   readonly #allowMethods: string | undefined
@@ -69,15 +100,18 @@ export class CorsPolicy {
   readonly #exposeHeader: string | undefined
   readonly #preflightVary: string
   readonly #deniedPreflight: CorsHeaders
-  /** ACAC/ACEH da requisição real (fixos por política). */
+  /** ACAC/ACEH of the actual request (fixed per policy). */
   readonly #actualExtras: CorsHeaders
-  /** Requisição real permitida com origem `'*'`: sempre o mesmo conjunto. */
+  /** Actual request allowed with origin `'*'`: always the same set. */
   readonly #anyActual: CorsHeaders
-  /** Último log de falha do matcher (ms) e quantas falhas foram suprimidas desde então. */
+  /** Last matcher failure log (ms) and how many failures were suppressed since then. */
   #lastFailureLog = Number.NEGATIVE_INFINITY
   #suppressedFailures = 0
+  /** Verdict of a `list` rule per raw `Origin` (`null` = refused); bounded by `ORIGIN_CACHE_LIMIT`. */
+  readonly #originCache = new Map<string, string | null>()
 
   constructor(options: CorsOptions) {
+    assertKnownOptions('cors', options, OPTION_NAMES, ALIASES)
     const warnings: string[] = []
     this.credentials = CorsPolicy.#boolean('credentials', options.credentials)
     this.preflightContinue = CorsPolicy.#boolean('preflightContinue', options.preflightContinue)
@@ -91,7 +125,7 @@ export class CorsPolicy {
     this.maxAge = CorsPolicy.#maxAge(options.maxAge)
 
     if (this.credentials) {
-      // `*` + credenciais falha fechado no navegador; refletir tudo aqui o tornaria uma brecha (origin reflection).
+      // `*` + credentials fails closed in the browser; reflecting everything here would make it a hole (origin reflection).
       if (this.#origin.kind === 'any') {
         throw new TypeError('cors: "credentials: true" cannot be used with origin "*"; list the allowed origins, or pass origin: true to explicitly reflect every origin')
       }
@@ -123,9 +157,9 @@ export class CorsPolicy {
   }
 
   /**
-   * Política efetiva de `options` com o override da rota (`.cors(...)`), em cache.
-   * `null` quando a rota desligou o CORS (`.cors(false)`). Chaves `undefined`
-   * do override são ignoradas (não apagam o valor global).
+   * Effective policy of `options` with the route override (`.cors(...)`), cached.
+   * `null` when the route turned CORS off (`.cors(false)`). `undefined` keys
+   * of the override are ignored (they do not erase the global value).
    */
   static for(options: CorsOptions): CorsPolicy
   static for(options: CorsOptions, route: CorsRouteOptions | undefined): CorsPolicy | null
@@ -135,42 +169,36 @@ export class CorsPolicy {
     let byRoute = CorsPolicy.#cache.get(options)
     if (!byRoute) CorsPolicy.#cache.set(options, byRoute = new WeakMap())
     let policy = byRoute.get(key)
-    if (!policy) byRoute.set(key, policy = new CorsPolicy(route ? CorsPolicy.#merge(options, route) : options))
+    if (!policy) byRoute.set(key, policy = new CorsPolicy(route ? mergeDefined(options, route) : options))
     return policy
   }
 
-  /** Lê os cabeçalhos da requisição uma única vez; o resultado é repassado a `headers()` e afins. */
+  /** Reads the request headers only once; the result is passed to `headers()` and friends. */
   static inspect(request: CorsRequest): CorsRequestInfo {
     const headers: Readonly<Record<string, string | undefined>> = request.getHeaders()
     const method = request.getMethod()
     const requested = headers['access-control-request-method']
     const preflight = method.toUpperCase() === 'OPTIONS' && headers.origin !== undefined && requested !== undefined
-    const info: CorsRequestInfo = Object.freeze({ request, headers, preflight, routeMethod: preflight ? requested : method })
-    CorsPolicy.#infos.add(info)
-    return info
+    return new InspectedRequest(request, headers, preflight, preflight ? requested : method)
   }
 
-  /** `target` já inspecionado (reaproveita o `inspect()`) ou a própria requisição. */
+  /** `target` already inspected (reuses the `inspect()`) or the request itself. */
   static #infoOf(target: CorsRequest | CorsRequestInfo): CorsRequestInfo {
-    return CorsPolicy.#isInfo(target) ? target : CorsPolicy.inspect(target)
-  }
-
-  /** Só confia em objetos criados pelo próprio `inspect()`. */
-  static #isInfo(target: CorsRequest | CorsRequestInfo): target is CorsRequestInfo {
-    return CorsPolicy.#infos.has(target)
+    return InspectedRequest.is(target) ? target : CorsPolicy.inspect(target)
   }
 
   /**
-   * Grava `headers` na resposta. Todo `Access-Control-*` já presente (de qualquer
-   * caixa, posto pelo handler) é removido: o conjunto calculado pela política é
-   * autoritativo, então uma origem recusada nunca sai com um ACAO/ACAC do handler.
-   * `Vary` é fundido (sem diferenciar caixa, sem duplicatas, `*` absorve tudo) e
-   * cada cabeçalho fica numa única chave: o `Headers` do `serialize()` não
-   * diferencia caixa e ficaria só com a última. Valores de `Vary` que não são
-   * string (JS sem tipos, `any`) são convertidos como o `Headers.set` faria;
-   * `null`/`undefined` são ignorados.
+   * Writes `headers` to the response. Every `Access-Control-*` already present (any
+   * casing, set by the handler) is removed: the set computed by the policy is
+   * authoritative, so a refused origin never goes out with an ACAO/ACAC from the handler.
+   * `Vary` is merged (case-insensitive, no duplicates, `*` absorbs everything) and
+   * each header stays under a single key: the `Headers` of `serialize()` is
+   * case-insensitive and would keep only the last one. `Vary` values that are not
+   * strings (untyped JS, `any`) are converted as `Headers.set` would;
+   * `null`/`undefined` are ignored.
    */
   static applyTo(response: AsterResponse, headers: CorsHeaders): void {
+    if (CorsPolicy.#applyFast(response, headers)) return
     const header: Record<string, string> = {}
     const vary: string[] = []
     for (const [name, value] of Object.entries(response.context.header) as [string, unknown][]) {
@@ -189,51 +217,125 @@ export class CorsPolicy {
   }
 
   /**
-   * Valor do `Access-Control-Allow-Origin`: `'*'` ou a própria `Origin` da
-   * requisição; `null` quando ausente, malformada (lista, vazia, com caminho) ou
-   * recusada. Um matcher que lança ou estoura `matcherTimeoutMs` recusa.
+   * Common case of `applyTo`: the response has no `Vary`/`Access-Control-*` of its own and
+   * `headers` carries its `Vary` (if any) under the canonical key, so the set is written in
+   * place with `setHeaders` (no record copy). Returns `false` when the general merge is needed.
    */
-  allowOrigin(request: CorsRequest, logger?: CorsLogger): Promise<string | null> {
-    return this.#allowOrigin(request.getHeaders().origin, request, logger)
+  static #applyFast(response: AsterResponse, headers: CorsHeaders): boolean {
+    for (const name in response.context.header) {
+      const lower = name.toLowerCase()
+      if (lower === 'vary' || lower.startsWith(CORS_PREFIX)) return false
+    }
+    let vary: string | undefined
+    for (const name in headers) {
+      if (name === 'Vary') vary = headers[name]
+      else if (name.toLowerCase() === 'vary') return false
+    }
+    if (vary === undefined) {
+      response.setHeaders(headers)
+      return true
+    }
+    const merged = CorsPolicy.#normalizedVary(String(vary))
+    if (merged === vary) response.setHeaders(headers)
+    else {
+      const rest: Record<string, string> = {}
+      for (const name in headers) if (name !== 'Vary') rest[name] = headers[name]!
+      if (merged) rest.Vary = merged
+      response.setHeaders(rest)
+    }
+    return true
   }
 
-  /** `origin` vem sempre do próprio `request` (via `inspect`), nunca de fora. */
-  async #allowOrigin(origin: string | undefined, request: CorsRequest, logger: CorsLogger | undefined): Promise<string | null> {
-    if (origin === undefined || (origin !== 'null' && !ORIGIN_SYNTAX.test(origin))) return null
+  /** `#mergeVary` of a single value, memoized (bounded by `VARY_CACHE_LIMIT`). */
+  static #normalizedVary(value: string): string {
+    let merged = CorsPolicy.#varyCache.get(value)
+    if (merged === undefined) {
+      if (CorsPolicy.#varyCache.size >= VARY_CACHE_LIMIT) CorsPolicy.#varyCache.clear()
+      CorsPolicy.#varyCache.set(value, merged = CorsPolicy.#mergeVary([value]))
+    }
+    return merged
+  }
+
+  /**
+   * `Access-Control-Allow-Origin` value: `'*'` or the request `Origin`
+   * itself; `null` when absent, malformed (list, empty, with a path) or
+   * refused. A matcher that throws or exceeds `matcherTimeoutMs` refuses.
+   */
+  async allowOrigin(request: CorsRequest, logger?: CorsLogger): Promise<string | null> {
+    return this.#allowOrigin(request.getHeader('origin'), request, logger)
+  }
+
+  /**
+   * `origin` always comes from the `request` itself (via `inspect`), never from outside.
+   * Synchronous unless an async matcher is involved (no Promise per request otherwise).
+   */
+  #allowOrigin(origin: string | undefined, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
+    if (origin === undefined) return null
     const rule = this.#origin
+    if (rule.kind === 'list') return this.#listed(rule.exact, rule.patterns, origin)
+    if (origin !== 'null' && !ORIGIN_SYNTAX.test(origin)) return null
     switch (rule.kind) {
     case 'any': return '*'
     case 'reflect': return origin
-    case 'list': return rule.exact.has(origin) || rule.patterns.some((pattern) => pattern.test(origin)) ? origin : null
     case 'matcher': return this.#match(rule.matcher, origin, request, logger)
     }
   }
 
-  /**
-   * Cabeçalhos da requisição: os de preflight ou os da requisição real. `target` é
-   * a requisição ou o resultado de `CorsPolicy.inspect(request)` (evita reinspecionar);
-   * a `Origin` e o `request` do matcher vêm sempre do mesmo objeto.
-   */
-  async headers(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): Promise<CorsHeaders> {
-    const info = CorsPolicy.#infoOf(target)
-    return info.preflight ? this.preflightHeaders(info, logger) : this.actualHeaders(info, logger)
+  /** Verdict of a `list` rule (syntax + exact set + patterns), memoized per raw origin. */
+  #listed(exact: ReadonlySet<string>, patterns: readonly RegExp[], origin: string): string | null {
+    const cached = this.#originCache.get(origin)
+    if (cached !== undefined) return cached
+    const verdict = (origin === 'null' || ORIGIN_SYNTAX.test(origin)) && (exact.has(origin) || patterns.some((pattern) => pattern.test(origin))) ? origin : null
+    if (this.#originCache.size >= ORIGIN_CACHE_LIMIT) this.#originCache.clear()
+    this.#originCache.set(origin, verdict)
+    return verdict
   }
 
-  /** Requisição real: ACAO, ACAC, ACEH e `Vary: Origin` (sempre, para caches compartilhados). */
+  /**
+   * Request headers: the preflight ones or the actual request ones. `target` is
+   * the request or the result of `CorsPolicy.inspect(request)` (avoids reinspecting);
+   * the `Origin` and the matcher `request` always come from the same object.
+   */
+  async headers(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): Promise<CorsHeaders> {
+    return this.resolve(target, logger)
+  }
+
+  /**
+   * Same as `headers()`, but synchronous whenever the origin rule is (`'*'`, `true`,
+   * list or a matcher that returns a plain boolean): only an async matcher yields a Promise.
+   * Used by the plugin hooks to avoid one Promise per request.
+   */
+  resolve(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): CorsHeaders | Promise<CorsHeaders> {
+    const info = CorsPolicy.#infoOf(target)
+    const allowed = this.#allowOrigin(info.headers.origin, info.request, logger)
+    const build = info.preflight ? this.#preflightFor : this.#actualFor
+    return typeof allowed === 'object' && allowed !== null
+      ? allowed.then((value) => build.call(this, info, value))
+      : build.call(this, info, allowed)
+  }
+
+  /** Actual request: ACAO, ACAC, ACEH and `Vary: Origin` (always, for shared caches). */
   async actualHeaders(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): Promise<CorsHeaders> {
     const info = CorsPolicy.#infoOf(target)
-    const allowed = await this.#allowOrigin(info.headers.origin, info.request, logger)
+    return this.#actualFor(info, await this.#allowOrigin(info.headers.origin, info.request, logger))
+  }
+
+  /** Preflight: ACAO, ACAC, ACAM, ACAH, ACMA, Private Network and the `Vary` of the reflected fields. */
+  async preflightHeaders(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): Promise<CorsHeaders> {
+    const info = CorsPolicy.#infoOf(target)
+    return this.#preflightFor(info, await this.#allowOrigin(info.headers.origin, info.request, logger))
+  }
+
+  /** Actual request headers for an already decided `allowed` origin. */
+  #actualFor(_info: CorsRequestInfo, allowed: string | null): CorsHeaders {
     if (allowed === null) return CorsPolicy.#DENIED_ACTUAL
     if (allowed === '*') return this.#anyActual
     return { 'Access-Control-Allow-Origin': allowed, ...this.#actualExtras, Vary: 'Origin' }
   }
 
-  /** Preflight: ACAO, ACAC, ACAM, ACAH, ACMA, Private Network e o `Vary` dos campos refletidos. */
-  async preflightHeaders(target: CorsRequest | CorsRequestInfo, logger?: CorsLogger): Promise<CorsHeaders> {
-    const info = CorsPolicy.#infoOf(target)
-    const allowed = await this.#allowOrigin(info.headers.origin, info.request, logger)
+  /** Preflight headers for an already decided `allowed` origin. */
+  #preflightFor(info: CorsRequestInfo, allowed: string | null): CorsHeaders {
     if (allowed === null) return this.#deniedPreflight
-
     const methods = this.#methodsFor(info.headers['access-control-request-method'])
     const allowHeaders = this.#headersFor(CorsPolicy.#headerList(info.headers['access-control-request-headers']))
     const privateNetwork = this.allowPrivateNetwork && info.headers['access-control-request-private-network'] === 'true'
@@ -249,19 +351,28 @@ export class CorsPolicy {
   }
 
   /**
-   * Matcher síncrono é chamado direto; qualquer thenable (Promise nativa, de outro
-   * realm ou customizada) é normalizado com `Promise.resolve` e corre contra `matcherTimeoutMs`.
+   * A synchronous matcher is called directly; any thenable (native Promise, from another
+   * realm or custom) is normalized with `Promise.resolve` and races against `matcherTimeoutMs`.
    */
-  async #match(matcher: CorsOriginMatcher, origin: string, request: CorsRequest, logger: CorsLogger | undefined): Promise<string | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined
+  #match(matcher: CorsOriginMatcher, origin: string, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
     try {
       const result: unknown = matcher(origin, request)
-      const verdict = typeof (result as PromiseLike<boolean> | null | undefined)?.then === 'function'
-        ? await Promise.race([
-          Promise.resolve(result as PromiseLike<boolean>),
-          new Promise<typeof TIMEOUT>((resolve) => { timer = setTimeout(resolve, this.matcherTimeoutMs, TIMEOUT) })
-        ])
-        : result
+      if (typeof (result as PromiseLike<boolean> | null | undefined)?.then !== 'function') return result === true ? origin : null
+      return this.#matchAsync(result as PromiseLike<boolean>, origin, logger)
+    } catch (error) {
+      this.#logFailure(logger, 'CORS origin matcher failed; origin denied', error, { Origin: origin })
+      return null
+    }
+  }
+
+  /** Thenable verdict of a matcher, raced against `matcherTimeoutMs`. */
+  async #matchAsync(result: PromiseLike<boolean>, origin: string, logger: CorsLogger | undefined): Promise<string | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const verdict = await Promise.race([
+        Promise.resolve(result),
+        new Promise<typeof TIMEOUT>((resolve) => { timer = setTimeout(resolve, this.matcherTimeoutMs, TIMEOUT) })
+      ])
       if (verdict === TIMEOUT) {
         this.#logFailure(logger, 'CORS origin matcher timed out; origin denied', undefined, { Origin: origin, TimeoutMs: this.matcherTimeoutMs })
         return null
@@ -276,8 +387,8 @@ export class CorsPolicy {
   }
 
   /**
-   * Loga a falha do matcher no máximo uma vez a cada `FAILURE_LOG_INTERVAL_MS` por
-   * política; o log seguinte informa quantas foram suprimidas (`Suppressed`).
+   * Logs the matcher failure at most once every `FAILURE_LOG_INTERVAL_MS` per
+   * policy; the next log reports how many were suppressed (`Suppressed`).
    */
   #logFailure(logger: CorsLogger | undefined, message: string, error: unknown, details: Record<string, unknown>): void {
     if (!logger) return
@@ -292,7 +403,7 @@ export class CorsPolicy {
     logger.error(message, error, suppressed > 0 ? { ...details, Suppressed: suppressed } : details)
   }
 
-  /** `*` só é curinga sem credenciais; com elas o método pedido é refletido. */
+  /** `*` is only a wildcard without credentials; with them the requested method is reflected. */
   #methodsFor(requested: string | undefined): string | undefined {
     if (!this.#methodWildcard) return this.#allowMethods
     if (!this.credentials) return '*'
@@ -300,22 +411,13 @@ export class CorsPolicy {
     return method && TOKEN.test(method) ? method : undefined
   }
 
-  /** `undefined` (padrão) reflete os pedidos; `*` não cobre `Authorization` e não é curinga com credenciais. */
+  /** `undefined` (default) reflects the requested ones; `*` does not cover `Authorization` and is not a wildcard with credentials. */
   #headersFor(requested: readonly string[]): string | undefined {
     if (this.allowedHeaders === undefined || (this.#headerWildcard && this.credentials)) {
       return requested.length > 0 ? requested.join(', ') : undefined
     }
     if (this.#headerWildcard) return requested.includes('authorization') ? '*, Authorization' : '*'
     return this.#allowHeaders
-  }
-
-  /** Override da rota sobre a config global, ignorando chaves `undefined`. */
-  static #merge(options: CorsOptions, route: Partial<CorsOptions>): CorsOptions {
-    const merged: CorsOptions = { ...options }
-    for (const key of Object.keys(route) as (keyof CorsOptions)[]) {
-      if (route[key] !== undefined) Object.assign(merged, { [key]: route[key] })
-    }
-    return merged
   }
 
   static #parseOrigin(origin: CorsOptions['origin'], warnings: string[]): OriginRule {
@@ -330,7 +432,7 @@ export class CorsPolicy {
     for (const entry of entries) {
       if (entry instanceof RegExp) {
         warnings.push(...CorsPolicy.#patternRisks(entry))
-        // Sem `g`/`y`: `lastIndex` faria testes repetidos alternarem.
+        // No `g`/`y`: `lastIndex` would make repeated tests alternate.
         patterns.push(new RegExp(entry.source, entry.flags.replace(/[gy]/g, '')))
       } else if (typeof entry === 'string') {
         exact.add(CorsPolicy.#serializeOrigin(entry, warnings))
@@ -342,8 +444,8 @@ export class CorsPolicy {
   }
 
   /**
-   * Erros clássicos de RegExp de origem (OWASP WSTG-CLNT-07): falta de `^`/`$`,
-   * `|` fora de grupo (`^a|b$` ancora cada lado só pela metade) e `.` sem escape.
+   * Classic origin RegExp mistakes (OWASP WSTG-CLNT-07): missing `^`/`$`,
+   * `|` outside a group (`^a|b$` anchors each side only halfway) and an unescaped `.`.
    */
   static #patternRisks(pattern: RegExp): string[] {
     const source = pattern.source
@@ -370,7 +472,7 @@ export class CorsPolicy {
     return risks
   }
 
-  /** `'https://App.Example.com/'` vira `'https://app.example.com'`; caminho, query, fragmento ou credenciais são erro. */
+  /** `'https://App.Example.com/'` becomes `'https://app.example.com'`; path, query, fragment or credentials are an error. */
   static #serializeOrigin(value: string, warnings: string[]): string {
     if (value === 'null') {
       warnings.push('origin "null" is allowed; it can be sent by sandboxed iframes and file: pages controlled by anyone')
@@ -403,7 +505,7 @@ export class CorsPolicy {
     return value
   }
 
-  /** Tokens válidos (RFC 9110), sem espaços nas pontas; a lista precisa ser um array. */
+  /** Valid tokens (RFC 9110), without surrounding spaces; the list must be an array. */
   static #tokens(option: string, values: readonly string[]): string[] {
     if (!Array.isArray(values)) throw new TypeError(`cors: "${option}" must be an array of strings`)
     return values.map((value) => {
@@ -413,7 +515,7 @@ export class CorsPolicy {
     })
   }
 
-  /** Só os seis métodos normalizados pelo Fetch viram maiúsculos; o resto mantém a caixa (comparação exata). */
+  /** Only the six methods normalized by Fetch become uppercase; the rest keep their case (exact comparison). */
   static #methods(values: readonly string[]): string[] {
     const methods = CorsPolicy.#tokens('methods', values).map((method) => {
       const upper = method.toUpperCase()
@@ -422,7 +524,7 @@ export class CorsPolicy {
     return [...new Set(methods)]
   }
 
-  /** Nomes de cabeçalho sem diferenciar caixa; mantém a primeira grafia. */
+  /** Header names case-insensitively; keeps the first spelling. */
   static #exposed(values: readonly string[]): string[] {
     const out: string[] = []
     for (const token of CorsPolicy.#tokens('exposedHeaders', values)) {
@@ -435,7 +537,7 @@ export class CorsPolicy {
     return [...new Set(CorsPolicy.#tokens(option, values).map((name) => name.toLowerCase()))]
   }
 
-  /** `Access-Control-Request-Headers` saneado: tokens válidos, minúsculos, sem duplicatas. */
+  /** Sanitized `Access-Control-Request-Headers`: valid tokens, lowercase, no duplicates. */
   static #headerList(value: string | undefined): string[] {
     if (!value) return []
     const names = value.split(',').map((name) => name.trim().toLowerCase()).filter((name) => TOKEN.test(name))

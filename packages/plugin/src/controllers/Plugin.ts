@@ -1,212 +1,256 @@
-import type { AnyAsterflow, ExtendedAsterflow } from 'asterflow'
+import type { AnyAsterflow } from 'asterflow'
+import type { Prettify } from '@asterflow/router'
+import { ResolvedPlugin } from './ResolvedPlugin'
+import type { HookEvent, HookHandler, HookOptionsFor, PluginHookTable } from '../types/hooks'
 import type {
-  AnyPluginHooks,
   DefaultPluginProps,
-  DefinedPluginHooks,
+  ExtensionArgs,
   ExtensionFn,
-  HookOptions,
   InferRequiredProps,
-  InferStateProps,
   OptionalDependency,
-  PluginLogger,
+  OptionalKeys,
   PatchProps,
+  PluginBuildOptions,
   PluginContext,
+  PluginMixin,
   PluginProps,
-  ResolvedPlugin,
   Resolver
 } from '../types/plugin'
-import type { Prettify } from '@asterflow/router'
-import type { AnyClass, Mixin } from '../mixin/Mixin'
+import type { OptionalDependencyOptions, PluginCreateOptions, PluginDefinition, PluginRef } from '../types/pluginOptions'
+import { mergeDefined } from '../utils'
 
-type Hooks<Props extends PluginProps> = DefinedPluginHooks<ExtendedAsterflow<Props['instance']>, PluginContext<Props>, Props['extension'], InferStateProps<Props>>
+/** Empty hook table: one empty list per event. */
+const EMPTY_HOOKS = {
+  beforeInitialize: [],
+  afterInitialize: [],
+  beforeClose: [],
+  onClose: [],
+  onRequest: [],
+  onResponse: [],
+  onSend: [],
+  onFinal: []
+} as const satisfies { [E in HookEvent]: readonly [] }
 
+/**
+ * Typed plugin builder. Immutable: every step returns a new `Plugin` whose `Props` carry
+ * what was declared so far (config, decorate, derive, state, extension), so an exported
+ * plugin can be extended without changing the original. The hook handlers registered
+ * with `on()` receive those types.
+ *
+ * @typeParam Props - Plugin definition accumulated by the builder.
+ * @remarks Type-state builder: the implementation signatures return `unknown`; the public
+ * overloads are the only typed surface, and `test-d/hooks.test-d.ts` pins them.
+ * @example
+ * ```ts
+ * const plugin = Plugin.create({ name: 'counter' })
+ *   .config({ step: 1 })
+ *   .state<{ hits: number }>()
+ *   .on('onRequest', ({ context, state }) => { state.set('hits', (state.get('hits') ?? 0) + context.step) })
+ * ```
+ */
 export class Plugin<const Props extends PluginProps = DefaultPluginProps> {
-  /**
-   * Opções de cada handler registrado por `on(event, fn, options)`. Fica fora
-   * de `hooks` para o formato dos arrays não mudar; o core as lê ao ordenar.
-   */
-  static readonly hookMeta = new WeakMap<object, HookOptions>()
+  readonly #definition: PluginDefinition<Props>
 
-  /** Opções de um handler (`{}` quando registrado sem opções ou direto em `hooks`). */
-  static hookOptions(handler: unknown): HookOptions {
-    return (typeof handler === 'function' && Plugin.hookMeta.get(handler)) || {}
+  private constructor(readonly name: Props['path'], definition: PluginDefinition<Props>) {
+    this.#definition = definition
   }
 
-  resolvers: Resolver[] = []
-  readonly defaultConfig: Partial<Props['config']> = {}
-  hooks: AnyPluginHooks = {}
-  mixins: readonly (Mixin | AnyClass)[] = []
-  #extensionFn?: ExtensionFn<Props>
-  #flatten: boolean
-  #dependencies: OptionalDependency[] = []
+  /** Defaults declared by `config()`. */
+  get defaultConfig(): Readonly<Partial<Props['config']>> {
+    return this.#definition.config
+  }
 
-  private constructor(readonly name: Props['path'], flatten = true) {
-    this.#flatten = flatten
+  /** Hooks registered by `on()`, grouped by event. */
+  get hooks(): PluginHookTable<Props> {
+    return this.#definition.hooks
+  }
+
+  /** Mixins registered by `mixin()`. */
+  get mixins(): readonly PluginMixin[] {
+    return this.#definition.mixins
   }
 
   /**
-   * Ponto de entrada: `Plugin.create({ name })`. `flatten: false` tira o
-   * contexto do plugin do objeto `plugins` achatado dos handlers (fica só
-   * em `app.plugin(plugin)`), evitando colisão de chaves com outros plugins.
+   * Entry point. `flatten: false` keeps the plugin context out of the
+   * flattened `plugins` object of the handlers (only `app.plugin(plugin)`
+   * reads it), avoiding key collisions with other plugins.
+   *
+   * @typeParam Path - Plugin name.
+   * @typeParam Instance - Type of the app the plugin applies to.
+   * @param options - Name and `flatten`.
+   * @returns An empty plugin builder.
    */
   static create<const Path extends string, Instance extends AnyAsterflow = AnyAsterflow>(
-    { name, flatten }: { name: Path, flatten?: boolean }
+    { name, flatten }: PluginCreateOptions<Path>
   ): Plugin<PatchProps<DefaultPluginProps, { path: Path, instance: Instance }>> {
-    return new Plugin(name, flatten)
+    return new Plugin(name, { config: {}, hooks: EMPTY_HOOKS, resolvers: [], mixins: [], dependencies: [], extension: undefined, flatten: flatten ?? true })
   }
 
-  /** `true` (padrão) quando o contexto entra no objeto `plugins` achatado dos handlers. */
+  /** `true` (default) when the context joins the flattened `plugins` object of the handlers. */
   get flattened(): boolean {
-    return this.#flatten
-  }
-
-  /** Igual a `Plugin.create({ name, flatten })`. */
-  flatten(enabled: boolean): this {
-    this.#flatten = enabled
-    return this
-  }
-
-  /** Dependências opcionais declaradas por `optionalDependency()`. */
-  get dependencies(): readonly OptionalDependency[] {
-    return this.#dependencies
+    return this.#definition.flatten
   }
 
   /**
-   * Dependência opcional de outro plugin: quando `plugin` (ou o nome) **não**
-   * estiver registrado no app, as chaves `requiresWhenAbsent` passam a ser
-   * obrigatórias na config, e o `listen()` lança `PluginConfigError` se
-   * faltarem. Checado em runtime: o tipo do `app.use()` não sabe quais
-   * plugins o app terá (a ordem dos `use()` é livre), então declare essas
-   * chaves como opcionais na config. O tipo só aceita chaves **opcionais**
-   * do contexto (`OptionalKeys`): uma chave inexistente ou já obrigatória é
-   * erro de compilação.
+   * Same as `Plugin.create({ name, flatten })`.
+   *
+   * @param enabled - `false` keeps the context out of the flattened `plugins` object.
    */
-  optionalDependency<const K extends OptionalKeys<PluginContext<Props>>>(plugin: { name: string } | string, options: { requiresWhenAbsent: readonly K[] }): this {
-    this.#dependencies = [...this.#dependencies, { plugin: typeof plugin === 'string' ? plugin : plugin.name, requiresWhenAbsent: options.requiresWhenAbsent }]
-    return this
+  flatten(enabled: boolean): Plugin<Props> {
+    return this.#with({ flatten: enabled })
   }
 
-  /** Defaults achatados no contexto: `build()` faz `{ ...defaultConfig, ...config }`. */
+  /** Optional dependencies declared by `optionalDependency()`. */
+  get dependencies(): readonly OptionalDependency[] {
+    return this.#definition.dependencies
+  }
+
+  /**
+   * Optional dependency on another plugin: when `plugin` (or the name) is
+   * **not** registered in the app, the `requiresWhenAbsent` keys become
+   * mandatory in the config and `listen()` throws `PluginConfigError` if they
+   * are missing. Only **optional** context keys are accepted (`OptionalKeys`).
+   *
+   * @param plugin - The plugin (or its name) depended upon.
+   * @param options - Keys required when it is absent.
+   */
+  optionalDependency<const K extends OptionalKeys<PluginContext<Props>>>(plugin: PluginRef | string, options: OptionalDependencyOptions<K>): Plugin<Props> {
+    const dependency = { plugin: typeof plugin === 'string' ? plugin : plugin.name, requiresWhenAbsent: options.requiresWhenAbsent }
+    return this.#with({ dependencies: [...this.#definition.dependencies, dependency] })
+  }
+
+  /**
+   * Defaults merged into the context under the config of `app.use(plugin, config)`. An
+   * option set to `undefined` keeps the default.
+   *
+   * @param defaultConfig - Default values.
+   */
   config<C extends object>(defaultConfig: C): Plugin<PatchProps<Props, { config: Prettify<C & Props['config']> }>>
   /**
-   * Depois de `.requires<R>()`: `.config<T>(defaults)` com o tipo completo
-   * `T` e defaults sem as chaves obrigatórias (`Omit<T, keyof R>`), sem cast.
+   * After `.requires<R>()`: `.config<T>(defaults)` with the full type `T` and
+   * defaults without the required keys (`Omit<T, keyof R>`).
+   *
+   * @param defaultConfig - Default values without the required keys.
    */
   config<C extends object>(defaultConfig: Omit<C, keyof InferRequiredProps<Props>>): Plugin<PatchProps<Props, { config: Prettify<C & Props['config']> }>>
   config(defaultConfig: object): unknown {
-    Object.assign(this.defaultConfig, defaultConfig)
-    return this
+    return this.#with({ config: { ...this.#definition.config, ...defaultConfig } })
   }
 
-  /**
-   * Chaves de config sem default (ex.: segredos): `app.use(plugin)` sem elas
-   * é erro de compilação. Só tipo; valide em runtime se precisar.
-   */
+  /** Config keys without default (e.g. secrets): `app.use(plugin)` without them does not compile. Type only. */
   requires<R extends object>(): Plugin<PatchProps<Props, { config: Prettify<R & Props['config']>, required: Prettify<R & (Props extends { required: infer Prev extends object } ? Prev : {})> }>>
   requires(): unknown {
     return this
   }
 
   /**
-   * Declara o schema do `PluginState` do plugin (só tipo): os hooks recebem
-   * `PluginState<S>` (`args.state` e o 4º argumento dos de ciclo de vida) e
-   * `state.get('chave')` sai tipado, sem casts. Chamadas seguintes se fundem.
+   * Declares the `PluginState` schema (type only): hooks receive
+   * `state: PluginState<S>` and `state.get('key')` is typed. Successive calls merge.
    */
   state<S extends object>(): Plugin<PatchProps<Props, { state: Prettify<S & (Props extends { state: infer Prev extends object } ? Prev : {})> }>>
   state(): unknown {
     return this
   }
 
-  /** Valor estático no contexto do plugin. */
+  /**
+   * Static value in the plugin context.
+   *
+   * @param key - Context key.
+   * @param value - Value.
+   */
   decorate<Key extends string, Value>(key: Key, value: Value): Plugin<PatchProps<Props, { decorate: Prettify<Props['decorate'] & Record<Key, Value>> }>>
   decorate(key: string, value: unknown): unknown {
-    this.resolvers = [...this.resolvers, async () => ({ [key]: value })]
-    return this
+    return this.#with({ resolvers: [...this.#definition.resolvers, () => ({ [key]: value })] })
   }
 
-  /** Valor derivado do contexto, resolvido no `listen()`. */
+  /**
+   * Value derived from the context, computed on every `listen()` from the original
+   * config (a listen/close/listen cycle never derives from an already derived value).
+   *
+   * @param key - Context key.
+   * @param resolve - Computes the value from the context resolved so far.
+   */
   derive<Key extends string, Value>(
     key: Key,
     resolve: (context: PluginContext<Props>) => Value | Promise<Value>
   ): Plugin<PatchProps<Props, { derive: Prettify<Props['derive'] & Record<Key, Awaited<Value>>> }>>
   derive(key: string, resolve: (context: PluginContext<Props>) => unknown): unknown {
-    this.resolvers = [...this.resolvers, async (context: PluginContext<Props>) => ({ [key]: await resolve(context) })]
-    return this
+    const resolver = async (context: PluginContext<Props>) => ({ [key]: await resolve(context) })
+    return this.#with({ resolvers: [...this.#definition.resolvers, resolver as Resolver] })
   }
 
   /**
-   * Registra um handler de ciclo de vida; o core só chama plugins com hooks no
-   * evento. `options` (`order`, `priority`, `final`) muda a posição do handler
-   * entre os de todos os plugins; sem ele vale a ordem de registro.
+   * Registers a hook handler. Every handler receives one typed args object
+   * (`instance`, `plugin`, `context`, `logger`, `state`, plus the request data on
+   * request events). `options` (`order`, `priority`, `final` for `onSend`) moves
+   * the handler among the hooks of every plugin; without it registration order applies.
+   *
+   * @typeParam E - Hook event.
+   * @param event - Hook event.
+   * @param handler - Handler typed by the plugin `Props`.
+   * @param options - Ordering options.
+   * @returns The plugin with the hook.
+   * @throws {TypeError} For an unknown event or a handler that is not a function.
    */
-  on<Event extends keyof Hooks<Props>>(event: Event, handler: NonNullable<Hooks<Props>[Event]>[number], options?: HookOptions): this
-  // `never`: a assinatura pública já validou o handler para o evento.
-  on(event: keyof AnyPluginHooks, handler: never, options?: HookOptions): this {
-    if (options) Plugin.hookMeta.set(handler, options)
-    // Novos objetos (aqui e nos resolvers): um `build()` anterior não é afetado.
-    this.hooks = { ...this.hooks, [event]: [...this.hooks[event] ?? [], handler] }
-    return this
+  on<E extends HookEvent>(event: E, handler: HookHandler<Props, E>, options?: HookOptionsFor<E>): Plugin<Props> {
+    if (!Object.hasOwn(EMPTY_HOOKS, event)) throw new TypeError(`Plugin "${this.name}": unknown hook "${String(event)}". Hooks: ${Object.keys(EMPTY_HOOKS).join(', ')}`)
+    if (typeof handler !== 'function') throw new TypeError(`Plugin "${this.name}": on('${event}', handler) expects a function`)
+    const { hooks } = this.#definition
+    return this.#with({ hooks: { ...hooks, [event]: [...hooks[event], { event, handler, options: { ...options } }] } })
   }
 
-  /** Propriedades/métodos adicionados à instância do AsterFlow; chamadas encadeadas se fundem. */
+  /**
+   * Properties/methods added to the AsterFlow app; chained calls merge.
+   *
+   * @typeParam E - Members added to the instance.
+   * @param extensionFn - Receives `{ instance, context, logger }` and returns the extension.
+   * @returns The plugin, typed with the merged extension.
+   * @example
+   * ```ts
+   * Plugin.create({ name: 'hello' }).extends(({ instance, context }) => ({ hello: () => 'hi' }))
+   * ```
+   */
   extends<E extends Record<string, unknown>>(
-    extensionFn: (app: Props['instance'], context: PluginContext<Props>, logger: PluginLogger) => E
+    extensionFn: (args: ExtensionArgs<Props>) => E
   ): Plugin<PatchProps<Props, { extension: Prettify<Props['extension'] & E> }>>
   extends(extensionFn: ExtensionFn<Props>): unknown {
-    const previous = this.#extensionFn
-    this.#extensionFn = (app, context, logger) => ({ ...previous?.(app, context, logger), ...extensionFn(app, context, logger) })
-    return this
+    const previous = this.#definition.extension
+    return this.#with({ extension: previous ? (args) => ({ ...previous(args), ...extensionFn(args) }) : extensionFn })
   }
 
   /**
-   * Reescritas de classes do framework (`Mixin.into(...)` ou classes com `@Mixin.target()`),
-   * aplicadas só no app que fizer `app.use(plugin)`, ao chamar `listen()`.
+   * Framework class rewrites (`Mixin.into(...)` or classes with `@Mixin.target()`),
+   * applied only to the app that calls `app.use(plugin)`, on `listen()`.
+   *
+   * @param mixins - Mixins to register.
    */
-  mixin(...mixins: (Mixin | AnyClass)[]): this {
-    this.mixins = [...this.mixins, ...mixins]
-    return this
+  mixin(...mixins: PluginMixin[]): Plugin<Props> {
+    return this.#with({ mixins: [...this.#definition.mixins, ...mixins] })
   }
 
-  /** Contexto e hooks finais a partir da config do usuário. */
-  build(config?: Partial<Props['config']>): ResolvedPlugin<Plugin<Props>>
-  build(config?: Record<string, unknown>): unknown {
-    return {
+  /**
+   * Resolves the plugin for one app registration (called by `app.use()`).
+   *
+   * @internal
+   * @param options - User config and the plugin logger.
+   * @returns A `ResolvedPlugin` with its own context and state.
+   */
+  build(options: PluginBuildOptions<Props>): ResolvedPlugin<Props> {
+    return new ResolvedPlugin<Props>({
+      ...this.#definition,
       name: this.name,
-      context: { ...this.defaultConfig, ...config },
-      hooks: this.hooks,
-      _extensionFn: this.#extensionFn,
-      resolvers: this.resolvers,
-      mixins: this.mixins,
-      flatten: this.#flatten,
-      dependencies: this.#dependencies
-    }
-  }
-}
-
-/** Chaves opcionais (`?`) de `T`, como strings. */
-export type OptionalKeys<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T] & string
-
-/** Config inválida detectada no `listen()` (ex.: chave exigida por `optionalDependency()`). */
-export class PluginConfigError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'PluginConfigError'
+      source: this,
+      config: mergeDefined(this.#definition.config, options.config),
+      logger: options.logger
+    })
   }
 
   /**
-   * Confere as dependências opcionais de cada plugin: lança quando a
-   * dependência está ausente e uma chave de `requiresWhenAbsent` é `undefined`.
+   * New plugin with the changes of one builder step.
+   *
+   * @param patch - Fields changed by the step.
    */
-  static check(plugins: readonly { name: string, context: object, dependencies?: readonly OptionalDependency[] }[]): void {
-    const names = new Set(plugins.map((plugin) => plugin.name))
-    for (const plugin of plugins) {
-      for (const dependency of plugin.dependencies ?? []) {
-        if (names.has(dependency.plugin)) continue
-        const missing = dependency.requiresWhenAbsent.filter((key) => (plugin.context as Record<string, unknown>)[key] === undefined)
-        if (missing.length > 0) {
-          throw new PluginConfigError(`Plugin "${plugin.name}" requires ${missing.map((key) => `"${key}"`).join(', ')} when plugin "${dependency.plugin}" is not registered`)
-        }
-      }
-    }
+  #with(patch: Partial<PluginDefinition<Props>>): Plugin<Props> {
+    return new Plugin(this.name, { ...this.#definition, ...patch })
   }
 }

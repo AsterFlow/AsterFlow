@@ -5,46 +5,51 @@ import * as pkg from '../package.json'
 import { SessionManager } from './controllers/SessionManager'
 import { SessionRequest } from './controllers/SessionRequest'
 import './types/asterflow.d.ts'
-import { DEFAULT_SESSION_CONFIG, type SessionConfig } from './types/session'
+import { DEFAULT_SESSION_CONFIG } from './defaults'
+// Imported locally so the `.d.ts` emission references the names directly.
+import type { RegenerateOptions, SessionConfig, SessionCookieOptions, SessionData, SessionErrorCode, SessionInit, SessionRecord, SessionSetOptions, SessionStore } from './types/session'
 
-export * from './controllers/MemoryStore'
-export * from './controllers/Session'
-export * from './controllers/SessionError'
-export * from './controllers/SessionIdGenerator'
-export * from './controllers/SessionManager'
-export * from './controllers/SessionRequest'
-export * from './types/session'
+export { MemoryStore } from './controllers/MemoryStore'
+export { Session } from './controllers/Session'
+export { SessionError } from './controllers/SessionError'
+export { SessionIdGenerator } from './controllers/SessionIdGenerator'
+export { SessionStoreCheck } from './controllers/SessionStoreCheck'
+export { DEFAULT_SESSION_CONFIG } from './defaults'
+export type { RegenerateOptions, SessionConfig, SessionCookieOptions, SessionData, SessionErrorCode, SessionInit, SessionRecord, SessionSetOptions, SessionStore }
+export type { MemoryStoreOptions } from './types/memoryStore'
 
 export const sessionPlugin = Plugin
-  .create({ name: 'session' })
+  .create({ name: 'session', flatten: false })
   .decorate('creator', 'Ashu11-A')
   .decorate('version', pkg.version)
-  // `secrets` é opcional no tipo: com o `cookiePlugin` registrado (com `secrets`) a sessão reusa o signer dele.
-  // A presença de outro plugin não é tipável aqui, então a checagem é no `listen()` (SECRET_MISSING).
+  /**
+   * `secrets` is optional in the type: with `cookiePlugin` registered (with `secrets`) the session reuses its signer.
+   * Another plugin's presence cannot be typed here, so the check happens in `listen()` (SECRET_MISSING).
+   */
   .config<SessionConfig>(DEFAULT_SESSION_CONFIG)
   .mixin(SessionRequest)
-  .on('beforeInitialize', (app, context, logger) => {
-    // Config inválida derruba o `listen()`, não a primeira requisição.
-    // Estado do `cookiePlugin` (se registrado, em qualquer ordem): segredos e defaults compartilhados.
-    const state = SessionManager.resolve(context, CookieState.for(app))
+  /**
+   * An invalid config fails `listen()`, not the first request. Reads the `cookiePlugin` state
+   * (when registered, in any order) for shared secrets and defaults.
+   */
+  .on('beforeInitialize', ({ instance, context, logger }) => {
+    const state = SessionManager.resolve(context, CookieState.for(instance))
     if (state.signer.hasWeakSecret) {
-      logger.warn('Session secret is shorter than the recommended size', { 'Minimum Bytes': CookieSigner.MIN_SECRET_BYTES })
+      logger.warn('allowWeakSecrets accepted a short session secret: never use it in production', { 'Minimum Bytes': CookieSigner.MIN_SECRET_BYTES })
     }
     if (!context.store) {
       logger.warn('Using the in-memory session store: not shared between processes; use a persistent store in production')
     }
     if (state.cookie.secure !== true) {
-      // RFC 6265 §4.1.2.5 / OWASP: sem Secure o ID trafega em HTTP puro.
+      /** RFC 6265 §4.1.2.5 / OWASP: without Secure the ID travels over plain HTTP. */
       logger.warn('Session cookie is not Secure: set cookie.secure = true (and prefer the __Host- prefix) in production')
     }
-    SessionManager.install(state, app, app.classes.get(AsterRequest).prototype)
+    SessionManager.install(state, instance, instance.classes.get(AsterRequest).prototype)
   })
-  // `final`: roda depois dos outros `onSend`, sobre a resposta que realmente sai (inclusive o 500 de fallback).
-  .on('onSend', async ({ request, response }) => {
-    await SessionManager.finalize(request, response)
-  }, { final: true })
-  .on('onClose', async (app) => {
-    await SessionManager.close(app)
+  /** `final`: runs after the other `onSend` hooks, on the response that actually leaves (including the fallback 500). */
+  .on('onSend', ({ request, response }) => SessionManager.finalize(request, response), { final: true })
+  .on('onClose', async ({ instance }) => {
+    await SessionManager.close(instance)
   })
 
 export default sessionPlugin

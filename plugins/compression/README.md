@@ -15,7 +15,7 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/compression
+bun add asterflow@next @asterflow/compression@next
 ```
 
 Register the plugin on an AsterFlow app (in any order):
@@ -50,18 +50,34 @@ const app = new AsterFlow()
 
 ## ❓ How to Use
 
+With `@asterflow/fs`, routes are written as `new Method().type(...)` with **no options**: the path comes from the file, so never declare `path`. The `path` option is only for routes registered manually with `app.controller(...)`.
+
+With `@asterflow/fs` — `routes/download.ts`:
+
 ```ts
 import { Method } from '@asterflow/router'
 
 // Never compress this route
-export const download = Method.type(Method.GET)
+export default new Method().type(Method.GET)
   .compression(false)
-  .handler(({ response }) => response.stream(file))
+  .handler(({ response }) => response.stream(Bun.file('big.zip')))
+```
+
+Without `@asterflow/fs` — declare the path and register the route manually:
+
+```ts
+import { AsterFlow } from 'asterflow'
+import { Method } from '@asterflow/router'
+
+const data = { rows: [] as string[] } // placeholder payload
 
 // Compress everything, gzip only
-export const report = Method.type(Method.GET)
+const report = new Method({ path: '/report' }).type(Method.GET)
   .compression({ threshold: 0, encodings: ['gzip'] })
   .handler(({ response }) => response.success(data))
+
+const app = new AsterFlow() // plus .use(compression(...))
+app.controller(report)
 ```
 
 ### Options
@@ -70,6 +86,7 @@ export const report = Method.type(Method.GET)
 | --- | --- | --- |
 | `encodings` | `['br', 'gzip', 'deflate']` | Server preference order. Add `'zstd'` to enable it. |
 | `threshold` | `1024` | Minimum size in bytes. Streams of unknown length are always compressed. |
+| `syncThreshold` | `16384` | Buffered bodies smaller than this are compressed with the `zlib.*Sync` calls on the event loop; larger ones go to the libuv threadpool (4 threads by default, shared with `fs`/`dns`). For a few KiB the hand-off and queueing cost more than the compression itself. Set `0` to always use the threadpool. |
 | `filter` | `CompressibleType.test` | `(contentType, response) => boolean`. Replaces the default test; to extend it, call it yourself (see below). |
 | `brotli.quality` | `4` | 0-11. |
 | `gzip.level` / `deflate.level` | `6` | -1-9 (-1 is the zlib default, 6). |
@@ -77,7 +94,9 @@ export const report = Method.type(Method.GET)
 | `compressStreams` | `true` | Set to `false` to leave streaming bodies untouched. |
 | `weakenEtag` | `true` | Turns a strong ETag into a weak one. |
 
-Options are validated when the plugin is registered and when `.compression({...})` is called on a route: an out-of-range level, a negative or non-finite `threshold`, an unknown name in `encodings`, a non-function `filter` or a non-boolean `compressStreams`/`weakenEtag` throws a `TypeError` at startup.
+An option set to `undefined` keeps its default, so conditional configs such as `{ threshold: env.VALUE }` are safe. On a route, `undefined` keeps the app's value.
+
+Options are validated on `listen()` and when `.compression({...})` is called on a route: an unknown option, an out-of-range level, a negative or non-finite `threshold`/`syncThreshold`, an unknown name in `encodings`, a non-function `filter` or a non-boolean `compressStreams`/`weakenEtag` throws a `TypeError` at startup.
 
 Extending the default filter:
 
@@ -91,7 +110,6 @@ app.use(compressionPlugin, {
 
 ### Classes
 
-- `AcceptEncoding.parse(header)` / `AcceptEncoding.negotiate(header, available)`
 - `CompressibleType.test(contentType)`
 - `Compressor` - `new Compressor(options).apply(request, response, router?, logger?)`, `Compressor.supports(encoding)`, `Compressor.validate(options)`
 
@@ -102,6 +120,14 @@ Compressing a response that reflects attacker-controlled input next to a secret 
 - Turn compression off on such routes with `.compression(false)`.
 - Or mask the secret per response (XOR it with a random value sent alongside), so it never repeats across responses.
 - A response with `Cache-Control: no-transform` is never compressed either, which also works from inside a handler.
+
+## ⚡ Performance and defaults
+
+- **Opt-in.** The plugin is never registered for you: compressing costs CPU on every response, and when a reverse proxy or CDN (nginx, Caddy, Cloudflare) already compresses, doing it in the app only adds work. Enable it when the app talks to clients directly or the proxy does not compress.
+- **Brotli quality 4 with a size hint.** Quality 11 is meant for static assets and is tens of times slower; 4 compresses better than gzip 6 at a similar cost. Each buffered body passes its size as `BROTLI_PARAM_SIZE_HINT`, so small bodies use smaller windows.
+- **zstd stays opt-in.** It is fast and dense, but browser support is recent and only some runtimes ship it in `node:zlib` (Bun, Node 22.15+/23.8+). Add it to `encodings` when the runtime has it.
+- **Cheap paths first.** The `threshold` check runs before `Accept-Encoding` is negotiated, negotiation results are memoized per header value, and zlib parameters are built once per options object.
+- **Proxies.** Every eligible response carries `Vary: Accept-Encoding` so shared caches keep one entry per coding. Proxies that re-compress or decompress should be told not to, or the app's compression should be turned off.
 
 ## ⚠️ Ordering
 

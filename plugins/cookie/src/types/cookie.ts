@@ -1,4 +1,4 @@
-/** Códigos de `CookieError`. */
+/** Codes of `CookieError`. */
 export type CookieErrorCode =
   | 'INVALID_NAME'
   | 'INVALID_VALUE'
@@ -7,87 +7,102 @@ export type CookieErrorCode =
   | 'TOO_LARGE'
   | 'SECRET_MISSING'
   | 'INVALID_SECRET'
+  | 'SECRET_TOO_SHORT'
   | 'STATE_BOUND'
 
+/** Values accepted in `SameSite` (`true` means `Strict`). */
 export type CookieSameSite = 'strict' | 'lax' | 'none' | 'Strict' | 'Lax' | 'None' | boolean
+/** Values accepted in the `Priority` attribute (Chrome extension). */
 export type CookiePriority = 'low' | 'medium' | 'high' | 'Low' | 'Medium' | 'High'
 
-/** Atributos do `Set-Cookie` (RFC 6265 / 6265bis). */
+/** `Set-Cookie` attributes (RFC 6265 / 6265bis). */
 export interface CookieOptions {
-  /** Segundos (inteiro seguro). `<= 0` expira o cookie. Tem precedência sobre `expires`. */
+  /** Seconds (safe integer). `<= 0` expires the cookie. Takes precedence over `expires`. */
   maxAge?: number
-  /** Data válida entre os anos 1601 e 9999, emitida como IMF-fixdate. */
+  /** Valid date between the years 1601 and 9999, emitted as IMF-fixdate. */
   expires?: Date
+  /** `Domain` attribute. */
   domain?: string
+  /** `Path` attribute. */
   path?: string
+  /** `Secure` attribute. */
   secure?: boolean
+  /** `HttpOnly` attribute. */
   httpOnly?: boolean
-  /** CHIPS: exige `secure`. */
+  /** CHIPS (`Partitioned`): requires `secure`. */
   partitioned?: boolean
-  /** `true` equivale a `Strict`; `'none'` exige `secure`. */
+  /** `true` means `Strict`; `'none'` requires `secure`. */
   sameSite?: CookieSameSite
-  /** Atributo de extensão do Chrome. */
+  /** Chrome extension attribute. */
   priority?: CookiePriority
 }
 
-/** Config do plugin (`app.use(cookiePlugin, config)`). */
-export interface CookieConfig {
-  /** `[0]` assina; todos verificam (rotação de segredos). */
+/** Plugin config (`app.use(cookiePlugin, config)`). */
+export interface CookieConfig extends CookieSignerOptions {
+  /** `[0]` signs; all verify (secret rotation). At least 32 bytes each. */
   secrets?: string | readonly string[]
-  /** Atributos mesclados por baixo das opções de cada chamada (`response.cookie`). */
+  /** Attributes merged under the options of each call (`response.cookie`). */
   defaults?: CookieOptions
 }
 
-/** Opções de `CookieSigner.sign`. */
+/** Options of `CookieSigner`. */
+export interface CookieSignerOptions {
+  /**
+   * Accepts secrets under 32 bytes, which can be brute-forced from a single signed
+   * cookie. Only for local development and tests. Default `false`.
+   */
+  allowWeakSecrets?: boolean
+}
+
+/** Options of `CookieSigner.sign`. */
 export interface CookieSignOptions {
   /**
-   * Validade no servidor, em segundos (inteiro > 0). A expiração vai dentro do
-   * valor assinado (`valor.expiraEm.mac`) e `unsign` recusa o cookie depois dela,
-   * mesmo que o navegador (ou um backup roubado) ainda o reenvie. Limitada a
-   * `CookieSerializer.MAX_AGE` (400 dias), como o `Max-Age` enviado ao navegador.
+   * Validity on the server, in seconds (integer > 0). The expiration goes inside the
+   * signed value (`value.expiresAt.mac`) and `unsign` refuses the cookie after it,
+   * even if the browser (or a stolen backup) still sends it again. Capped at
+   * `CookieSerializer.MAX_AGE` (400 days), like the `Max-Age` sent to the browser.
    */
   maxAge?: number
   /**
-   * Instante exato de expiração no servidor (no futuro; precisão de segundos,
-   * arredondado para cima). Alternativa a `maxAge` (os dois juntos lançam
-   * `INVALID_OPTION`); usado para reemitir um cookie mantendo o `expiresAt` original.
-   * Também limitado a agora + 400 dias.
+   * Exact expiration instant on the server (in the future; second precision,
+   * rounded up). Alternative to `maxAge` (both together throw
+   * `INVALID_OPTION`); used to re-issue a cookie keeping the original `expiresAt`.
+   * Also capped at now + 400 days.
    */
   expiresAt?: Date
 }
 
 /**
- * Resultado (congelado) de `CookieSigner.unsign`: `rotated` indica que um segredo
- * antigo validou (reemita o cookie com `response.resignCookie`).
+ * (Frozen) result of `CookieSigner.unsign`: `rotated` means an old secret
+ * validated (re-issue the cookie with `response.resignCookie`).
  */
 export interface UnsignResult {
+  /** Original verified value. */
   readonly value: string
+  /** `true` when an old secret validated. */
   readonly rotated: boolean
-  /** Presente quando o cookie foi assinado com `maxAge` (expiração verificada no servidor). */
+  /** Present when the cookie was signed with `maxAge` (expiration checked on the server). */
   readonly expiresAt?: Date
 }
 
-/** Item de `details.issues` no 422 de `.cookies(schema)`: só caminho e código, nunca o valor recebido. */
+/** Item of `details.issues` in the 422 of `.cookies(schema)`: only path and code, never the received value. */
 export interface CookieIssue {
+  /** Path of the invalid field. */
   path: (string | number)[]
+  /** Problem code. */
   code: string
 }
 
-/** Atributos padrão: `Path=/; HttpOnly; SameSite=Lax`. */
-export const DEFAULT_COOKIE_OPTIONS: Readonly<CookieOptions> = Object.freeze({ path: '/', httpOnly: true, sameSite: 'lax' })
-
-export const DEFAULT_COOKIE_CONFIG: CookieConfig = { defaults: DEFAULT_COOKIE_OPTIONS }
-
 /**
- * Estado do plugin por requisição em `request.locals.cookie`.
+ * Per-request plugin state in `request.locals.cookie`.
  * @internal
  */
 export interface CookieLocals {
-  /** Cookies crus do header (congelados; separados da visão tipada em `request.cookies`). */
+  /** Raw cookies from the header (frozen; separate from the typed view in `request.cookies`). */
   raw?: Readonly<Record<string, string>>
-  /** Resultado de `unsign` por nome (a verificação da rota e o handler não pagam o HMAC duas vezes). */
+  /** `unsign` result by name (the route check and the handler do not pay the HMAC twice). */
   unsigned?: Map<string, UnsignResult | undefined>
 }
 
-/** Escopo de uma linha `Set-Cookie` (RFC 6265 §5.3 passo 11: nome + Domain + Path). */
+/** Scope of a `Set-Cookie` line (RFC 6265 §5.3 step 11: name + Domain + Path). */
 export type CookieScope = Pick<CookieOptions, 'domain' | 'path'>

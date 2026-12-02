@@ -5,16 +5,15 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { createFastifyRequest, createNodeRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
+import { Method, RouteInspector } from '../packages/router/src/index'
 import {
   MemoryStore,
-  RateLimiter,
   rateLimitPlugin,
   type RateLimitConfig,
   type RateLimitStore
 } from '../plugins/rate-limit/src/index'
 
-/** Logger que guarda as linhas em vez de imprimir (filhos herdam a classe). */
+/** Logger that stores the lines instead of printing them (children inherit the class). */
 class CaptureLogger extends Logger {
   static records: { level: LogLevel, scope: string, message: string, details?: LogDetails }[] = []
   protected override write(level: LogLevel, message: string, details?: LogDetails): void {
@@ -50,27 +49,25 @@ const routes = [
   new Method({ path: '/free' }).rateLimit(false).handler(({ request, response }) => response.success({ limited: 'rateLimit' in request })),
   new Method({ path: '/boom' }).handler(() => { throw new Error('boom') }),
   new Method({ path: '/validate', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
-  // Global: zera a própria cota pelo helper tipado do mixin.
+  // Global: resets its own quota via the mixin's typed helper.
   new Method({ path: '/reset' }).handler(async ({ request, response }) => {
     await request.resetRateLimit?.()
     return response.success({ ok: true })
   }),
-  // Política própria: `resetRateLimit()` precisa zerar o contador DESTA rota, não o global.
+  // Own policy: `resetRateLimit()` must reset THIS route's counter, not the global one.
   new Method({ path: '/login' }).rateLimit({ limit: 1, window: 10_000 }).handler(async ({ request, response }) => {
     if (request.getHeaders()['x-ok'] === '1') await request.resetRateLimit?.()
     return response.success({ ok: true })
   }),
-  // Pelo limiter do contexto, com o resultado (identifica o contador da rota).
+  // Via the context limiter, with the result (identifies the route's counter).
   new Method({ path: '/login-ctx' }).rateLimit({ limit: 1, window: 10_000 }).handler(async (args) => {
-    // `plugins` chega em runtime, mas não está na tipagem do handler (pedido ao core).
-    const { plugins } = args as unknown as { plugins: { rateLimiter: RateLimiter } }
-    await plugins.rateLimiter.reset(args.request.rateLimit!)
+    await args.instance.plugin(rateLimitPlugin)!.rateLimiter.reset(args.request.rateLimit!)
     return args.response.success({ ok: true })
   })
 ]
 
 function makeApp(config: Partial<RateLimitConfig> = {}) {
-  // `staggerWindows: false` deixa os valores dos headers exatos; o deslocamento tem teste próprio.
+  // `staggerWindows: false` keeps the header values exact; the offset has its own test.
   let app = new AsterFlow({ driver, logger: new CaptureLogger() }).use(rateLimitPlugin, { clock, staggerWindows: false, ...config })
   for (const route of routes) app = app.controller(route) as typeof app
   return app
@@ -198,12 +195,12 @@ describe('rate-limit plugin', () => {
     const app = await listen(makeApp({ limit: 5 }))
     const strict = await call(app, '/strict')
     expect(strict.getStatus()).toBe(200)
-    // Nome derivado da rota: não colide com a política global `"default"`.
+    // Name derived from the route: does not collide with the global `"default"` policy.
     expect(header(strict, 'RateLimit-Policy')).toBe('"default:get:/strict";q=1;w=10')
     expect(await status(app, '/strict')).toBe(429)
-    // Mesmas opções, rota diferente: contador próprio.
+    // Same options, different route: own counter.
     expect(await status(app, '/strict-twin')).toBe(200)
-    // A global não foi consumida pelas rotas com override.
+    // The global one was not consumed by the routes with an override.
     expect(header(await call(app), 'RateLimit')).toBe('"default";r=4;t=60')
 
     for (let i = 0; i < 10; i++) {
@@ -219,7 +216,7 @@ describe('rate-limit plugin', () => {
     const alice = await call(app, '/per-user', { headers: { 'x-user': 'alice' } })
     expect(alice.body).toEqual({ key: 'alice' })
     expect(await status(app, '/per-user', { headers: { 'x-user': 'alice' } })).toBe(429)
-    // Mesmo IP, outro usuário: contador separado.
+    // Same IP, another user: separate counter.
     expect(await status(app, '/per-user', { headers: { 'x-user': 'bob' } })).toBe(200)
   })
 
@@ -262,7 +259,7 @@ describe('rate-limit plugin', () => {
       expect(handled).toBe(2)
       expect(logs('warn')).toHaveLength(1)
       expect(logs('warn')[0]?.message).toContain('onMissingKey "shared"')
-      // Clientes com endereço têm o próprio contador.
+      // Clients with an address have their own counter.
       expect(await status(app)).toBe(200)
     })
 
@@ -294,7 +291,7 @@ describe('rate-limit plugin', () => {
 
   test('client disconnect during an async skip does not bypass the limit (address read before any await)', async () => {
     let open = true
-    // Como no Node: `remoteAddress` some quando o cliente fecha o socket.
+    // As on Node: `remoteAddress` disappears when the client closes the socket.
     const socket = {
       get remoteAddress() { return open ? '3.3.3.3' : undefined },
       get destroyed() { return !open }
@@ -366,7 +363,7 @@ describe('rate-limit plugin', () => {
         const response = await call(app, '/hello', { headers: { 'forwarded': `for=${spoof}`, 'x-forwarded-for': '5.5.5.5' } })
         expect(response.getStatus()).toBe(index === 0 ? 200 : 429)
       }
-      // Sem XFF válido, cai no socket, nunca no `Forwarded`.
+      // Without a valid XFF, it falls back to the socket, never to `Forwarded`.
       const fallback = await call(app, '/hello', { headers: { 'forwarded': 'for=9.9.9.9', 'x-forwarded-for': 'junk' } })
       expect(fallback.body).toEqual({ remaining: 0, key: '10.0.0.1' })
     })
@@ -429,7 +426,7 @@ describe('rate-limit plugin', () => {
   describe('resetting the quota from a handler', () => {
     test('request.resetRateLimit() clears the global counter', async () => {
       const app = await listen(makeApp({ limit: 1 }))
-      // Cada chamada zera a própria cota, então nunca chega ao 429.
+      // Each call resets its own quota, so it never reaches 429.
       for (let i = 0; i < 3; i++) expect(await status(app, '/reset')).toBe(200)
       expect(await status(app)).toBe(200)
       expect(await status(app)).toBe(429)
@@ -437,7 +434,7 @@ describe('rate-limit plugin', () => {
 
     test('request.resetRateLimit() with the default staggerWindows: true', async () => {
       const app = await listen(makeApp({ limit: 1, staggerWindows: true }))
-      // Instante em que a janela deslocada difere da alinhada: o reset precisa usar o deslocamento.
+      // Instant where the offset window differs from the aligned one: the reset must use the offset.
       now = 59_000
       for (let i = 0; i < 3; i++) expect(await status(app, '/reset')).toBe(200)
       expect(await status(app)).toBe(200)
@@ -453,10 +450,10 @@ describe('rate-limit plugin', () => {
       expect(header(await call(app), 'RateLimit')).toBe('"default";r=99;t=60')
     })
 
-    test('plugins.rateLimiter.reset(result) uses the result policy', async () => {
+    test('the context rateLimiter.reset(result) uses the result policy', async () => {
       const app = await listen(makeApp({ limit: 100 }))
       for (let i = 0; i < 4; i++) expect(await status(app, '/login-ctx')).toBe(200)
-      // Só o contador da rota foi zerado: a global está intacta e outra rota não foi afetada.
+      // Only the route's counter was reset: the global one is intact and another route was not affected.
       expect(header(await call(app), 'RateLimit')).toBe('"default";r=99;t=60')
       expect(await status(app, '/strict')).toBe(200)
       expect(await status(app, '/strict')).toBe(429)
@@ -510,6 +507,22 @@ describe('rate-limit plugin', () => {
     })
   })
 
+  for (const [title, hook, status] of [
+    ['replaces the response', () => new AsterResponse().success({ replaced: true }), 200],
+    ['throws', () => { throw new Error('boom') }, 500]
+  ] as const) {
+    test(`headers are on the response that is sent when the onSend of a later plugin ${title}`, async () => {
+      const app = new AsterFlow({ driver, logger: new CaptureLogger() })
+        .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 2, window: 10_000, keyGenerator: () => 'client' })
+        .use(Plugin.create({ name: 'later' }).on('onSend', hook))
+      app.controller(new Method({ path: '/x' }).handler(({ response }) => response.success({ ok: true })))
+      await Reflect.apply(app.listen, app, [{}])
+      const response = await call(app as never, '/x')
+      expect(response.getStatus()).toBe(status)
+      expect(header(response, 'RateLimit')).toBe('"default";r=1;t=10')
+    })
+  }
+
   test('headers are written in onSend, so a response replaced by an earlier plugin still carries them', async () => {
     const replacer = Plugin.create({ name: 'replacer' }).on('onSend', () => new AsterResponse().success({ replaced: true }))
     let app = new AsterFlow({ driver, logger: new CaptureLogger() })
@@ -553,7 +566,7 @@ describe('rate-limit plugin', () => {
     expect(await status(app)).toBe(200)
 
     now = 12_000
-    // 2 * 0.8 + 1 = 2.6 > 2: recusado. O próximo hit só cabe quando 2 * (10000 - e') / 10000 + 2 <= 2, ou seja, e' = 10000.
+    // 2 * 0.8 + 1 = 2.6 > 2: rejected. The next hit only fits when 2 * (10000 - e') / 10000 + 2 <= 2, i.e. e' = 10000.
     const refused = await call(app)
     expect(refused.getStatus()).toBe(429)
     const retryAfter = Number(header(refused, 'Retry-After'))
@@ -577,7 +590,7 @@ describe('rate-limit plugin', () => {
     }
     expect(resets.size).toBeGreaterThan(1)
 
-    // A janela de um cliente dura exatamente `window`, só deslocada.
+    // A client's window lasts exactly `window`, only offset.
     const t = Number(/t=(\d+)/.exec(header(await call(app, '/hello', { raw: { socket: { remoteAddress: '10.0.0.9' } } }), 'RateLimit')!)![1])
     expect(await status(app, '/hello', { raw: { socket: { remoteAddress: '10.0.0.9' } } })).toBe(429)
     now = t * 1_000
@@ -588,5 +601,33 @@ describe('rate-limit plugin', () => {
     await expect(listen(makeApp({ limit: -1 }))).rejects.toThrow(TypeError)
     await expect(listen(makeApp({ proxyHeader: 'x-real-ip' as never }))).rejects.toThrow(TypeError)
     expect(() => new Method({ path: '/x' }).rateLimit({ limit: -1, window: 1_000 })).toThrow(TypeError)
+  })
+})
+
+describe('route without path (fs style)', () => {
+  test('mounted path-less route uses route:post:<mounted path>', async () => {
+    const namespaces: (string | undefined)[] = []
+    const route = new Method()
+      .type(Method.POST)
+      .rateLimit({ limit: 1, window: 60_000 })
+      .handler(({ request, response }) => {
+        namespaces.push(request.rateLimit?.namespace)
+        return response.success({ ok: true })
+      })
+    RouteInspector.mount(route, '/login')
+    const app = new AsterFlow({ driver, logger: new CaptureLogger() })
+      .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 100 })
+      .controller(route)
+    await Reflect.apply(app.listen, app, [{}])
+    const send = async () => {
+      const raw = { socket: { remoteAddress: '10.9.9.9' } }
+      const request = new (app.classes.get(Request))(raw as never, {
+        getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/login'
+      })
+      return (await app.driver.dispatch(request as never, (response) => response))!.getStatus()
+    }
+    expect(await send()).toBe(200)
+    expect(await send()).toBe(429)
+    expect(namespaces).toEqual(['route:post:/login'])
   })
 })

@@ -93,16 +93,16 @@ describe('Logger inheritance', () => {
     expect(root.child('x')).toBeInstanceOf(MemoryLogger)
 
     let pluginScope = ''
-    const plugin = Plugin.create({ name: 'demo' }).on('beforeInitialize', (_app, _context, logger) => {
+    const plugin = Plugin.create({ name: 'demo' }).on('beforeInitialize', ({ logger }) => {
       pluginScope = logger.scope
       logger.warn('hi')
     })
     const app = new AsterFlow({ logger: root }).use(plugin)
     expect(app.logger).toBe(root)
     expect(app.driver.logger).toBeInstanceOf(MemoryLogger)
-    expect(app.driver.logger?.scope).toBe('asterflow:adapter')
+    expect((app.driver.logger as MemoryLogger).scope).toBe('asterflow:adapter')
 
-    // dispara só o lifecycle, sem subir servidor
+    // fires only the lifecycle, without starting a server
     const driver = app.driver as unknown as { listen: () => void }
     driver.listen = () => {}
     await Reflect.apply(app.listen, app, [])

@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- valores/aliases existem só para o tstyche */
+/* eslint-disable @typescript-eslint/no-unused-vars -- values/aliases exist only for tstyche */
 
 import { AsterFlow, type BuildRouteContext, type InferPath, type RouteResponse } from 'asterflow'
-import { Method, Router, Middleware } from '@asterflow/router'
+import { Method, Router, Middleware, RouteInspector, type PropsOf } from '@asterflow/router'
 import type { AsterResponse, Responders } from '@asterflow/response'
 import type { Reminist } from 'reminist'
 import { z } from 'zod'
@@ -16,8 +16,8 @@ describe('Method', () => {
       methods: ['get']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(route.methods).type.toBe<readonly ['get']>()
-    expect(route.path).type.toBe<'/x'>()
+    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get']>()
+    expect(RouteInspector.inspect(route).path).type.toBe<'/x'>()
   })
 
   test('put and explicit path are preserved', () => {
@@ -26,8 +26,8 @@ describe('Method', () => {
       methods: ['put']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(route.path).type.toBe<'/put'>()
-    expect(route.methods).type.toBe<readonly ['put']>()
+    expect(RouteInspector.inspect(route).path).type.toBe<'/put'>()
+    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['put']>()
   })
 
   test('array of verbs is preserved', () => {
@@ -36,7 +36,7 @@ describe('Method', () => {
       methods: ['get', 'post']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(route.methods).type.toBe<readonly ['get', 'post']>()
+    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get', 'post']>()
   })
 
   test('default verb is get', () => {
@@ -44,7 +44,7 @@ describe('Method', () => {
       path: '/default'
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(route.methods).type.toBe<readonly ['get']>()
+    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get']>()
   })
 
   test('invalid verb is rejected', () => {
@@ -62,23 +62,23 @@ describe('Router', () => {
   test('prefix and subpath are preserved', () => {
     const route = new Router({ path: '/api' }).path('users/:id')
 
-    expect(route.path).type.toBe<'/api/users/:id'>()
+    expect(RouteInspector.inspect(route).path).type.toBe<'/api/users/:id'>()
   })
 
   test('route groups and trailing slashes are normalized', () => {
     const router = new Router({ path: '/(protected)/api/' })
 
-    expect(router.prefix).type.toBe<'/api'>()
-    expect<ReturnType<typeof router.path<'users/'>>['path']>().type.toBe<'/api/users'>()
-    expect<ReturnType<typeof router.path<'/admin/'>>['path']>().type.toBe<'/api/admin'>()
+    expect(RouteInspector.inspect(router).prefix).type.toBe<'/api'>()
+    expect<PropsOf<ReturnType<typeof router.path<'users/'>>>['path']>().type.toBe<'/api/users'>()
+    expect<PropsOf<ReturnType<typeof router.path<'/admin/'>>>['path']>().type.toBe<'/api/admin'>()
   })
 
   test('empty prefix is preserved for fs-derived groups', () => {
     const router = new Router({ path: '' })
 
-    expect(router.prefix).type.toBe<''>()
-    expect<ReturnType<typeof router.path<'users'>>['path']>().type.toBe<'/users'>()
-    expect<ReturnType<typeof router.path<''>>['path']>().type.toBe<'/'>()
+    expect(RouteInspector.inspect(router).prefix).type.toBe<''>()
+    expect<PropsOf<ReturnType<typeof router.path<'users'>>>['path']>().type.toBe<'/users'>()
+    expect<PropsOf<ReturnType<typeof router.path<''>>>['path']>().type.toBe<'/'>()
   })
 })
 
@@ -95,7 +95,7 @@ describe('AsterFlow', () => {
     expect<Entry['path']>().type.toBe<'/api/users/:id'>()
     expect<Entry['methods']>().type.toBe<readonly ['get']>()
     expect<Entry['url']['input']>().type.toBe<'/api/users/:id'>()
-    expect<Entry['route']>().type.toBe<typeof route>()
+    expect<PropsOf<Entry['route']>>().type.toBe<PropsOf<typeof route>>()
   })
 
   test('middleware composes basePath and keeps methods', () => {
@@ -123,7 +123,7 @@ describe('AsterFlow', () => {
     const app = new AsterFlow().controller(route)
     type Context = ContextOf<typeof app>
     type Entry = Context['/api/users/:id']
-    type Handler = ReturnType<Entry['route']['getHandler']>
+    type Handler = PropsOf<Entry['route']>['handler']
     type Result = Awaited<ReturnType<Handler>>
 
     expect<Result>().type.toBeAssignableTo<AsterResponse>()
@@ -164,7 +164,7 @@ describe('Handler typing', () => {
       path: '/me',
       use: [auth]
     }).handler(({ user, response }) => response.success({ id: user.id }))
-    type Arg = Parameters<ReturnType<typeof route.getHandler>>[0]
+    type Arg = Parameters<PropsOf<typeof route>['handler']>[0]
 
     expect<Arg['user']>().type.toBe<{ id: number }>()
   })
@@ -175,7 +175,7 @@ describe('Handler typing', () => {
       methods: ['post'],
       schema: z.object({ name: z.string() })
     }).handler(({ schema, response }) => response.success({ name: schema.name }))
-    type Arg = Parameters<ReturnType<typeof route.getHandler>>[0]
+    type Arg = Parameters<PropsOf<typeof route>['handler']>[0]
 
     expect<Arg['schema']>().type.toBe<{ name: string }>()
   })
@@ -184,7 +184,7 @@ describe('Handler typing', () => {
     const route = new Method({
       path: '/api/users/:id'
     }).handler(({ url, response }) => response.success({ id: url.getParams().id }))
-    type Arg = Parameters<ReturnType<typeof route.getHandler>>[0]
+    type Arg = Parameters<PropsOf<typeof route>['handler']>[0]
     type Params = ReturnType<Arg['url']['getParams']>
 
     expect<Params>().type.toBe<{ id: string }>()
@@ -206,7 +206,7 @@ describe('Path normalization', () => {
       path: '/(protected)/api'
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(route.path).type.toBe<'/api'>()
+    expect(RouteInspector.inspect(route).path).type.toBe<'/api'>()
   })
 
   test('InferPath strips route groups', () => {
@@ -228,7 +228,7 @@ describe('Path normalization', () => {
 
 describe('extend', () => {
   test('extend without a type argument keeps the request intact', () => {
-    new Method({ path: '/ext' }).extend({ flag: true }).handler(({ request, response }) => {
+    RouteInspector.extend(new Method({ path: '/ext' }), { flag: true }).handler(({ request, response }) => {
       expect(request.getBody).type.not.toBe<unknown>()
       return response.success({ ok: true })
     })

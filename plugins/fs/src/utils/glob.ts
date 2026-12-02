@@ -1,9 +1,8 @@
 import { readdir } from 'fs/promises'
-import { extname, join } from 'path'
+import { join } from 'path'
+import { ROUTE_FILE_EXTENSION } from './format'
 
-const ROUTE_FILE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx'])
-
-/** Lista recursivamente os arquivos de `dirPath`. */
+/** Recursively lists the files under `dirPath`. */
 export async function getFilesRecursively(dirPath: string): Promise<string[]> {
   const dirents = await readdir(dirPath, { withFileTypes: true })
   const files = await Promise.all(dirents.map((dirent) => {
@@ -13,8 +12,8 @@ export async function getFilesRecursively(dirPath: string): Promise<string[]> {
   return files.flat()
 }
 
-/** Arquivos de rota (`.ts/.tsx/.js/.jsx`, sem `.d.ts`) em ordem estável. */
+/** Route files (`.ts/.tsx/.js/.jsx`, excluding `.d.ts`) in a stable order. */
 export async function listRouteFiles(routesDir: string): Promise<string[]> {
   const files = await getFilesRecursively(routesDir)
-  return files.filter((file) => ROUTE_FILE_EXTENSIONS.has(extname(file)) && !file.endsWith('.d.ts')).sort()
+  return files.filter((file) => ROUTE_FILE_EXTENSION.test(file) && !file.endsWith('.d.ts')).sort()
 }

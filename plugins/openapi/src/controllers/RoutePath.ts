@@ -1,34 +1,21 @@
 import type { JsonSchema, ParameterObject } from '../types/openapi'
-
-/** Uma chave de `paths` do OpenAPI com os parâmetros `in: path` que ela declara. */
-export interface RoutePathVariant {
-  key: string
-  parameters: ParameterObject[]
-}
-
-interface ParsedSegment {
-  /** Texto literal (`users`) ou `undefined` quando o segmento é um parâmetro. */
-  literal?: string
-  parameter?: ParameterObject
-  optional: boolean
-}
+import type { ParsedSegment, RoutePathVariant } from '../types/routePath'
 
 /**
- * Converte um template de rota do AsterFlow (`/users/:id.number`, `[...slug]`,
- * `?page.number=1`) em chaves de `paths` do OpenAPI (`/users/{id}`) e parâmetros.
+ * Converts an AsterFlow route template (`/users/:id.number`, `[...slug]`,
+ * `?page.number=1`) into OpenAPI `paths` keys (`/users/{id}`) and parameters.
  *
- * Usa a gramática do `@asterflow/url-parser` (tabela do README): `:x`/`[x]`,
- * tipos `.number|.boolean|.array|.enum[a,b]`, opcionais `~`, catch-all `[...x]`,
- * catch-all opcional `[[...x]]`, curinga `*`, query `?a.number=1&~b` e `#frag`.
- * Segmentos opcionais são expandidos em variantes, pois parâmetros de path no
- * OpenAPI são sempre obrigatórios.
+ * Uses the `url-ast` grammar (README table): `:x`/`[x]`,
+ * types `.number|.boolean|.array|.enum[a,b]`, optional `~`, catch-all `[...x]`,
+ * optional catch-all `[[...x]]`, wildcard `*`, query `?a.number=1&~b` and `#frag`.
+ * An optional catch-all is expanded into two keys, since path parameters in OpenAPI are
+ * always required; every other segment must be present for the route to match.
+ *
+ * The router refuses repeated parameter names and invalid defaults, so no template here has them.
  */
 export class RoutePath {
   readonly variants: RoutePathVariant[]
   readonly query: ParameterObject[]
-  /** Problemas do template (nomes repetidos, defaults inválidos), cada um uma vez. */
-  readonly warnings: string[] = []
-  #wildcards = 0
 
   constructor(readonly template: string) {
     const hashless = template.split('#')[0] as string
@@ -40,12 +27,12 @@ export class RoutePath {
     this.query = search.split('&').filter(Boolean).map((item) => this.#queryParameter(item))
   }
 
-  /** `/u/{id}` → `/u/{}`: chaves com o mesmo esqueleto são idênticas para o OpenAPI. */
+  /** `/u/{id}` → `/u/{}`: keys with the same skeleton are identical for OpenAPI. */
   static skeleton(key: string): string {
     return key.replace(/\{[^}]*\}/g, '{}')
   }
 
-  /** Tipo do url-parser (`number`, `enum[a,b]`, ...) → JSON Schema. */
+  /** `url-ast` type (`number`, `enum[a,b]`, ...) → JSON Schema. */
   static typeSchema(type: string | undefined): JsonSchema {
     if (type === 'number') return { type: 'number' }
     if (type === 'boolean') return { type: 'boolean' }
@@ -57,8 +44,8 @@ export class RoutePath {
 
   #segment(raw: string): ParsedSegment {
     if (raw === '*') {
-      this.#wildcards += 1
-      const name = this.#wildcards === 1 ? 'wildcard' : `wildcard${this.#wildcards}`
+      // `*` has no name of its own; a parameter of the template may already be called `wildcard`.
+      const name = /[:[]~?wildcard\b/.test(this.template) ? 'wildcard2' : 'wildcard'
       return { parameter: this.#pathParameter(name, undefined, { 'x-asterflow-wildcard': true }), optional: false }
     }
     if (raw.startsWith('[[...') && raw.endsWith(']]')) {
@@ -71,9 +58,9 @@ export class RoutePath {
     const body = raw.startsWith(':') ? raw.slice(1) : raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : undefined
     if (body === undefined) return { literal: raw, optional: false }
 
-    const optional = body.startsWith('~')
-    const [name, type] = RoutePath.#nameAndType(optional ? body.slice(1) : body)
-    return { parameter: this.#pathParameter(name, type), optional }
+    // `~` makes the parameter optional in the types, but the router only matches a filled segment.
+    const [name, type] = RoutePath.#nameAndType(body.startsWith('~') ? body.slice(1) : body)
+    return { parameter: this.#pathParameter(name, type), optional: false }
   }
 
   /** `id.enum[a,b]` → `['id', 'enum[a,b]']`. */
@@ -100,12 +87,8 @@ export class RoutePath {
     const [name, type] = RoutePath.#nameAndType(optional ? declaration.slice(1) : declaration)
     const schema = RoutePath.typeSchema(type)
     const parameter: ParameterObject = { name, in: 'query', required: !optional && eq === -1, schema }
-    if (eq !== -1) {
-      const value = RoutePath.#castDefault(item.slice(eq + 1), schema)
-      if (Number.isNaN(value)) this.#warn(`Query default of "${name}" is not a number; omitted`)
-      else schema.default = value
-    }
-    // O url-parser separa arrays por vírgula: `?tags=a,b`.
+    if (eq !== -1) schema.default = RoutePath.#castDefault(item.slice(eq + 1), schema)
+    // `url-ast` splits arrays by comma: `?tags=a,b`.
     if (schema.type === 'array') Object.assign(parameter, { style: 'form', explode: false })
     return parameter
   }
@@ -117,43 +100,19 @@ export class RoutePath {
     return value
   }
 
-  /** Expande cada segmento opcional em "com" e "sem" o parâmetro. */
+  /** Expands each optional segment into "with" and "without" the parameter. */
   #expand(segments: ParsedSegment[]): RoutePathVariant[] {
     let variants: ParsedSegment[][] = [[]]
     for (const segment of segments) {
       const withSegment = variants.map((variant) => [...variant, segment])
       variants = segment.optional ? [...variants, ...withSegment] : withSegment
     }
-    // Variante mais curta primeiro, na ordem de declaração.
+    // Shortest variant first, in declaration order.
     return variants
       .sort((a, b) => a.length - b.length)
-      .map((variant) => this.#variant(variant))
-  }
-
-  /**
-   * Cada expressão do template mapeia um único parâmetro (OAS 3.1 §4.8.2):
-   * nomes repetidos (`/a/:id/b/:id`) viram `id`, `id2`...
-   */
-  #variant(segments: ParsedSegment[]): RoutePathVariant {
-    const used = new Set<string>()
-    const parameters: ParameterObject[] = []
-    const parts = segments.map((segment) => {
-      if (!segment.parameter) return segment.literal
-      let parameter = segment.parameter
-      if (used.has(parameter.name)) {
-        let suffix = 2
-        while (used.has(`${parameter.name}${suffix}`)) suffix += 1
-        this.#warn(`Repeated path parameter "${parameter.name}" renamed to "${parameter.name}${suffix}"`)
-        parameter = { ...parameter, name: `${parameter.name}${suffix}` }
-      }
-      used.add(parameter.name)
-      parameters.push(parameter)
-      return `{${parameter.name}}`
-    })
-    return { key: `/${parts.join('/')}`, parameters }
-  }
-
-  #warn(message: string): void {
-    if (!this.warnings.includes(message)) this.warnings.push(message)
+      .map((variant) => ({
+        key: `/${variant.map(({ parameter, literal }) => parameter ? `{${parameter.name}}` : literal).join('/')}`,
+        parameters: variant.flatMap(({ parameter }) => parameter ?? [])
+      }))
   }
 }

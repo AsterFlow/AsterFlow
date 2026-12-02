@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # publish.yml runs these jobs before publishing
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  static:
+    name: Types, lint and unused code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: bun run check:workspaces
+      - run: bun run typecheck
+      - run: bun run test:types
+      - run: bun run check:any
+      - run: bun run lint
+      - run: bun run check:unused
+
+  test:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      # Some tests compile an app against the built declarations and are skipped without them.
+      - run: bun run build
+      - run: bun run check:coverage
+      - run: bun run check:docs
+
+  random-order:
+    name: Tests in random order
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: bun run test:random
+
+  packages:
+    name: Package checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+      - run: bun run check:packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: publish
+          path: publish
+          retention-days: 3
+
+  install:
+    name: npm install on Node ${{ matrix.node }} and Bun
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: publish
+          path: publish
+      - name: Rehearse the release, install it with npm in an empty project and use it
+        run: bun run check:install
+      - name: Adapters and plugins served by a Node process
+        run: bun test test/kitchen-sink.test.ts test/adapter-parity.test.ts test/content-plugins-runtimes.test.ts test/http-proxy-runtimes.test.ts test/websocket-node.test.ts

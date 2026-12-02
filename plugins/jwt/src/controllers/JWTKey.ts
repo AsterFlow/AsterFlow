@@ -1,19 +1,19 @@
+import { createHmac, createSecretKey, timingSafeEqual, type KeyObject } from 'node:crypto'
 import type { EcKeyAlgorithm, EcKeyImportParams, HmacKeyAlgorithm, JsonWebKey, KeyType, KeyUsage, RsaHashedImportParams, RsaHashedKeyAlgorithm } from '../types/webcrypto'
-import { JWTErrorCodes, type JWTAlgorithmName, type JWTKeyInput } from '../types/jwt'
-import { JWTAlgorithm, type AlgorithmSpec } from './JWTAlgorithm'
+import type { JWTAlgorithmName, JWTKeyInput } from '../types/jwt'
+import { JWTAlgorithm } from './JWTAlgorithm'
 import { JWTError } from './JWTError'
-
-export interface JWTKeyOptions {
-  kid?: string
-}
-
-type KeyKind = { kty: AlgorithmSpec['kty'] | 'unknown', curve?: string }
+import type { AlgorithmSpec, JWTHashName } from '../types/algorithm'
+import type { JWTKeyOptions, KeyKind } from '../types/key'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 const C = JWTErrorCodes
 const PUBLIC_MEMBERS = ['kty', 'n', 'e', 'crv', 'x', 'y'] as const
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'] as const
+/** `node:crypto` digest name of each JWS hash (sync HMAC path). */
+const NODE_HASH: Readonly<Record<JWTHashName, string>> = { 'SHA-256': 'sha256', 'SHA-384': 'sha384', 'SHA-512': 'sha512' }
 
-/** OIDs (DER) que identificam o tipo de chave dentro de um SPKI/PKCS8. */
+/** OIDs (DER) that identify the key type inside an SPKI/PKCS8. */
 const OIDS: readonly [bytes: number[], kind: KeyKind][] = [
   [[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01], { kty: 'RSA' }],
   [[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a], { kty: 'RSA' }],
@@ -24,26 +24,37 @@ const OIDS: readonly [bytes: number[], kind: KeyKind][] = [
 ]
 
 /**
- * Chave ligada a UM algoritmo (RFC 8725 §3.1): HMAC nunca é verificado com uma
- * chave assimétrica, um PEM nunca vira segredo HMAC e a curva/tamanho são
- * checados na importação. Chaves privadas guardam a pública derivada para verificar.
+ * Key bound to ONE algorithm (RFC 8725 §3.1): HMAC is never verified with an
+ * asymmetric key, a PEM never becomes an HMAC secret and the curve/size are
+ * checked on import. Private keys keep the derived public key to verify.
  */
 export class JWTKey {
-  /** `usages` exigidos por tipo de `CryptoKey` (o segredo assina e verifica). */
+  /** `usages` required per `CryptoKey` type (the secret signs and verifies). */
   static readonly USAGES: Readonly<Record<KeyType, readonly KeyUsage[]>> = { secret: ['sign', 'verify'], public: ['verify'], private: ['sign'] }
 
   readonly alg: JWTAlgorithmName
-  /** Spec guardada: `sign()`/`verify()` não consultam a tabela a cada chamada. */
+  /** Stored spec: `sign()`/`verify()` do not query the table on every call. */
   readonly #spec: AlgorithmSpec
+  /**
+   * HMAC secret, when its bytes are known (`fromSecret`, `fromJWK` oct). Enables the
+   * synchronous `node:crypto` path, which skips the WebCrypto promise round trip; never
+   * exposed. `undefined` for opaque `CryptoKey`s and asymmetric keys.
+   *
+   * A `KeyObject`, not raw bytes: given bytes, Node's `createHmac` builds a new key
+   * object on every call, which costs several times the HMAC itself.
+   */
+  readonly #secret: KeyObject | undefined
 
   private constructor(
     spec: AlgorithmSpec,
     readonly kid: string | undefined,
     readonly signingKey: CryptoKey | undefined,
-    readonly verifyingKey: CryptoKey | undefined
+    readonly verifyingKey: CryptoKey | undefined,
+    secret?: KeyObject
   ) {
     this.#spec = spec
     this.alg = spec.name
+    this.#secret = secret
   }
 
   get canSign(): boolean {
@@ -54,7 +65,7 @@ export class JWTKey {
     return this.verifyingKey !== undefined
   }
 
-  /** Segredo HMAC (string UTF-8 ou bytes) com no mínimo o tamanho do hash. */
+  /** HMAC secret (UTF-8 string or bytes) with at least the hash size. */
   static async fromSecret(secret: string | Uint8Array, alg: JWTAlgorithmName = 'HS256', options: JWTKeyOptions = {}): Promise<JWTKey> {
     const spec = JWTAlgorithm.get(alg)
     if (spec.family !== 'HMAC') throw new JWTError(`A secret cannot be used with ${alg}`, C.KEY_ALG_MISMATCH)
@@ -65,11 +76,14 @@ export class JWTKey {
     if (bytes.byteLength < spec.minKeyBytes!) {
       throw new JWTError(`${alg} needs a secret of at least ${spec.minKeyBytes} bytes`, C.KEY_TOO_SHORT)
     }
+    // Copied before the `await`: a caller that wipes its buffer right after the call must not
+    // leave the sync path verifying with a zeroed (known) key.
+    const secretKey = createSecretKey(bytes)
     const key = await crypto.subtle.importKey('raw', bytes, spec.importParams, false, ['sign', 'verify'])
-    return new JWTKey(spec, options.kid, key, key)
+    return new JWTKey(spec, options.kid, key, key, secretKey)
   }
 
-  /** PEM SPKI (`PUBLIC KEY`) ou PKCS8 (`PRIVATE KEY`). */
+  /** SPKI (`PUBLIC KEY`) or PKCS8 (`PRIVATE KEY`) PEM. */
   static async fromPEM(pem: string, alg: JWTAlgorithmName, options: JWTKeyOptions = {}): Promise<JWTKey> {
     const spec = JWTAlgorithm.get(alg)
     if (spec.family === 'HMAC') throw new JWTError(`A PEM key cannot be used with ${alg}`, C.KEY_ALG_MISMATCH)
@@ -84,7 +98,7 @@ export class JWTKey {
         const verify = await crypto.subtle.importKey('spki', der, spec.importParams, false, ['verify'])
         return JWTKey.checked(spec, options.kid, undefined, verify)
       }
-      // Importação extraível só para derivar a pública; a guardada não é extraível.
+      // Extractable import only to derive the public key; the stored one is not extractable.
       const extractable = await crypto.subtle.importKey('pkcs8', der, spec.importParams, true, ['sign'])
       const publicJwk = JWTKey.pick(await crypto.subtle.exportKey('jwk', extractable), PUBLIC_MEMBERS)
       const sign = await crypto.subtle.importKey('pkcs8', der, spec.importParams, false, ['sign'])
@@ -95,7 +109,7 @@ export class JWTKey {
     }
   }
 
-  /** JWK (RFC 7517); `alg` vem do argumento ou do próprio JWK e precisa bater com `kty`/`crv`. */
+  /** JWK (RFC 7517); `alg` comes from the argument or from the JWK itself and must match `kty`/`crv`. */
   static async fromJWK(jwk: JsonWebKey & { kid?: string }, alg?: JWTAlgorithmName, options: JWTKeyOptions = {}): Promise<JWTKey> {
     if (typeof jwk !== 'object' || jwk === null) throw new JWTError('JWK must be an object', C.KEY_INVALID)
     const resolved = alg ?? jwk.alg
@@ -107,13 +121,16 @@ export class JWTKey {
     JWTKey.assertKind({ kty: (jwk.kty ?? 'unknown') as KeyKind['kty'], curve: jwk.crv }, spec)
 
     const kid = options.kid ?? jwk.kid
-    // WebCrypto confere `alg`/`use`/`key_ops`/`ext` com os parâmetros pedidos: só os membros da chave passam.
+    // WebCrypto checks `alg`/`use`/`key_ops`/`ext` against the requested parameters: only the key members pass.
     const publicJwk = JWTKey.pick(jwk, PUBLIC_MEMBERS)
     try {
       if (spec.family === 'HMAC') {
-        // O tamanho mínimo é conferido em `checked()` pelo `length` da chave importada.
-        const key = await crypto.subtle.importKey('jwk', JWTKey.pick(jwk, ['kty', 'k']), spec.importParams, false, ['sign', 'verify'])
-        return JWTKey.checked(spec, kid, key, key)
+        // The minimum size is checked in `checked()` through the `length` of the imported key.
+        // Both imports read the same snapshot, even if the caller changes `jwk` meanwhile.
+        const secretJwk = JWTKey.pick(jwk, ['kty', 'k'])
+        const key = await crypto.subtle.importKey('jwk', secretJwk, spec.importParams, false, ['sign', 'verify'])
+        // WebCrypto already validated `k` as base64url, so the raw bytes are well defined.
+        return JWTKey.checked(spec, kid, key, key, createSecretKey(secretJwk.k!, 'base64url'))
       }
       const verify = await crypto.subtle.importKey('jwk', publicJwk, spec.importParams, false, ['verify'])
       if (jwk.d === undefined) return JWTKey.checked(spec, kid, undefined, verify)
@@ -126,9 +143,9 @@ export class JWTKey {
   }
 
   /**
-   * `CryptoKey` já importada; uma privada extraível ganha a pública derivada.
-   * Os `usages` são conferidos aqui: sem eles o WebCrypto lançaria a cada
-   * requisição e o erro viraria um `SIGNATURE_INVALID` enganoso.
+   * Already imported `CryptoKey`; an extractable private key gets the derived public key.
+   * The `usages` are checked here: without them WebCrypto would throw on every
+   * request and the error would become a misleading `SIGNATURE_INVALID`.
    */
   static async fromCryptoKey(key: CryptoKey, alg: JWTAlgorithmName, options: JWTKeyOptions = {}): Promise<JWTKey> {
     const spec = JWTAlgorithm.get(alg)
@@ -156,7 +173,7 @@ export class JWTKey {
     return JWTKey.checked(spec, options.kid, key, verify)
   }
 
-  /** Despacho por tipo de entrada: `CryptoKey`, bytes (segredo), string (PEM ou segredo) ou JWK. */
+  /** Dispatch by input type: `CryptoKey`, bytes (secret), string (PEM or secret) or JWK. */
   static import(input: JWTKeyInput, alg: JWTAlgorithmName, options: JWTKeyOptions = {}): Promise<JWTKey> {
     if (input instanceof CryptoKey) return JWTKey.fromCryptoKey(input, alg, options)
     if (input instanceof Uint8Array) return JWTKey.fromSecret(input, alg, options)
@@ -166,24 +183,26 @@ export class JWTKey {
     return JWTKey.fromJWK(input, alg, options)
   }
 
-  /** Versão só de verificação (sem a chave de assinatura). */
+  /** Verify-only version (without the signing key). */
   toPublic(): JWTKey {
     if (!this.verifyingKey) throw new JWTError('This key has no public counterpart', C.KEY_INVALID)
-    return new JWTKey(this.#spec, this.kid, undefined, this.verifyingKey)
+    // A secret has no public half: an HMAC "public" key still verifies with the same secret.
+    return new JWTKey(this.#spec, this.kid, undefined, this.verifyingKey, this.#secret)
   }
 
-  /** `true` quando o `alg` do token é o desta chave (ou o alias EdDSA/Ed25519). */
+  /** `true` when the token `alg` is the one of this key (or the EdDSA/Ed25519 alias). */
   supports(alg: unknown): boolean {
     return typeof alg === 'string' && JWTAlgorithm.compatible(this.alg, alg)
   }
 
   async sign(data: Uint8Array): Promise<Uint8Array> {
     if (!this.signingKey) throw new JWTError('This key cannot sign', C.SIGNING_KEY_MISSING)
+    if (this.#secret) return this.#hmac(data)
     const signature = await crypto.subtle.sign(this.#spec.signParams, this.signingKey, data)
     return new Uint8Array(signature)
   }
 
-  /** Verificação em tempo constante (WebCrypto); assinatura de tamanho errado ou inválida devolve `false`. */
+  /** Constant-time verification (WebCrypto); a wrong-size or invalid signature returns `false`. */
   async verify(data: Uint8Array, signature: Uint8Array): Promise<boolean> {
     if (!this.verifyingKey) throw new JWTError('This key cannot verify', C.KEY_INVALID)
     const spec = this.#spec
@@ -195,7 +214,26 @@ export class JWTKey {
     }
   }
 
-  /** Tipo de chave pelo OID do AlgorithmIdentifier (primeiros bytes do DER). */
+  /**
+   * Synchronous verification when the key allows it (HMAC with a known secret):
+   * `node:crypto` HMAC plus `timingSafeEqual` (constant time; only the length,
+   * which is public, short-circuits). Returns `undefined` when there is no sync
+   * path (asymmetric or opaque `CryptoKey`): the caller then uses `verify()`.
+   *
+   * @param data Signing input; a string is hashed as UTF-8 (JWS input is ASCII).
+   */
+  verifySync(data: Uint8Array | string, signature: Uint8Array): boolean | undefined {
+    if (!this.#secret) return undefined
+    const expected = this.#hmac(data)
+    return expected.byteLength === signature.byteLength && timingSafeEqual(expected, signature)
+  }
+
+  /** HMAC of `data` with the private secret (only called when `#secret` is set). */
+  #hmac(data: Uint8Array | string): Buffer {
+    return createHmac(NODE_HASH[this.#spec.hash!], this.#secret!).update(data).digest()
+  }
+
+  /** Key type by the AlgorithmIdentifier OID (first bytes of the DER). */
   private static detect(der: Uint8Array): KeyKind {
     const head = der.subarray(0, 48)
     for (const [oid, kind] of OIDS) {
@@ -219,8 +257,8 @@ export class JWTKey {
     }
   }
 
-  /** Entropia mínima (RFC 8725 §3.5): HMAC >= hash e RSA >= 2048 bits. */
-  private static checked(spec: AlgorithmSpec, kid: string | undefined, sign: CryptoKey | undefined, verify: CryptoKey | undefined): JWTKey {
+  /** Minimum entropy (RFC 8725 §3.5): HMAC >= hash and RSA >= 2048 bits. */
+  private static checked(spec: AlgorithmSpec, kid: string | undefined, sign: CryptoKey | undefined, verify: CryptoKey | undefined, secret?: KeyObject): JWTKey {
     const algorithm = (sign ?? verify)!.algorithm as Partial<HmacKeyAlgorithm & RsaHashedKeyAlgorithm>
     if (spec.minKeyBytes !== undefined && algorithm.length! < spec.minKeyBytes * 8) {
       throw new JWTError(`${spec.name} needs a key of at least ${spec.minKeyBytes} bytes`, C.KEY_TOO_SHORT)
@@ -228,7 +266,7 @@ export class JWTKey {
     if (spec.minModulusBits !== undefined && algorithm.modulusLength! < spec.minModulusBits) {
       throw new JWTError(`${spec.name} needs an RSA key of at least ${spec.minModulusBits} bits`, C.KEY_TOO_SHORT)
     }
-    return new JWTKey(spec, kid, sign, verify)
+    return new JWTKey(spec, kid, sign, verify, secret)
   }
 
   private static pick(jwk: JsonWebKey, members: readonly string[]): JsonWebKey {

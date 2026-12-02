@@ -1,10 +1,10 @@
-// Metade runtime de `.jwt(options)`; os tipos (genéricos de payload e `optional`) estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+// Runtime half of `.jwt(options)`; the types (payload generics and `optional`) are in `types/asterflow.d.ts`.
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { JWTRouteOptions } from '../types/jwt'
 import { JWTScope } from './JWTScope'
 
-MethodClass.prototype.jwt = function (this: MethodClass, options: JWTRouteOptions<object> = {}) {
-  // Escopo inválido é erro de programação: falha na definição da rota.
+RouteInspector.addMethod('jwt', function (this: MethodClass, options: JWTRouteOptions<object> = {}) {
+  // An invalid scope is a programming error: it fails at route definition.
   JWTScope.assertValid(options.scopes ?? [])
-  return this.extend({ jwt: options })
-} as MethodClass['jwt']
+  return RouteInspector.extend(this, { jwt: options, requiredPlugins: ['jwt'] })
+})

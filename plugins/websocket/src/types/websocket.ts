@@ -3,92 +3,84 @@ import type { AsterRequest } from '@asterflow/request'
 import type { AnySchema, InferSchema } from '@asterflow/router'
 import type { WebSocketConnection } from '../controllers/WebSocketConnection'
 
-/** Pedido HTTP de upgrade visto pelo plugin (qualquer runtime). */
+/** HTTP upgrade request seen by the plugin (any runtime). */
 export type WebSocketRequest = AsterRequest<Runtime>
 
 /**
- * Resultado de `conn.send()`: `sent` (entregue ao socket), `queued` (aceito,
- * mas o buffer de saída está cheio), `dropped` (descartado por backpressure)
- * ou `closed` (o socket não está aberto).
+ * Result of `conn.send()`: `sent` (handed to the socket), `queued` (accepted,
+ * but the output buffer is full), `dropped` (dropped by backpressure)
+ * or `closed` (the socket is not open).
  */
 export type WebSocketSendStatus = 'sent' | 'queued' | 'dropped' | 'closed'
 
-/** Dado aceito por `send()`: texto, binário ou um valor serializado em JSON. */
+/** Data accepted by `send()`: text, binary or a value serialized as JSON. */
 export type WebSocketOutgoing = string | Uint8Array | ArrayBuffer | object | number | boolean | null
 
 /**
- * Política de `Origin` (proteção contra CSWSH): lista de origens exatas
- * (`https://app.example.com`; `'null'` só passa se listado) ou um predicado.
- * Sem `Origin`, vale `allowMissingOrigin` antes de qualquer política: o
- * predicado só é chamado com uma origem presente. O upgrader sempre passa o
- * pedido; `request` só é `undefined` em chamadas diretas a
- * `WebSocketHandshake.checkOrigin` sem ele.
+ * `Origin` policy (protection against CSWSH): list of exact origins
+ * (`https://app.example.com`; `'null'` only passes if listed) or a predicate.
+ * Without `Origin`, `allowMissingOrigin` applies before any policy: the
+ * predicate is only called with a present origin. The upgrader always passes the
+ * request; `request` is only `undefined` in direct calls to
+ * `WebSocketHandshake.checkOrigin` without it.
  */
 export type WebSocketOriginPolicy =
   | readonly string[]
   | ((origin: string, request: WebSocketRequest | undefined) => boolean)
 
+/** Configuration of the WebSocket plugin (`.config(...)`); defaults in `DEFAULT_CONFIG`. */
 export interface WebSocketConfig {
   /**
-   * Origens aceitas. Sem lista: só a mesma origem, comparando apenas o host
-   * do `Origin` com o `Host` (o esquema é ignorado: `https` x `wss`).
+   * Accepted origins. Without a list: only the same origin, comparing only the host
+   * of the `Origin` with the `Host` (the scheme is ignored: `https` x `wss`).
    */
   origins?: WebSocketOriginPolicy
-  /** Aceita clientes sem `Origin` (clientes não-navegador). Padrão `true`. */
+  /** Accepts clients without `Origin` (non-browser clients). Default `true`. */
   allowMissingOrigin: boolean
   /**
-   * Atrás de um proxy (TLS terminado nele), a checagem de mesma origem usa o
-   * primeiro `X-Forwarded-Host` no lugar do `Host`. Padrão `false`.
+   * Behind a proxy (TLS terminated there), the same-origin check uses the
+   * first `X-Forwarded-Host` instead of `Host`. Default `false`.
    */
   trustProxy: boolean
-  /** Subprotocolos suportados, em ordem de preferência (`Sec-WebSocket-Protocol`). */
+  /** Supported subprotocols, in order of preference (`Sec-WebSocket-Protocol`). */
   protocols?: readonly string[]
-  /** Tamanho máximo de mensagem em bytes (fecha com 1009). Padrão 1 MiB. */
+  /** Maximum message size in bytes (closes with 1009). Default 1 MiB. */
   maxPayload: number
-  /** Intervalo do ping/pong em ms (Node/Express/Fastify); `0` desliga. Padrão 30000. */
+  /** Ping/pong interval in ms (Node/Express/Fastify); `0` turns it off. Default 30000. */
   heartbeatInterval: number
-  /** Bun: segundos sem tráfego antes de fechar (com `sendPings`). Padrão 120. */
+  /** Bun: seconds without traffic before closing (with `sendPings`). Default 120. */
   idleTimeout: number
-  /** Bytes pendentes no socket a partir dos quais `send()` aplica `backpressure`. Padrão 1 MiB. */
+  /** Pending bytes on the socket from which `send()` applies `backpressure`. Default 1 MiB. */
   maxBufferedAmount: number
   /**
-   * Mensagens recebidas aguardando o handler (fila serial). Acima disso a
-   * conexão fecha com 1008 (`Too many pending messages`). Padrão 1024.
+   * Received messages waiting for the handler (serial queue). Above that the
+   * connection closes with 1008 (`Too many pending messages`). Default 1024.
    */
   maxQueuedMessages: number
-  /** `drop` descarta a mensagem; `close` fecha a conexão com 1008. */
+  /**
+   * Bytes of the received messages waiting for the handler, the running one included.
+   * A message that would go over it closes the connection with 1008. One that finds
+   * nothing waiting always passes: `maxPayload` limits it. Default 4 MiB.
+   */
+  maxQueuedBytes: number
+  /** `drop` drops the message; `close` closes the connection with 1008. */
   backpressure: 'drop' | 'close'
-  /** Tempo (ms) que o `app.close()` espera o handshake de fechamento antes de derrubar os sockets. */
+  /** Time (ms) `app.close()` waits for the closing handshake before dropping the sockets. */
   closeTimeout: number
-  /** Compressão `permessage-deflate`. Padrão `false`. */
+  /** `permessage-deflate` compression. Default `false`. */
   perMessageDeflate: boolean
   /**
-   * Mensagem inválida para o schema: `close` (1007, motivo fixo `Invalid message`)
-   * ou `error` (envia `{ error, message, issues? }` e mantém aberto).
+   * Message invalid for the schema: `close` (1007, fixed reason `Invalid message`, or `Invalid JSON` for text that does not parse)
+   * or `error` (sends `{ error, message, issues? }` and keeps it open; each issue is
+   * `{ path, message, code }` and never carries the received value).
    */
   invalidMessage: 'close' | 'error'
 }
 
-export const DEFAULT_CONFIG: WebSocketConfig = {
-  origins: undefined,
-  allowMissingOrigin: true,
-  trustProxy: false,
-  protocols: undefined,
-  maxPayload: 1024 * 1024,
-  heartbeatInterval: 30_000,
-  idleTimeout: 120,
-  maxBufferedAmount: 1024 * 1024,
-  maxQueuedMessages: 1024,
-  backpressure: 'drop',
-  closeTimeout: 5_000,
-  perMessageDeflate: false,
-  invalidMessage: 'close'
-}
-
 /**
- * Parâmetros de um path (`/chat/:room` -> `{ room: string }`). Tipos do
- * url-parser (`:id.number`, `:on.boolean`, `:tags.array`) viram o tipo
- * correspondente, como o core faz em `url.getParams()`.
+ * Parameters of a path (`/chat/:room` -> `{ room: string }`). url-parser types
+ * (`:id.number`, `:on.boolean`, `:tags.array`) become the
+ * matching type, as the core does in `url.getParams()`.
  */
 export type WebSocketParams<Path extends string> =
   string extends Path
@@ -99,11 +91,13 @@ export type WebSocketParams<Path extends string> =
         : { [K in ParamName<Rest>]: ParamType<Rest> }
       : {}
 
+/** Parameter name of a segment (without `.type` or `=default`). */
 type ParamName<Segment extends string> =
   Segment extends `${infer Name}=${string}` ? ParamName<Name>
     : Segment extends `${infer Name}.${string}` ? Name
       : Segment
 
+/** TS type of the parameter according to the url-parser suffix (`.number`, `.boolean`, `.array`). */
 type ParamType<Segment extends string> =
   Segment extends `${string}.${infer Type}`
     ? Type extends `number${string}` ? number
@@ -112,40 +106,50 @@ type ParamType<Segment extends string> =
           : string
     : string
 
-/** Dado recebido por `message`: tipado pelo schema, ou cru (`string` para texto, `Uint8Array` para binário). */
+/** Data received by `message`: typed by the schema, or raw (`string` for text, `Uint8Array` for binary). */
 export type WebSocketMessageData<S> = [S] extends [AnySchema] ? InferSchema<S> : string | Uint8Array
 
-/** Dados anexados pelo hook `upgrade` (objeto devolvido) em `conn.data`. */
+/** Data attached by the `upgrade` hook (returned object) in `conn.data`. */
 export type WebSocketUpgradeResult<Data> = boolean | Data
 
-/** Opções de `.ws({...})` numa rota. */
+/** Options of `.ws({...})` on a route. */
 export interface WebSocketRouteOptions<
   S extends AnySchema | undefined = AnySchema | undefined,
   Params extends Record<string, unknown> = Record<string, string>,
-  Data extends object = Record<string, unknown>
+  Data extends object = Record<string, unknown>,
+  Context = Record<string, unknown>
 > {
-  /** Schema (zod/tsh) das mensagens: texto é `JSON.parse` + `.parse()`; falha fecha com 1007. */
+  /** Schema (kfg or zod) of the messages: text is parsed as JSON and validated; a failure closes with 1007. */
   schema?: S
-  /** Sobrescreve `origins` do plugin nesta rota. */
+  /** Overrides the plugin `origins` on this route. */
   origins?: WebSocketOriginPolicy
   /**
-   * Limite de mensagem desta rota (bytes); nunca acima do limite do plugin.
-   * Node/Express/Fastify recusam o frame já na leitura; no Bun o limite
-   * nativo é o do plugin e o da rota é conferido depois do frame recebido.
+   * Message limit of this route (bytes); never above the plugin limit.
+   * Node/Express/Fastify refuse the frame already on read; on Bun the native
+   * limit is the plugin one and the route one is checked after the frame is received.
    */
   maxPayload?: number
   /**
-   * Autenticação no handshake: `false` recusa com 401 (`WWW-Authenticate: Bearer`);
-   * um objeto vira `conn.data`; lançar um `WebSocketError` responde com o status dele.
+   * Decides the handshake, after the `onRequest` hooks of the plugins and the route
+   * middlewares. `true` accepts, an object accepts and becomes `conn.data`; anything else
+   * (`false`, `undefined`...) refuses with 401 (`WWW-Authenticate: Bearer`). Throwing a
+   * `WebSocketError` answers with its status.
+   *
+   * @param request - Upgrade request.
+   * @param context - What the route middlewares passed to `next()`, typed like in a handler.
    */
-  upgrade?(request: WebSocketRequest): WebSocketUpgradeResult<Data> | Promise<WebSocketUpgradeResult<Data>>
+  upgrade?(request: WebSocketRequest, context: Context): WebSocketUpgradeResult<Data> | Promise<WebSocketUpgradeResult<Data>>
+  /** Open connection (after the upgrade). */
   open?(conn: WebSocketConnection<Params, Data>): void | Promise<void>
+  /** Received message (validated by the `schema`, if any). */
   message?(conn: WebSocketConnection<Params, Data>, data: WebSocketMessageData<S>): void | Promise<void>
-  close?(conn: WebSocketConnection<Params, Data>, code: number, reason: string): void
-  error?(conn: WebSocketConnection<Params, Data>, error: Error): void
-  /** O buffer de saída esvaziou depois de um `send()` com `queued`. */
-  drain?(conn: WebSocketConnection<Params, Data>): void
+  /** Connection closed with a code and a reason. A rejected `Promise` is logged. */
+  close?(conn: WebSocketConnection<Params, Data>, code: number, reason: string): void | Promise<void>
+  /** Error in a handler, or a protocol error of the client on Node. A rejected `Promise` is logged. */
+  error?(conn: WebSocketConnection<Params, Data>, error: Error): void | Promise<void>
+  /** The output buffer drained after a `send()` that returned `queued`. A rejected `Promise` is logged. */
+  drain?(conn: WebSocketConnection<Params, Data>): void | Promise<void>
 }
 
-/** Forma apagada das opções, como ficam em `route.extensions.ws`. */
+/** Erased shape of the options, as they sit in `RouteInspector.inspect(route).extensions.ws`. */
 export type AnyWebSocketRouteOptions = WebSocketRouteOptions<AnySchema | undefined, Record<string, unknown>, object>

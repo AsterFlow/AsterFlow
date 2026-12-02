@@ -3,15 +3,15 @@ import { AsterRequest } from '@asterflow/request'
 import { RateLimiter } from './RateLimiter'
 
 /**
- * Helper de rate limit no `Request`, adicionado por mixin **uma vez por app**.
- * Lê `this.rateLimit` (publicado pelo plugin no `onRequest`) e zera o contador
- * da política que o produziu — a da rota, se ela tiver `.rateLimit({...})`.
+ * Rate limit helper on `Request`, added by a mixin **once per app**.
+ * Reads `this.rateLimit` (published by the plugin in `onRequest`) and resets the counter
+ * of the policy that produced it (the route's, if it has `.rateLimit({...})`).
  */
 @Mixin.target(AsterRequest, { name: 'RateLimitRequest' })
 export class RateLimitRequestMixin extends Mixin.of(AsterRequest) {
   /**
-   * Zera a cota do cliente desta requisição. Sem resultado (rota sem limite, `skip`), não faz nada;
-   * lança se `rateLimit` não veio de um limiter (mesma regra de `RateLimiter.reset`).
+   * Resets this request's client quota. Without a result (route without a limit, `skip`), does nothing;
+   * throws if `rateLimit` did not come from a limiter (same rule as `RateLimiter.reset`).
    */
   async resetRateLimit(): Promise<void> {
     await RateLimiter.reset(this)

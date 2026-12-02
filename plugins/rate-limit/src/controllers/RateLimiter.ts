@@ -1,7 +1,8 @@
 import type { PluginLogger } from '@asterflow/plugin'
-import { errorBody, type AsterResponse } from '@asterflow/response'
+import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
 import type {
   RateLimitConfig,
+  RateLimitHandleArgs,
   RateLimitHeaderOptions,
   RateLimitRequest,
   RateLimitResult,
@@ -13,58 +14,53 @@ import { MemoryStore } from './MemoryStore'
 import { RateLimitHeaders } from './RateLimitHeaders'
 import { RateLimitPolicy } from './RateLimitPolicy'
 
-/** Argumentos de `RateLimiter.handle` (subconjunto dos args do hook `onRequest`). */
-export interface RateLimitHandleArgs {
-  request: RateLimitRequest
-  response: AsterResponse
-  router?: RateLimitRoute
-  logger: PluginLogger
-}
-
 /**
- * Um limiter por app (criado no `listen()` via `derive('rateLimiter')`):
- * guarda o store, a política global e as políticas compiladas por rota.
+ * One limiter per app (created on `listen()` via `derive('rateLimiter')`):
+ * keeps the store, the global policy and the per-route compiled policies.
  *
- * Janelas de tamanho fixo (`índice = floor((agora + deslocamento) / janela)`),
- * então o store só precisa de um contador com TTL. Com `staggerWindows`, o
- * deslocamento é um hash da chave do cliente: cada cliente renova a cota num
- * instante diferente (sem estouro sincronizado na virada da janela). Todo hit
- * conta, inclusive os recusados.
+ * Fixed-size windows (`index = floor((now + offset) / window)`),
+ * so the store only needs a counter with a TTL. With `staggerWindows`, the
+ * offset is a hash of the client key: each client renews the quota at a
+ * different instant (no synchronized burst at the window rollover). Every hit
+ * counts, including the refused ones.
  */
 export class RateLimiter {
-  /** Limiter dono de cada resultado publicado em `request.rateLimit` (usado por `request.resetRateLimit()`). */
+  /** Limiter that owns each result published in `request.rateLimit` (used by `request.resetRateLimit()`). */
   static readonly #owners = new WeakMap<RateLimitResult, RateLimiter>()
 
   readonly config: RateLimitConfig
   readonly store: RateLimitStore
   readonly global: RateLimitPolicy
-  /** Opções de header fixas do app (um objeto só, não um por requisição). */
+  /** Fixed header options of the app (a single object, not one per request). */
   readonly headerOptions: RateLimitHeaderOptions
   readonly #clock: () => number
   readonly #policies = new WeakMap<RateLimitRoute, RateLimitPolicy | null>()
-  /** Políticas por namespace, para `reset(result)` achar o contador certo. Cresce só com as rotas. */
+  /** Policies by namespace, so `reset(result)` finds the right counter. Only grows with the routes. */
   readonly #namespaces = new Map<string, RateLimitPolicy>()
   #warnedMissingKey = false
+  /** The store when it is the limiter's own `MemoryStore` (same clock): counted synchronously, with `now` passed in. */
+  readonly #memory: MemoryStore | undefined
 
-  /** Chave do contador compartilhado por requisições sem endereço (`onMissingKey: 'shared'`). Nunca é um IP. */
+  /** Key of the counter shared by requests without an address (`onMissingKey: 'shared'`). Never an IP. */
   static readonly UNKNOWN_KEY = 'unknown'
-  /** `Retry-After` (segundos) do 503 de falha de dependência: o cliente espera antes de tentar de novo. */
+  /** `Retry-After` (seconds) of the dependency failure 503: the client waits before trying again. */
   static readonly UNAVAILABLE_RETRY_AFTER = 1
 
   constructor(config: RateLimitConfig) {
     RateLimitPolicy.validateConfig(config)
     this.config = config
     this.#clock = config.clock ?? Date.now
-    this.store = config.store ?? new MemoryStore({ clock: this.#clock })
+    this.#memory = config.store ? undefined : new MemoryStore({ clock: this.#clock })
+    this.store = config.store ?? this.#memory!
     this.global = RateLimitPolicy.from(config)
     this.headerOptions = Object.freeze({ headers: config.headers, legacyHeaders: config.legacyHeaders })
     this.#namespaces.set(this.global.namespace, this.global)
   }
 
   /**
-   * Zera a cota da requisição, falhando alto: lança se `request.rateLimit`
-   * existe mas não veio de um limiter (plugin não registrado). Sem resultado
-   * (rota sem limite, `skip`), não faz nada.
+   * Resets the request quota, failing loudly: throws if `request.rateLimit`
+   * exists but did not come from a limiter (plugin not registered). Without a result
+   * (route without a limit, `skip`), it does nothing.
    */
   static async reset(request: { rateLimit?: RateLimitResult }): Promise<void> {
     const result = request.rateLimit
@@ -74,14 +70,14 @@ export class RateLimiter {
     await owner.reset(result)
   }
 
-  /** Limiter que produziu `result` (ou `undefined` se não veio de um limiter). */
+  /** Limiter that produced `result` (or `undefined` if it did not come from a limiter). */
   static ownerOf(result: RateLimitResult): RateLimiter | undefined {
     return RateLimiter.#owners.get(result)
   }
 
   /**
-   * Deslocamento estável de `key` dentro da janela (FNV-1a de 32 bits mod janela):
-   * espalha a renovação das cotas entre os clientes.
+   * Stable offset of `key` within the window (32-bit FNV-1a mod window):
+   * spreads the quota renewal across clients.
    */
   static offset(key: string, windowMs: number): number {
     let hash = 0x811c9dc5
@@ -93,10 +89,10 @@ export class RateLimiter {
   }
 
   /**
-   * ms até um novo hit caber no sliding window (cada hit também conta):
-   * - ainda há espaço na janela atual (`count < limit`): espera o peso da
-   *   anterior cair: `prev * (W - e') / W + count + 1 <= limit`;
-   * - senão: a próxima janela, com a atual como anterior: `count * (W - e') / W + 1 <= limit`.
+   * ms until a new hit fits in the sliding window (each hit also counts):
+   * - there is still room in the current window (`count < limit`): waits for the weight of the
+   *   previous window to drop: `prev * (W - e') / W + count + 1 <= limit`;
+   * - otherwise: the next window, with the current one as previous: `count * (W - e') / W + 1 <= limit`.
    */
   static slidingRetry(limit: number, windowMs: number, elapsed: number, count: number, previous: number): number {
     if (limit === 0) return windowMs - elapsed
@@ -108,14 +104,14 @@ export class RateLimiter {
   }
 
   /**
-   * Política da rota: global sem rota (404) ou sem `.rateLimit()`, `null` com
-   * `.rateLimit(false)`, ou a política própria da rota (namespace `route:<métodos>:<path>`).
+   * Route policy: global without a route (404) or without `.rateLimit()`, `null` with
+   * `.rateLimit(false)`, or the route's own policy (namespace `route:<methods>:<path>`).
    */
   policyFor(route?: RateLimitRoute): RateLimitPolicy | null {
     if (!route) return this.global
     let policy = this.#policies.get(route)
     if (policy !== undefined) return policy
-    const options = route.route.extensions.rateLimit
+    const options = route.definition.extensions.rateLimit
     if (options === false) policy = null
     else if (options === undefined) policy = this.global
     else {
@@ -126,25 +122,55 @@ export class RateLimiter {
     return policy
   }
 
-  /** Chave padrão: endereço do cliente (ver `ClientAddress`). Síncrono: sem Promise por requisição. */
+  /** Default key: client address (see `ClientAddress`). Synchronous: no Promise per request. */
   resolveKey(request: RateLimitRequest): string | undefined {
     return ClientAddress.resolve(request, this.config)
   }
 
-  /** Conta um hit para `key` e decide se passa. */
+  /** Counts a hit for `key` and decides whether it passes. */
   async consume(key: string, policy: RateLimitPolicy = this.global): Promise<RateLimitResult> {
-    const { limit, windowMs } = policy
-    const { index, elapsed } = this.#window(key, windowMs)
+    return this.#count(key, policy)
+  }
+
+  /**
+   * `consume` core: synchronous with the limiter's own `MemoryStore` (no Promise
+   * per request, a single clock read shared with the store); otherwise async.
+   */
+  #count(key: string, policy: RateLimitPolicy): RateLimitResult | Promise<RateLimitResult> {
+    const memory = this.#memory
+    if (!memory) return this.#countAsync(key, policy)
+    const now = this.#clock()
+    const { index, elapsed } = this.#window(key, policy.windowMs, now)
+    const sliding = policy.algorithm === 'sliding-window'
+    const untilEnd = policy.windowMs - elapsed
+    const count = memory.increment(policy.bucketKey(key, index), sliding ? untilEnd + policy.windowMs : untilEnd, now)
+    const previous = sliding ? memory.get(policy.bucketKey(key, index - 1), now) ?? 0 : 0
+    return RateLimiter.#result(key, policy, elapsed, count, previous)
+  }
+
+  /** `#count` with an external (possibly async) store: every total is validated. */
+  async #countAsync(key: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
+    const { windowMs } = policy
+    const { index, elapsed } = this.#window(key, windowMs, this.#clock())
     const untilEnd = windowMs - elapsed
     const sliding = policy.algorithm === 'sliding-window'
 
-    // A janela anterior precisa sobreviver à seguinte inteira no sliding window.
+    // The previous window must survive the whole next one in the sliding window.
     const count = RateLimiter.#checkCount(await this.store.increment(policy.bucketKey(key, index), sliding ? untilEnd + windowMs : untilEnd), 1, 'increment')
+    const previous = sliding
+      ? RateLimiter.#checkCount((await this.store.get(policy.bucketKey(key, index - 1))) ?? 0, 0, 'get')
+      : 0
+    return RateLimiter.#result(key, policy, elapsed, count, previous)
+  }
 
+  /** Decision of a hit from the current (`count`) and previous (`previous`, sliding only) window totals. */
+  static #result(key: string, policy: RateLimitPolicy, elapsed: number, count: number, previous: number): RateLimitResult {
+    const { limit, windowMs } = policy
+    const untilEnd = windowMs - elapsed
+    const sliding = policy.algorithm === 'sliding-window'
     let estimate = count
     let retryAfterMs = untilEnd
     if (sliding) {
-      const previous = RateLimiter.#checkCount((await this.store.get(policy.bucketKey(key, index - 1))) ?? 0, 0, 'get')
       estimate = previous * (untilEnd / windowMs) + count
       retryAfterMs = RateLimiter.slidingRetry(limit, windowMs, elapsed, count, previous)
     }
@@ -157,7 +183,7 @@ export class RateLimiter {
       limit,
       remaining: Math.max(0, Math.floor(limit - estimate)),
       count,
-      // Sliding: o hit atual ainda pesa na janela seguinte inteira; a cota só volta toda após ela.
+      // Sliding: the current hit still weighs on the whole next window; the quota only fully returns after it.
       resetMs: allowed ? (sliding ? untilEnd + windowMs : untilEnd) : retryAfterMs,
       retryAfterMs: allowed ? 0 : retryAfterMs,
       allowed
@@ -165,9 +191,9 @@ export class RateLimiter {
   }
 
   /**
-   * Zera a cota (janelas atual e anterior). Com um `RateLimitResult` (ex.:
-   * `request.rateLimit`), zera o contador da política que o produziu — inclusive
-   * a de uma rota com `.rateLimit({...})`. Com uma chave, usa `policy` (padrão: a global).
+   * Resets the quota (current and previous windows). With a `RateLimitResult` (e.g.
+   * `request.rateLimit`), resets the counter of the policy that produced it — including
+   * the one of a route with `.rateLimit({...})`. With a key, uses `policy` (default: the global one).
    */
   async reset(target: string | RateLimitResult, policy?: RateLimitPolicy): Promise<void> {
     let key: string
@@ -179,37 +205,65 @@ export class RateLimiter {
       policy = this.#namespaces.get(target.namespace)
       if (!policy) throw new TypeError(`rate-limit: unknown policy namespace "${target.namespace}" (result from another limiter?)`)
     }
-    const { index } = this.#window(key, policy.windowMs)
+    const { index } = this.#window(key, policy.windowMs, this.#clock())
     await this.store.reset(policy.bucketKey(key, index))
     await this.store.reset(policy.bucketKey(key, index - 1))
   }
 
   /**
-   * Fluxo do `onRequest`: política → endereço → `skip` → chave → contagem →
-   * 429. Retorna a resposta só quando a requisição deve parar aqui. Erros em
-   * `skip`, `keyGenerator` ou no store seguem `failOpen`. Os headers saem no
-   * `onSend` (`applyHeaders`), então valem para qualquer resposta final.
+   * `onRequest` flow: policy → address → `skip` → key → count →
+   * 429. Returns the response only when the request must stop here. Errors in
+   * `skip`, `keyGenerator` or the store follow `failOpen`. The headers go out in
+   * `onSend` (`applyHeaders`), so they apply to any final response.
    */
-  async handle({ request, response, router, logger }: RateLimitHandleArgs): Promise<AsterResponse | undefined> {
-    const { config } = this
+  handle({ request, response, router, logger }: RateLimitHandleArgs): AsterResponse | undefined | Promise<AsterResponse | undefined> {
     let policy: RateLimitPolicy | null
-    let key: string | undefined
+    let address: string | undefined
     try {
       policy = this.policyFor(router)
       if (!policy) return undefined
-      // Endereço lido ANTES de qualquer await: no Node, `socket.remoteAddress`
-      // vira `undefined` quando o cliente fecha a conexão, e um `skip` assíncrono
-      // daria tempo para isso (requisição sem chave = sem limite).
-      const address = policy.keyGenerator ? undefined : this.resolveKey(request)
-      if (await config.skip?.(request, router)) return undefined
+      // Address read BEFORE any await: on Node, `socket.remoteAddress`
+      // becomes `undefined` when the client closes the connection, and an async `skip`
+      // would give it time for that (request without a key = no limit).
+      address = policy.keyGenerator ? undefined : this.resolveKey(request)
+    } catch (error) {
+      return this.#fail(response, logger, 'Rate limit key resolution failed', 'RATE_LIMIT_KEY_ERROR', error)
+    }
+    // Fast path: nothing user-supplied to await (no `skip`, no `keyGenerator`), so no Promise unless the store is async.
+    if (this.config.skip || policy.keyGenerator) return this.#handleAsync(request, response, router, logger, policy, address)
+    return this.#decide(request, response, logger, policy, address)
+  }
+
+  /** `handle` with `skip` and/or `keyGenerator` (possibly async user code). */
+  async #handleAsync(
+    request: RateLimitHandleArgs['request'],
+    response: AsterResponse,
+    router: RateLimitHandleArgs['router'],
+    logger: PluginLogger,
+    policy: RateLimitPolicy,
+    address: string | undefined
+  ): Promise<AsterResponse | undefined> {
+    let key: string | undefined
+    try {
+      if (await this.config.skip?.(request, router)) return undefined
       key = policy.keyGenerator ? await policy.keyGenerator(request) : address
     } catch (error) {
       return this.#fail(response, logger, 'Rate limit key resolution failed', 'RATE_LIMIT_KEY_ERROR', error)
     }
+    return this.#decide(request, response, logger, policy, key)
+  }
 
+  /** Key resolved: missing-key handling, count and 429. Synchronous unless the store is async. */
+  #decide(
+    request: RateLimitHandleArgs['request'],
+    response: AsterResponse,
+    logger: PluginLogger,
+    policy: RateLimitPolicy,
+    key: string | undefined
+  ): AsterResponse | undefined | Promise<AsterResponse | undefined> {
     if (!key) {
       if (policy.keyGenerator) {
-        // `keyGenerator` sem chave é isenção deliberada (documentada), não falta de endereço.
+        // A `keyGenerator` without a key is a deliberate (documented) exemption, not a missing address.
         logger.debug('keyGenerator returned no key; request not rate limited', { Policy: policy.name })
         return undefined
       }
@@ -218,19 +272,35 @@ export class RateLimiter {
       key = fallback
     }
 
-    let result: RateLimitResult
+    let result: RateLimitResult | Promise<RateLimitResult>
     try {
-      result = await this.consume(key, policy)
+      result = this.#count(key, policy)
     } catch (error) {
       return this.#fail(response, logger, 'Rate limit store failed', 'RATE_LIMIT_STORE_ERROR', error)
     }
+    if (result instanceof Promise) {
+      return result.then(
+        (value) => this.#publish(request, response, logger, policy, value),
+        (error: unknown) => this.#fail(response, logger, 'Rate limit store failed', 'RATE_LIMIT_STORE_ERROR', error)
+      )
+    }
+    return this.#publish(request, response, logger, policy, result)
+  }
 
+  /** Publishes `request.rateLimit` and answers 429 when the hit is refused. */
+  #publish(
+    request: RateLimitHandleArgs['request'],
+    response: AsterResponse,
+    logger: PluginLogger,
+    policy: RateLimitPolicy,
+    result: RateLimitResult
+  ): AsterResponse | undefined {
     RateLimiter.#owners.set(result, this)
     request.extend({ rateLimit: result })
     if (result.allowed) return undefined
 
-    logger.debug('Request rate limited', { Key: key, Policy: policy.name, Count: result.count, Limit: result.limit })
-    return response.tooManyRequests(errorBody(429, 'RATE_LIMITED', config.message, {
+    logger.debug('Request rate limited', { Key: result.key, Policy: policy.name, Count: result.count, Limit: result.limit })
+    return response.tooManyRequests(HttpErrorBody.create(429, 'RATE_LIMITED', this.config.message, {
       limit: result.limit,
       windowMs: policy.windowMs,
       retryAfter: RateLimitHeaders.seconds(result.retryAfterMs)
@@ -238,9 +308,9 @@ export class RateLimiter {
   }
 
   /**
-   * Fluxo do `onSend`: escreve os headers do `request.rateLimit` produzido por
-   * este limiter na resposta que realmente sai (inclui 404, 422, 500, o 429 e
-   * respostas trocadas por plugins registrados antes deste).
+   * `onSend` flow: writes the headers of the `request.rateLimit` produced by
+   * this limiter on the response that actually goes out (includes 404, 422, 500, the 429 and
+   * responses replaced by other plugins).
    */
   applyHeaders(request: RateLimitRequest, response: AsterResponse): void {
     const result = request.rateLimit
@@ -248,24 +318,24 @@ export class RateLimiter {
     RateLimitHeaders.apply(response, result, this.#namespaces.get(result.namespace)!, this.headerOptions)
   }
 
-  /** Índice e tempo decorrido da janela de `key` agora (com o deslocamento de `staggerWindows`). */
-  #window(key: string, windowMs: number): { index: number, elapsed: number } {
-    const now = this.#clock() + (this.config.staggerWindows ? RateLimiter.offset(key, windowMs) : 0)
+  /** Index and elapsed time of the window of `key` now (with the `staggerWindows` offset). */
+  #window(key: string, windowMs: number, clock: number): { index: number, elapsed: number } {
+    const now = clock + (this.config.staggerWindows ? RateLimiter.offset(key, windowMs) : 0)
     const index = Math.floor(now / windowMs)
     return { index, elapsed: now - index * windowMs }
   }
 
   /**
-   * Resolvedor padrão sem endereço. Socket já destruído: o cliente foi embora,
-   * então a requisição para aqui (499, nunca entregue) em vez de rodar o
-   * handler sem contar. Senão segue `onMissingKey`: `shared` conta tudo num
-   * contador comum (`UNKNOWN_KEY`), `reject` responde 400 e `allow` deixa passar.
+   * Default resolver without an address. Socket already destroyed: the client left,
+   * so the request stops here (499, never delivered) instead of running the
+   * handler without counting. Otherwise follows `onMissingKey`: `shared` counts everything in one
+   * common counter (`UNKNOWN_KEY`), `reject` answers 400 and `allow` lets it pass.
    */
   #missingKey(request: RateLimitRequest, response: AsterResponse, logger: PluginLogger): AsterResponse | string | undefined {
     if (ClientAddress.isClosed(request.raw)) {
       logger.debug('Client closed the connection before its address was read; request dropped')
-      // 499 (convenção nginx): rótulo `CLIENT_CLOSED_REQUEST` no core; sem helper dedicado.
-      return response.status(499).send(errorBody(499, 'CLIENT_CLOSED_REQUEST', 'Client closed the connection'))
+      // 499 (nginx convention): `CLIENT_CLOSED_REQUEST` label in the core; no dedicated helper.
+      return response.status(499).send(HttpErrorBody.create(499, 'CLIENT_CLOSED_REQUEST', 'Client closed the connection'))
     }
     const mode = this.config.onMissingKey
     if (!this.#warnedMissingKey) {
@@ -275,25 +345,25 @@ export class RateLimiter {
       })
     }
     if (mode === 'allow') return undefined
-    if (mode === 'reject') return response.badRequest(errorBody(400, 'RATE_LIMIT_NO_KEY', 'Unable to identify the client'))
+    if (mode === 'reject') return response.badRequest(HttpErrorBody.create(400, 'RATE_LIMIT_NO_KEY', 'Unable to identify the client'))
     return RateLimiter.UNKNOWN_KEY
   }
 
   /**
-   * Falha de dependência (store, `skip`, `keyGenerator`): loga e, com
-   * `failOpen`, deixa passar; senão 503 com `Retry-After` (indisponibilidade
-   * temporária, RFC 9110 §10.2.3 e §15.6.4).
+   * Dependency failure (store, `skip`, `keyGenerator`): logs and, with
+   * `failOpen`, lets it pass; otherwise 503 with `Retry-After` (temporary
+   * unavailability, RFC 9110 §10.2.3 and §15.6.4).
    */
   #fail(response: AsterResponse, logger: PluginLogger, message: string, code: string, error: unknown): AsterResponse | undefined {
     logger.error(message, error, { 'Fail Open': this.config.failOpen })
     if (this.config.failOpen) return undefined
     response.setHeader('Retry-After', String(RateLimiter.UNAVAILABLE_RETRY_AFTER))
-    return response.serviceUnavailable(errorBody(503, code, 'Rate limit unavailable'))
+    return response.serviceUnavailable(HttpErrorBody.create(503, code, 'Rate limit unavailable'))
   }
 
   /**
-   * Valida o total devolvido pelo store (ex.: Redis devolvendo string): fora de
-   * um inteiro seguro >= `min`, lança `TypeError`, tratado como falha do store.
+   * Validates the total returned by the store (e.g. Redis returning a string): outside
+   * a safe integer >= `min`, throws `TypeError`, handled as a store failure.
    */
   static #checkCount(value: unknown, min: number, method: string): number {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {

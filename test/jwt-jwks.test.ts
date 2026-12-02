@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { Base64Url, JWKSet, JWT, JWTError, JWTKey, LocalJWKSet, RemoteJWKSet, type JWTHeaderParameters } from '../plugins/jwt/src/index'
+import { JWKSet, JWT, JWTError, JWTKey, LocalJWKSet, RemoteJWKSet, type JWTHeaderParameters } from '../plugins/jwt/src/index'
+import { Base64Url } from '../plugins/jwt/src/controllers/Base64Url'
 
 type Pair = { privateKey: CryptoKey, publicKey: CryptoKey }
 type Jwk = Record<string, unknown>
@@ -32,7 +33,7 @@ beforeAll(async () => {
   b = await makeKey('b')
   const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['sign', 'verify']) as Pair
   rsa = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'r' } as Jwk
-  // Sem `alg`: a mesma chave RSA serve a RS* e PS*.
+  // Without `alg`: the same RSA key serves RS* and PS*.
   delete rsa.alg
 })
 
@@ -78,7 +79,7 @@ describe('LocalJWKSet', () => {
     expect(await code(set.getKey(header('h', 'HS256')))).toBe('KEY_NOT_FOUND')
     expect(await code(set.getKey(header(undefined, 'HS256')))).toBe('KEY_NOT_FOUND')
 
-    // Mesmo com HS256 na allowlist explícita, o JWKS não é consultado para HMAC.
+    // Even with HS256 in the explicit allowlist, the JWKS is not consulted for HMAC.
     const jwt = new JWT({ jwks: { keys: [oct] as never }, verify: { algorithms: ['HS256'] } })
     const forged = await new JWT({ secret: 's'.repeat(32), sign: { kid: 'h' } }).sign({ exp: 2 ** 40 })
     expect(await code(jwt.verify(forged))).toBe('KEY_NOT_FOUND')
@@ -86,7 +87,7 @@ describe('LocalJWKSet', () => {
 
   test('tries every candidate for a token without kid, bounded by MAX_CANDIDATES', async () => {
     const jwt = new JWT({ jwks: { keys: [a.jwk, b.jwk].map((jwk) => ({ ...jwk, kid: undefined })) as never } })
-    // Assinado por `b`, sem `kid`: `a` é tentada primeiro e falha, `b` confere.
+    // Signed by `b`, without `kid`: `a` is tried first and fails, `b` matches.
     const token = await new JWT({ privateKey: b.privateKey, algorithm: 'ES256' }).sign({ exp: 2 ** 40 })
     expect(JWT.decode(token).header.kid).toBeUndefined()
     expect((await jwt.verify(token)).payload.exp).toBe(2 ** 40)
@@ -109,17 +110,17 @@ describe('LocalJWKSet', () => {
     expect(await jwt.algorithms()).not.toContain('HS256')
     const token = await new JWT({ keys: [b.signer] }).sign({ exp: 2 ** 40 })
     expect((await jwt.verify(token)).header.kid).toBe('b')
-    // Um HS256 enviado a um verificador só com JWKS para na allowlist.
+    // An HS256 token sent to a JWKS-only verifier stops at the allowlist.
     const hs256 = await new JWT({ secret: 's'.repeat(32) }).sign({ exp: 2 ** 40 })
     expect(await code(jwt.verify(hs256))).toBe('ALG_NOT_ALLOWED')
   })
 
   test('falls back to the JWKS when static keys do not verify', async () => {
-    // Chave estática sem `kid` + JWKS com a chave rotacionada: o `kid` desconhecido resolve pelo JWKS.
+    // Static key without `kid` + JWKS with the rotated key: the unknown `kid` resolves through the JWKS.
     const jwt = new JWT({ publicKey: a.jwk as never, algorithm: 'ES256', jwks: { keys: [b.jwk] as never } })
     expect((await jwt.verify(await new JWT({ keys: [b.signer] }).sign({ exp: 2 ** 40 }))).header.kid).toBe('b')
     expect((await jwt.verify(await new JWT({ keys: [a.signer] }).sign({ exp: 2 ** 40 }))).header.kid).toBe('a')
-    // `kid` do JWKS com outra assinatura: SIGNATURE_INVALID.
+    // The `kid` of the JWKS with another signature: SIGNATURE_INVALID.
     const impostor = await new JWT({ privateKey: (await makeKey('b')).privateKey, algorithm: 'ES256', sign: { kid: 'b' } }).sign({ exp: 2 ** 40 })
     expect(await code(jwt.verify(impostor))).toBe('SIGNATURE_INVALID')
   })
@@ -142,9 +143,9 @@ describe('RemoteJWKSet', () => {
       state.headers = init.headers
       state.redirect = init.redirect
       state.signal = init.signal
-      // Rejeita só quando o sinal aborta: o resultado não depende de corrida com o relógio.
+      // Rejects only when the signal aborts: the result does not depend on a race with the clock.
       if (state.hang === 'fetch') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
-      // Corpo que nunca termina: o timeout também cobre a leitura.
+      // A body that never ends: the timeout covers the read too.
       if (state.hang === 'body') return new Response(new ReadableStream({ start() {} }))
       if (state.body instanceof ReadableStream) return new Response(state.body, { status: state.status })
       return new Response(typeof state.body === 'string' ? state.body : JSON.stringify(state.body), { status: state.status })
@@ -181,7 +182,7 @@ describe('RemoteJWKSet', () => {
     expect((await set.getKey(header('b'))).kid).toBe('b')
     expect(state.calls).toBe(2)
 
-    // Ainda desconhecido após a nova busca: não entra em loop.
+    // Still unknown after the new fetch: it does not loop.
     state.now = 3000
     expect(await code(set.getKey(header('c')))).toBe('KEY_NOT_FOUND')
     expect(state.calls).toBe(3)
@@ -221,8 +222,8 @@ describe('RemoteJWKSet', () => {
     for (const hang of ['fetch', 'body'] as const) {
       const { state, fetch } = server({ keys: [] })
       state.hang = hang
-      // O fetch falso nunca resolve sozinho: só o timer pode encerrar a corrida,
-      // então `timeout: 0` é determinístico (não disputa com o relógio).
+      // The fake fetch never settles by itself: only the timer can end the race,
+      // so `timeout: 0` is deterministic.
       const error = await new RemoteJWKSet('https://issuer.test/jwks', { fetch, timeout: 0 }).reload()
         .then(() => { throw new Error('expected rejection') }, (e: unknown) => e as JWTError)
       expect(error).toBeInstanceOf(JWTError)
@@ -285,7 +286,7 @@ describe('RemoteJWKSet', () => {
     expect(await code(set.reload())).toBe('JWKS_UNAVAILABLE')
     expect(state.calls).toBe(1)
     expect(pulled).toBeLessThan(10)
-    // Dentro do limite (espaços JSON em volta) passa.
+    // Within the limit (JSON whitespace around it) it passes.
     const ok = server(` ${JSON.stringify({ keys: [a.jwk] })} `)
     expect((await new RemoteJWKSet('https://issuer.test/jwks', { fetch: ok.fetch, maxBytes: 4096 }).getKey(header('a'))).kid).toBe('a')
   })
@@ -309,15 +310,15 @@ describe('RemoteJWKSet', () => {
     await set.getKey(header('a'))
     state.status = 500
 
-    // Vencido mas dentro de `cacheMaxAge + maxStale`: a falha é engolida e as chaves antigas valem.
+    // Expired but within `cacheMaxAge + maxStale`: the failure is swallowed and the old keys are used.
     state.now = 1100
     expect((await set.getKey(header('a'))).kid).toBe('a')
-    // Dentro do cooldown da falha: sem nova busca.
+    // Within the cooldown of the failure: no new fetch.
     state.now = 1105
     expect((await set.getKey(header('a'))).kid).toBe('a')
     expect(state.calls).toBe(2)
 
-    // Além de `cacheMaxAge + maxStale` (2100): a chave antiga deixa de valer.
+    // Beyond `cacheMaxAge + maxStale` (2100): the old key is no longer valid.
     state.now = 2111
     expect(await code(set.getKey(header('a')))).toBe('JWKS_UNAVAILABLE')
     expect(state.calls).toBe(3)

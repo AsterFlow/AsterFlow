@@ -1,6 +1,6 @@
 import { AsterFlow } from 'asterflow'
-import { Method, type MethodClass, type RouteExtensions } from '@asterflow/router'
-import { t } from '@caeljs/tsh'
+import { Method, Middleware, type MethodClass, type RouteExtensions } from '@asterflow/router'
+import { c } from 'kfg'
 import { z } from 'zod'
 import websocketDefault, {
   WebSocketConnection,
@@ -24,9 +24,9 @@ describe('.ws() route extension', () => {
     })
   })
 
-  test('schema infers the message data (tsh)', () => {
+  test('schema infers the message data (kfg)', () => {
     new Method({ path: '/n' }).ws({
-      schema: t.object({ n: t.number() }),
+      schema: c.object({ n: c.number() }),
       message(_conn, data) {
         expect(data.n).type.toBe<number>()
       }
@@ -52,6 +52,35 @@ describe('.ws() route extension', () => {
     })
   })
 
+  test('the upgrade hook receives the middleware context and the event hooks may be async', () => {
+    new Method({ path: '/ctx' }).ws({
+      upgrade(_request, context) {
+        expect(context).type.toBe<Record<string, unknown>>()
+        return true
+      },
+      async close() {},
+      async error() {},
+      async drain() {}
+    })
+    // @ts-expect-error A hook that does not answer would refuse every client.
+    new Method({ path: '/ctx' }).ws({ upgrade() {} })
+  })
+
+  test('the context of the upgrade hook is typed by the middlewares of the route', () => {
+    const account = new Middleware({ name: 'account', onRun: ({ next }) => next({ user: 'x' }) })
+    const level = new Middleware({ name: 'level', onRun: ({ next }) => next({ level: 1 }) })
+    new Method({ path: '/ctx' }).use([account, level]).ws({
+      upgrade(_request, context) {
+        expect(context.user).type.toBe<string>()
+        expect(context.level).type.toBe<number>()
+        return { user: context.user }
+      },
+      open(conn) {
+        expect(conn.data).type.toBe<{ user: string }>()
+      }
+    })
+  })
+
   test('typed path params follow the url-parser annotations', () => {
     new Method({ path: '/n/:id.number/:on.boolean/:name' }).ws({
       open(conn) {
@@ -65,6 +94,31 @@ describe('.ws() route extension', () => {
     expect(route).type.toBeAssignableTo<MethodClass<any>>()
     expect(route.handler(({ response }) => response.success({}))).type.not.toBe<never>()
     expect<RouteExtensions['ws']>().type.toBe<AnyWebSocketRouteOptions | undefined>()
+  })
+
+  test('path-less route (fs style): new Method().type(GET).ws() compiles with untyped params', () => {
+    new Method().type(Method.GET).ws({
+      schema: z.object({ text: z.string() }),
+      open(conn) {
+        expect(conn.params).type.toBe<Record<string, string>>()
+      },
+      message(_conn, data) {
+        expect(data).type.toBe<{ text: string }>()
+      }
+    })
+  })
+
+  test('.ws() result hides internal route members (builder surface only)', () => {
+    const route = new Method().type(Method.GET).ws({})
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('methods')
+    expect(route).type.not.toHaveProperty('middlewares')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('name')
+    expect(route).type.not.toHaveProperty('getHandler')
+    expect(route).type.not.toHaveProperty('getSchema')
+    expect(route).type.not.toHaveProperty('mount')
+    expect(route).type.toHaveProperty('handler')
   })
 
   test('message data rejects wrong usage', () => {

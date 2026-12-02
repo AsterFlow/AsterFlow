@@ -1,9 +1,8 @@
 import { AsterFlow } from 'asterflow'
-import type { OnSendArgs } from '@asterflow/plugin'
+import type { PluginHookArgs } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
 import { Method } from '@asterflow/router'
 import compression, {
-  AcceptEncoding,
   CompressibleType,
   Compressor,
   compressionPlugin,
@@ -27,30 +26,38 @@ describe('compression types', () => {
   })
 
   test('Compressor.apply accepts the onSend hook arguments', () => {
-    const args = {} as OnSendArgs
+    const args = {} as PluginHookArgs<typeof compressionPlugin, 'onSend'>
     expect(new Compressor().apply(args.request, args.response, args.router, args.logger)).type.toBe<Promise<void>>()
   })
 
   test('classes', () => {
-    expect(AcceptEncoding.negotiate('gzip', ['gzip'])).type.toBe<Encoding | 'identity' | null>()
-    expect(AcceptEncoding.parse('gzip')).type.toBe<Map<string, number>>()
     expect(CompressibleType.test('text/html')).type.toBe<boolean>()
     expect(Compressor.supports('zstd')).type.toBe<boolean>()
     expect(Compressor.supports).type.not.toBeCallableWith('lz4')
   })
 
   test('route extension', () => {
-    const base = Method.type(Method.GET)
+    const base = new Method().type(Method.GET)
     expect(base.compression(false)).type.toBe(base)
     expect(base.compression({ threshold: 1 })).type.toBe(base)
-    const typed = Method.type(Method.GET).schema(z.object({ name: z.string() }))
+    const typed = new Method().type(Method.GET).schema(z.object({ name: z.string() }))
     expect(typed.compression(false)).type.toBe(typed)
     typed.compression(false).handler(({ schema, response }) => {
       expect(schema.name).type.toBe<string>()
       return response.success({ name: schema.name })
     })
-    expect(Method.type(Method.GET).compression).type.not.toBeCallableWith({ threshold: 'x' })
-    expect(Method.type(Method.GET).compression).type.not.toBeCallableWith({ compressStreams: false })
+    expect(new Method().type(Method.GET).compression).type.not.toBeCallableWith({ threshold: 'x' })
+    expect(new Method().type(Method.GET).compression).type.not.toBeCallableWith({ compressStreams: false })
+    expect(new Method().type(Method.GET)).type.toHaveProperty('compression')
+    const applied = new Method().type(Method.GET).compression(false)
+    expect(applied).type.not.toHaveProperty('extensions')
+    expect(applied).type.not.toHaveProperty('getHandler')
+    expect(applied).type.not.toHaveProperty('path')
+    expect(applied).type.not.toHaveProperty('methods')
+    expect(applied).type.not.toHaveProperty('middlewares')
+    expect(applied).type.not.toHaveProperty('name')
+    expect(applied).type.not.toHaveProperty('getSchema')
+    expect(applied).type.not.toHaveProperty('mount')
     expect<RouteCompressionOptions>().type.toBeAssignableFrom({ encodings: ['gzip'] as Encoding[] })
   })
 })

@@ -1,8 +1,9 @@
-// Metade runtime de `.multipart(schema)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
-import type { InferMultipartRequestFragment } from '../types/inferRequest'
+// Runtime half of `.multipart(schema)`; the types are in `types/asterflow.d.ts`.
+import { RouteInspector, type MethodClass } from '@asterflow/router'
 import type { MultipartFields } from '../types/multipart'
+import { MultipartOptions } from './MultipartOptions'
 
-MethodClass.prototype.multipart = function <Fields extends MultipartFields>(this: MethodClass, schema: Fields) {
-  return this.extend<InferMultipartRequestFragment<Fields>>({ multipart: schema })
-}
+RouteInspector.addMethod('multipart', function (this: MethodClass, schema: MultipartFields) {
+  MultipartOptions.fields(schema)
+  return RouteInspector.extend(this, { multipart: schema, requiredPlugins: ['multipart'] })
+})

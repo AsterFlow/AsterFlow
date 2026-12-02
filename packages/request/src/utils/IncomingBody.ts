@@ -1,32 +1,20 @@
-import type { IncomingMessage, ServerResponse } from 'http'
+import type { MessageDrainOptions } from '../types/bodyLimit'
+import type { IncomingMessage } from 'http'
+import { BodyAbortedError } from '../controllers/BodyReadError'
+import { MAX_TIMER_MS } from './BodyLimit'
 
-/**
- * Corpo cru de um `IncomingMessage` (Node, Express, Fastify) como Web stream.
- *
- * Cada mensagem só pode ser reivindicada uma vez: depois de `stream()`, outra
- * leitura (inclusive `getBody()` no adapter Node) não espera por dados que
- * nunca chegariam.
- */
+/** Bytes discarded by `drain()` without an explicit `cap`. */
+const DRAIN_CAP = 64 * 1024
+/** Deadline (ms) of `drain()` without an explicit `timeoutMs`. */
+const DRAIN_TIMEOUT_MS = 1000
+
+/** Raw body of an `IncomingMessage` (Node, Express, Fastify) as a Web stream, delivered once. */
 export class IncomingBody {
   static readonly #claimed = new WeakSet<IncomingMessage>()
-  static readonly #responses = new WeakMap<IncomingMessage, ServerResponse>()
-
-  /** Bytes descartados após `cancel()` antes de desistir e destruir a mensagem. */
-  static drainLimit = 64 * 1024
 
   /**
-   * Passado o `drainLimit`, a leitura para (`pause`) e a mensagem é destruída
-   * quando a resposta ligada por `link()` termina (`'finish'`): a resposta de
-   * erro (413, 502...) sai inteira antes do socket fechar, por mais lento que
-   * seja o handler de erro. Este prazo (ms) é só o fallback para mensagens sem
-   * resposta ligada. Um 413 do core leva `Connection: close`.
-   */
-  static drainGraceMs = 1000
-
-  /**
-   * Chunk como `Uint8Array`. Fatias de um buffer maior (pool do Node) são
-   * copiadas, para quem guarda o chunk não ver os bytes mudarem depois;
-   * buffers exclusivos seguem sem cópia.
+   * Chunk as a `Uint8Array`. Slices of a pooled buffer are copied, so whoever keeps the
+   * chunk does not see its bytes change; exclusive buffers are passed without a copy.
    */
   static toBytes(chunk: Buffer | string): Uint8Array {
     if (typeof chunk === 'string') return new TextEncoder().encode(chunk)
@@ -35,27 +23,24 @@ export class IncomingBody {
   }
 
   /**
-   * Descarta o restante do corpo, até `drainLimit` bytes. Acima disso (corpo
-   * sem fim, ex.: chunked infinito) a leitura para e a mensagem é destruída
-   * após `drainGraceMs`, o que fecha o socket e libera a conexão. `limit` e
-   * `graceMs` por chamada (os adapters passam `AsterRequest.getDrainOptions()`:
-   * `cap` e `timeoutMs` do app); `undefined` usa os statics de processo.
+   * Discards the rest of the body, up to `cap` bytes. Past that (endless upload) the read
+   * stops and the message is destroyed, which closes the socket: once `output` was sent, so
+   * the error response goes out whole, or after `timeoutMs` without an `output`.
    */
-  static drain(message: IncomingMessage, limit = IncomingBody.drainLimit, graceMs = IncomingBody.drainGraceMs): void {
+  static drain(message: IncomingMessage, { cap = DRAIN_CAP, timeoutMs = DRAIN_TIMEOUT_MS, output }: MessageDrainOptions = {}): void {
     let drained = 0
     message.on('error', () => undefined)
     const onData = (chunk: Buffer | string) => {
       drained += chunk.length
-      if (drained <= limit) return
+      if (drained <= cap) return
       message.off('data', onData)
       message.pause()
-      const response = IncomingBody.#responses.get(message)
-      if (response) {
-        if (response.writableFinished) message.destroy()
-        else response.once('finish', () => message.destroy())
+      if (output) {
+        if (output.writableFinished) message.destroy()
+        else output.once('finish', () => message.destroy())
         return
       }
-      const timer = setTimeout(() => message.destroy(), graceMs)
+      const timer = setTimeout(() => message.destroy(), Math.min(timeoutMs, MAX_TIMER_MS))
       timer.unref?.()
       if (typeof message.socket?.once === 'function') message.socket.once('close', () => clearTimeout(timer))
     }
@@ -63,33 +48,22 @@ export class IncomingBody {
     message.resume()
   }
 
-  /**
-   * Liga a mensagem à sua `ServerResponse` (adapters Node, Express, Fastify):
-   * `drain()` só destrói a mensagem depois que a resposta terminou de sair.
-   */
-  static link(message: IncomingMessage, response: ServerResponse): void {
-    IncomingBody.#responses.set(message, response)
-  }
-
-  /** `true` quando o corpo já foi entregue como stream por `stream()`. */
+  /** `true` when the body was already delivered by `stream()`. */
   static isClaimed(message: IncomingMessage): boolean {
     return IncomingBody.#claimed.has(message)
   }
 
-  /** `true` quando já não há corpo inteiro para ler (consumido, em leitura ou destruído). */
+  /** `true` when there is no whole body left to read (consumed, being read, destroyed, or not a stream at all). */
   static isConsumed(message: IncomingMessage): boolean {
-    return IncomingBody.isClaimed(message) || message.readableEnded || message.destroyed || message.readableDidRead === true
+    return typeof message.on !== 'function' || IncomingBody.isClaimed(message) || message.readableEnded || message.destroyed || message.readableDidRead === true
   }
 
   /**
-   * Stream do corpo, ou `null` se ele já foi consumido/reivindicado.
-   *
-   * Lê sob demanda (`pause`/`resume`, com backpressure). Ao contrário de
-   * `Readable.toWeb`, cancelar o stream (ex.: o upstream de um proxy falhou)
-   * não destrói o `IncomingMessage`: o restante do corpo é drenado e
-   * descartado (até `drain.cap ?? drainLimit`; acima disso a conexão é fechada), e o socket segue vivo para a resposta de erro (502...).
+   * Body stream, read on demand with backpressure, or `null` when it was already consumed.
+   * Unlike `Readable.toWeb`, cancelling it does not destroy the message: the rest is
+   * discarded by `drain()` and the socket stays usable for the response.
    */
-  static stream(message: IncomingMessage, drain: { cap?: number, timeoutMs?: number } = {}): ReadableStream<Uint8Array> | null {
+  static stream(message: IncomingMessage, drain?: MessageDrainOptions): ReadableStream<Uint8Array> | null {
     if (IncomingBody.isConsumed(message)) return null
     IncomingBody.#claimed.add(message)
 
@@ -108,14 +82,17 @@ export class IncomingBody {
           detach()
           controller.error(err)
         }
+        const onClose = () => onError(new BodyAbortedError())
         detach = () => {
           message.off('data', onData)
           message.off('end', onEnd)
           message.off('error', onError)
+          message.off('close', onClose)
         }
         message.on('data', onData)
         message.once('end', onEnd)
         message.once('error', onError)
+        message.once('close', onClose)
         message.pause()
       },
       pull() {
@@ -123,13 +100,12 @@ export class IncomingBody {
       },
       cancel() {
         detach()
-        // Sem destruir: erros tardios são ignorados e o resto do corpo é descartado (com limite).
-        IncomingBody.drain(message, drain.cap, drain.timeoutMs)
+        IncomingBody.drain(message, drain)
       }
     }, { highWaterMark: 1 })
   }
 
-  /** Stream de bytes já bufferizados (corpo lido antes por `getBody()`). */
+  /** Stream of already buffered bytes (body read earlier by `getBody()`). */
   static fromBuffer(bytes: Promise<Uint8Array>): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
       async start(controller) {

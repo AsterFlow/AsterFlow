@@ -1,43 +1,31 @@
-import type { ClassRegistry } from '@asterflow/plugin'
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
-import type { CookieConfig, CookieOptions } from '../types/cookie'
+import type { CookieConfig } from '../types/cookie'
+import type { CookieStateHost, ResolvedCookieState } from '../types/cookieState'
 import { CookieError } from './CookieError'
 import type { CookieSigner } from './CookieSigner'
 import { CookieStore } from './CookieStore'
 
-/** Config resolvida de um app: o signer (se houver segredos) e os atributos padrão. */
-export interface ResolvedCookieState {
-  readonly signer?: CookieSigner
-  readonly defaults: Readonly<CookieOptions>
-}
-
-/** O mínimo de um app AsterFlow que `CookieState.for` usa (`app.classes` e `app.plugin(name)`). */
-export interface CookieStateHost {
-  readonly classes: ClassRegistry
-  plugin(name: string): Record<string, unknown> | undefined
-}
-
 /**
- * Estado por app que chega aos mixins. Mixins não recebem o contexto do plugin,
- * então o `beforeInitialize` associa o estado aos prototypes das classes
- * compiladas do app (únicas por app, pois este plugin sempre aplica mixins em
- * `AsterRequest` e `AsterResponse`). A busca percorre a cadeia de prototypes,
- * então subclasses também enxergam o estado.
+ * Per-app state that reaches the mixins. Mixins do not receive the plugin context,
+ * so `beforeInitialize` binds the state to the prototypes of the app's compiled
+ * classes (unique per app, since this plugin always applies mixins to
+ * `AsterRequest` and `AsterResponse`). The lookup walks the prototype chain,
+ * so subclasses also see the state.
  *
- * Somente leitura: `for`, `of`, `signer` e `requireSigner`. A escrita (`install`)
- * fica no `CookieStore` interno, que o pacote não exporta.
+ * Read-only: `for`, `of`, `signer` and `requireSigner`. The writing (`install`)
+ * lives in the internal `CookieStore`, which the package does not export.
  */
 export class CookieState {
-  /** Nome do `cookiePlugin` (o mesmo de `Plugin.create({ name })`): fonte única para `for`. */
+  /** Name of the `cookiePlugin` (the same as `Plugin.create({ name })`): single source for `for`. */
   static readonly PLUGIN_NAME = 'cookie'
 
   /**
-   * Estado de `app` para outros plugins (ex.: `@asterflow/session` reusa o signer
-   * e os defaults). `undefined` se o `cookiePlugin` não está registrado no app.
-   * Chame a partir do `beforeInitialize` (mixins já compilados): se o hook do
-   * `cookiePlugin` ainda não rodou, o estado é resolvido aqui com a config dele
-   * (a mesma que o hook usaria), então a ordem de registro não importa.
+   * State of `app` for other plugins (e.g. `@asterflow/session` reuses the signer
+   * and the defaults). `undefined` if the `cookiePlugin` is not registered in the app.
+   * Call it from `beforeInitialize` (mixins already compiled): if the `cookiePlugin`
+   * hook has not run yet, the state is resolved here with its config
+   * (the same the hook would use), so the registration order does not matter.
    */
   static for(app: CookieStateHost): ResolvedCookieState | undefined {
     const config = app.plugin(CookieState.PLUGIN_NAME)
@@ -46,9 +34,9 @@ export class CookieState {
   }
 
   /**
-   * Guarda de forma: o core tipa `plugin(name)` como Record (coreRequest: lookup
-   * tipado `app.plugin(pluginInstance)`). Todos os campos do `CookieConfig` são
-   * opcionais, então basta ser objeto com `secrets`/`defaults` coerentes.
+   * Shape guard: the core types `plugin(name)` as a Record (coreRequest: typed lookup
+   * `app.plugin(pluginInstance)`). Every field of `CookieConfig` is
+   * optional, so being an object with coherent `secrets`/`defaults` is enough.
    */
   static #isConfig(value: unknown): value is CookieConfig {
     if (typeof value !== 'object' || value === null) return false
@@ -57,19 +45,19 @@ export class CookieState {
     return secretsOk && (defaults === undefined || (typeof defaults === 'object' && defaults !== null))
   }
 
-  /** Estado do app que criou `target`, ou `undefined` para objetos criados fora de um app. */
+  /** State of the app that created `target`, or `undefined` for objects created outside an app. */
   static of(target: object): ResolvedCookieState | undefined {
     return CookieStore.state(target)
   }
 
-  /** Signer do app de `target`; sem segredos configurados lança `SECRET_MISSING`. */
+  /** Signer of the app of `target`; without configured secrets it throws `SECRET_MISSING`. */
   static signer(target: object): CookieSigner {
     return CookieState.requireSigner(CookieState.of(target))
   }
 
   /**
-   * Signer de um estado já resolvido (evita repetir a busca na cadeia de
-   * prototypes); sem segredos lança `SECRET_MISSING`.
+   * Signer of an already resolved state (avoids repeating the prototype chain
+   * lookup); without secrets it throws `SECRET_MISSING`.
    */
   static requireSigner(state: ResolvedCookieState | undefined): CookieSigner {
     if (!state?.signer) throw new CookieError('Signed cookies require `secrets` in the cookie plugin config', 'SECRET_MISSING')

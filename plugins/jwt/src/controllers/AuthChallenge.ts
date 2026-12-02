@@ -1,9 +1,9 @@
-import { JWTErrorCodes } from '../types/jwt'
 import { JWTError } from './JWTError'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 /**
- * Construtor de desafios `WWW-Authenticate` para qualquer esquema (RFC 9110 §11.6.1):
- * `<scheme> k="v", ...`, com todo valor em quoted-string escapada (RFC 9110 §5.6.4).
+ * Builder of `WWW-Authenticate` challenges for any scheme (RFC 9110 §11.6.1):
+ * `<scheme> k="v", ...`, with every value in an escaped quoted-string (RFC 9110 §5.6.4).
  */
 export class AuthChallenge {
   /** `token = 1*tchar` (RFC 9110 §5.6.2). */
@@ -12,32 +12,32 @@ export class AuthChallenge {
   /** `token68` (RFC 9110 §11.2). */
   static readonly TOKEN68 = /^[A-Za-z0-9\-._~+/]+=*$/
 
-  /** Tamanho máximo de um header `Authorization` aceito por `parse()` (evita trabalho com headers enormes). */
+  /** Maximum size of an `Authorization` header accepted by `parse()` (avoids work on huge headers). */
   static readonly MAX_LENGTH = 8192
 
-  /** Separador esquema/credencial: só SP (RFC 9110 §11.4, `1*SP`); TAB é malformado. */
+  /** Scheme/credential separator: only SP (RFC 9110 §11.4, `1*SP`); TAB is malformed. */
   static readonly SEPARATOR = /^ +(\S+)$/
 
-  /** Fim do esquema: fim da string ou qualquer espaço (TAB etc. viram `INVALID_REQUEST` no `SEPARATOR`). */
+  /** End of the scheme: end of the string or any whitespace (TAB etc. become `INVALID_REQUEST` in `SEPARATOR`). */
   static readonly BOUNDARY = /^(?:$|\s)/
 
-  /** Valida o esquema (`token`, RFC 9110 §5.6.2); inválido lança `TypeError`. */
+  /** Validates the scheme (`token`, RFC 9110 §5.6.2); an invalid one throws `TypeError`. */
   static #scheme(scheme: string): string {
     if (!AuthChallenge.TOKEN.test(scheme)) throw new TypeError(`Invalid auth scheme: ${JSON.stringify(scheme)}`)
     return scheme
   }
 
   /**
-   * Credencial `<scheme> 1*SP token68` de um header `Authorization` (RFC 9110 §11.4, RFC 6750 §2.1).
-   * `undefined` quando ausente ou de outro esquema (comparação sem caixa, RFC 9110 §11.1).
-   * Do esquema pedido mas malformado (vazio, TAB, espaço interno, lista unida por vírgula, CR/LF,
-   * acima de `MAX_LENGTH`) lança `JWTError` `INVALID_REQUEST`; esquema inválido lança `TypeError`.
+   * `<scheme> 1*SP token68` credential of an `Authorization` header (RFC 9110 §11.4, RFC 6750 §2.1).
+   * `undefined` when absent or of another scheme (case-insensitive comparison, RFC 9110 §11.1).
+   * Of the requested scheme but malformed (empty, TAB, inner space, comma-joined list, CR/LF,
+   * above `MAX_LENGTH`) throws `JWTError` `INVALID_REQUEST`; an invalid scheme throws `TypeError`.
    */
   static parse(scheme: string, value: string | undefined): string | undefined {
     AuthChallenge.#scheme(scheme)
     if (value === undefined) return undefined
     const head = value.slice(0, scheme.length)
-    // Comparação sem caixa só em ASCII (RFC 9110 §11.1): `TOKEN` barra U+212A e afins antes do toLowerCase.
+    // Case-insensitive comparison in ASCII only (RFC 9110 §11.1): `TOKEN` blocks U+212A and friends before toLowerCase.
     if (!AuthChallenge.TOKEN.test(head) || head.toLowerCase() !== scheme.toLowerCase()) return undefined
     if (!AuthChallenge.BOUNDARY.test(value.slice(scheme.length))) return undefined
 
@@ -49,16 +49,16 @@ export class AuthChallenge {
   }
 
   /**
-   * Conteúdo de uma quoted-string: remove controles exceto HTAB (qdtext permite HTAB,
-   * RFC 9110 §5.6.4; CR/LF/NUL removidos evitam header injection) e escapa `\` e `"`.
-   * `String()` é guarda deliberada para chamadores JS que passem não-strings.
+   * Content of a quoted-string: removes controls except HTAB (qdtext allows HTAB,
+   * RFC 9110 §5.6.4; removing CR/LF/NUL prevents header injection) and escapes `\` and `"`.
+   * `String()` is a deliberate guard for JS callers that pass non-strings.
    */
   static quote(value: string): string {
     // eslint-disable-next-line no-control-regex
     return String(value).replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '').replace(/[\\"]/g, '\\$&')
   }
 
-  /** Desafio na forma `<scheme> <token68>` (ex.: `Negotiate abc==`); valor fora de token68 lança `TypeError`. */
+  /** Challenge in the `<scheme> <token68>` form (e.g. `Negotiate abc==`); a value outside token68 throws `TypeError`. */
   static token68(scheme: string, value: string): string {
     AuthChallenge.#scheme(scheme)
     if (!AuthChallenge.TOKEN68.test(value)) throw new TypeError(`Invalid token68: ${JSON.stringify(value)}`)
@@ -66,8 +66,8 @@ export class AuthChallenge {
   }
 
   /**
-   * Desafio seguro para header: não vazio/só espaços e sem controles exceto HTAB
-   * (field-value, RFC 9110 §5.5; mesmos caracteres que `quote()` remove e que o Node rejeita).
+   * Header-safe challenge: not empty/only spaces and no controls except HTAB
+   * (field-value, RFC 9110 §5.5; the same characters `quote()` removes and Node rejects).
    */
   static isSafe(value: string): boolean {
     // eslint-disable-next-line no-control-regex
@@ -75,8 +75,8 @@ export class AuthChallenge {
   }
 
   /**
-   * Monta o desafio na ordem de inserção dos parâmetros; valores `undefined` são omitidos.
-   * Esquema ou nome de parâmetro fora de `token` lança `TypeError`.
+   * Builds the challenge in parameter insertion order; `undefined` values are omitted.
+   * A scheme or parameter name outside `token` throws `TypeError`.
    */
   static build(scheme: string, params: Readonly<Record<string, string | undefined>> = {}): string {
     AuthChallenge.#scheme(scheme)

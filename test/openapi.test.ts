@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
-import { t } from '@caeljs/tsh'
+import { c } from 'kfg'
 import { z } from 'zod'
 import { AsterFlow } from '../core/src/index'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
@@ -9,13 +9,11 @@ import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Method, Middleware, Router, type AnyRouter } from '../packages/router/src/index'
+import { Method, Middleware, RouteInspector, Router, type AnyRouter, type MethodProps } from '../packages/router/src/index'
 import '@asterflow/multipart'
+import { jwtPlugin } from '@asterflow/jwt'
+import { csrfPlugin } from '@asterflow/csrf'
 import {
-  OpenApiBuilder,
-  OpenApiOptions,
-  OpenApiService,
-  ScalarPage,
   openapiPlugin,
   type JsonSchema,
   type OpenAPIObject,
@@ -23,7 +21,11 @@ import {
   type OpenApiRouteSource,
   type ParameterObject
 } from '../plugins/openapi/src/index'
-import defaultPlugin from '../plugins/openapi/src/index'
+import { OpenApiBuilder } from '../plugins/openapi/src/controllers/OpenApiBuilder'
+import { OpenApiOptions } from '../plugins/openapi/src/controllers/OpenApiOptions'
+import { OpenApiService } from '../plugins/openapi/src/controllers/OpenApiService'
+import { ScalarPage } from '../plugins/openapi/src/controllers/ScalarPage'
+import * as publicApi from '../plugins/openapi/src/index'
 
 afterEach(() => {
   mock.restore()
@@ -31,7 +33,7 @@ afterEach(() => {
 
 // ---------- helpers ----------
 
-/** O mínimo de um app para despachar requisições (aceita qualquer `AsterFlow`, sem casts). */
+/** The minimum of an app to dispatch requests (accepts any `AsterFlow`, no casts). */
 interface DispatchApp {
   driver: { dispatch<T>(request: AsterRequest, send: (response: AsterResponse) => T | Promise<T>): Promise<T | undefined> }
 }
@@ -44,7 +46,7 @@ async function listen(app: { listen(...args: never[]): unknown }): Promise<void>
   await Reflect.apply(app.listen, app, [{}])
 }
 
-/** App com o plugin, depois do `listen()` (como em produção). `warn` captura os avisos do build. */
+/** App with the plugin, after `listen()` (as in production). `warn` captures the build warnings. */
 async function makeApp(config?: OpenApiConfig, routes: AnyRouter[] = []) {
   const app = newApp().use(openapiPlugin, config)
   for (const route of routes) app.controller(route)
@@ -86,9 +88,11 @@ function build(routes: OpenApiRouteSource[], config: OpenApiConfig = {}, reserve
   return { doc, warnings: log.warnings, details: log.details }
 }
 
-/** Entrada mínima para o builder, a partir de um `Method` real. */
-function entry(route: { path: string, methods: readonly string[] } & OpenApiRouteSource['route'], path = route.path): OpenApiRouteSource {
-  return { path, methods: route.methods, route }
+/** Minimal builder input, from a real `Method`. */
+// Real route -> `OpenApiRouteSource` (`definition` is the live state, through `RouteInspector`).
+function entry(route: Method<MethodProps>, path?: string): OpenApiRouteSource {
+  const def = RouteInspector.inspect(route)
+  return { path: path ?? def.path, methods: def.methods, definition: def }
 }
 
 function collectRefs(value: unknown, refs: string[] = []): string[] {
@@ -102,14 +106,14 @@ function collectRefs(value: unknown, refs: string[] = []): string[] {
   return refs
 }
 
-/** Regras básicas do OpenAPI 3.1.1 verificadas em todo documento gerado. */
+/** Basic OpenAPI 3.1.1 rules checked on every generated document. */
 function assertOpenApi31(doc: OpenAPIObject): void {
   expect(doc.openapi).toMatch(/^3\.1\.\d+$/)
   expect(typeof doc.info.title).toBe('string')
   expect(typeof doc.info.version).toBe('string')
   expect(typeof doc.paths).toBe('object')
 
-  // Componentes: nomes válidos e todo `$ref` resolve.
+  // Components: valid names and every `$ref` resolves.
   const schemas = doc.components?.schemas ?? {}
   for (const name of Object.keys(schemas)) expect(name).toMatch(/^[a-zA-Z0-9._-]+$/)
   for (const ref of collectRefs(doc)) {
@@ -133,7 +137,7 @@ function assertOpenApi31(doc: OpenAPIObject): void {
     expect(skeletons.has(skeleton)).toBe(false)
     skeletons.add(skeleton)
     const templated = [...key.matchAll(/\{([^}]*)\}/g)].map((match) => match[1])
-    // Cada expressão do template é única (OAS 3.1 §4.8.2).
+    // Each template expression is unique (OAS 3.1 §4.8.2).
     expect(new Set(templated).size).toBe(templated.length)
 
     for (const operation of Object.values(item)) {
@@ -188,7 +192,7 @@ describe('openapi plugin: serving', () => {
     expect(doc.info).toEqual({ title: 'AsterFlow API', version: '1.0.0' })
     expect(Object.keys(doc.paths)).toEqual(['/hello'])
     expect(doc.paths['/hello']?.get?.responses).toEqual({ '200': { description: 'Successful response' } })
-    expect(defaultPlugin).toBe(openapiPlugin)
+    expect(publicApi.default).toBe(openapiPlugin)
   })
 
   test('HEAD has the GET headers and an empty body; query string and trailing slash are served; POST falls through', async () => {
@@ -232,7 +236,7 @@ describe('openapi plugin: serving', () => {
     const docs = await fetchApp(app, '/docs')
     expect((await fetchApp(app, '/docs', 'GET', { 'if-none-match': docs.headers.get('etag') as string })).status).toBe(304)
 
-    // Novas rotas mudam o documento e o ETag.
+    // New routes change the document and the ETag.
     app.controller(new Method({ path: '/new' }).handler(ok))
     const changed = await fetchApp(app, '/openapi.json', 'GET', { 'if-none-match': etag })
     expect(changed.status).toBe(200)
@@ -246,7 +250,7 @@ describe('openapi plugin: serving', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(response.headers.get('referrer-policy')).toBe('no-referrer')
     expect(response.headers.get('cache-control')).toBe('no-cache')
-    // A URL exata do script (não a origem do jsDelivr inteira) e o hash do SRI.
+    // The exact script URL (not the whole jsDelivr origin) and the SRI hash.
     expect(response.headers.get('content-security-policy')).toBe(
       `script-src ${OpenApiOptions.SCALAR_CDN} '${OpenApiOptions.SCALAR_INTEGRITY}' ${app.openapi.cspHash()}; object-src 'none'; base-uri 'none'`
     )
@@ -283,7 +287,7 @@ describe('openapi plugin: serving', () => {
     expect(html).toContain('"theme":"\\u003c/script\\u003e\\u003cb\\u003e"')
     expect(html).toContain('"url":"/api/spec.json"')
     expect(html).not.toContain('</script><b>')
-    // CDN relativo: a CSP usa 'self'.
+    // Relative CDN: the CSP uses 'self'.
     expect(app.openapi.contentSecurityPolicy()).toBe(`script-src 'self' ${app.openapi.cspHash()}; object-src 'none'; base-uri 'none'`)
     expect((await fetchApp(app, '/docs')).status).toBe(404)
   })
@@ -308,15 +312,15 @@ describe('openapi plugin: serving', () => {
     expect(first.headers.get('content-security-policy')).toContain('\'nonce-n1-5\'')
     expect(await second.text()).toContain('nonce="n2-5"')
     expect(second.headers.get('content-security-policy')).toContain('\'nonce-n2-5\'')
-    // Nonce por requisição: sem ETag (nunca casaria) e `no-store` (CSP3 §8.2).
+    // Per-request nonce: no ETag (it would never match) and `no-store` (CSP3 §8.2).
     expect(first.headers.get('etag')).toBeNull()
     expect(first.headers.get('cache-control')).toBe('no-store')
     expect((await fetchApp(app, '/docs', 'GET', { 'if-none-match': '*' })).status).toBe(200)
-    // HEAD: mesmo tamanho do GET com nonce.
+    // HEAD: same size as the GET with nonce.
     const head = await fetchApp(app, '/docs', 'HEAD')
     expect(head.headers.get('content-length')).toBe(String(Buffer.byteLength(html)))
     expect(head.headers.get('cache-control')).toBe('no-store')
-    // Sem nonce explícito: HTML cacheado sem nonce.
+    // No explicit nonce: cached HTML without nonce.
     expect(app.openapi.html()).not.toContain('nonce=')
   })
 
@@ -404,7 +408,7 @@ describe('openapi plugin: serving', () => {
     const { app, warn } = await makeApp({ enabled: false }, [shadow])
     expect(await (await fetchApp(app, '/openapi.json')).json()).toEqual({ real: true })
     expect((await fetchApp(app, '/docs')).status).toBe(404)
-    // Nada é sombreado: a rota real continua no documento.
+    // Nothing is shadowed: the real route stays in the document.
     expect(Object.keys(app.openapi.document().paths)).toEqual(['/openapi.json'])
     expect(warn).not.toHaveBeenCalled()
   })
@@ -446,7 +450,7 @@ describe('openapi plugin: serving', () => {
     const log = logger()
     const same = new OpenApiService({ routes: () => [] }, { jsonPath: '/spec', docsPath: '/spec/' }, log)
     expect(() => same.html()).toThrow()
-    // O JSON vence: a página de docs no mesmo path fica desativada.
+    // The JSON wins: the docs page on the same path is disabled.
     const spec = (await same.handle(makeRequest('/spec'), new AsterResponse()))!.toResponse()
     expect(spec.status).toBe(200)
     expect(spec.headers.get('content-type')).toBe('application/json; charset=utf-8')
@@ -501,14 +505,15 @@ describe('openapi plugin: serving', () => {
 
   test('the service is stored on the plugin context without leaking to handlers', async () => {
     let seen: Record<PropertyKey, unknown> = {}
-    // O core passa o contexto mesclado dos plugins em `plugins` (não tipado no handler).
+    // The core passes the merged plugin context in `plugins` (not typed in the handler).
     const probe = new Method({ path: '/ctx' }).handler((args) => {
       seen = (args as unknown as { plugins: Record<PropertyKey, unknown> }).plugins
       return args.response.success({ ok: true })
     })
     const { app } = await makeApp({ info: { title: 'Ctx' } }, [probe])
     await fetchApp(app, '/ctx')
-    expect(seen.info).toEqual({ title: 'Ctx' })
+    expect(seen.info).toBeUndefined()
+    expect(app.plugin(publicApi.openapiPlugin)?.info).toEqual({ title: 'Ctx' })
     expect(OpenApiService.CONTEXT_KEY in seen).toBe(false)
     expect(Object.keys(seen)).not.toContain('jsonPath')
   })
@@ -533,7 +538,7 @@ describe('openapi plugin: config and cache', () => {
     expect(doc.components?.securitySchemes).toEqual({ bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } })
     expect(doc.security).toEqual([{ bearer: [] }])
     expect((await docOf(other)).info).toEqual({ title: 'AsterFlow API', version: '9.9.9' })
-    expect(OpenApiOptions.DEFAULTS).toEqual({ enabled: true, jsonPath: '/openapi.json', docsPath: '/docs', errorResponses: true })
+    expect(OpenApiOptions.DEFAULTS).toEqual({ enabled: true, jsonPath: '/openapi.json', docsPath: '/docs', errorResponses: true, autoSecurity: true })
   })
 
   test('document is cached, rebuilt on new routes and on invalidate', async () => {
@@ -560,7 +565,7 @@ describe('openapi plugin: config and cache', () => {
     const route = new Method({ path: '/a' }).openapi({ summary: 'Before' }).handler(ok)
     const { app } = await makeApp(undefined, [route])
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('Before')
-    route.extensions.openapi = { summary: 'After' }
+    RouteInspector.inspect(route).extensions.openapi = { summary: 'After' }
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('Before')
     app.openapi.invalidate()
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('After')
@@ -588,10 +593,10 @@ describe('openapi plugin: config and cache', () => {
     const bad = {
       path: '/bad',
       methods: ['get'],
-      get route(): OpenApiRouteSource['route'] {
+      get definition(): OpenApiRouteSource['definition'] {
         calls += 1
         if (broken) throw new Error('route exploded')
-        return good.route
+        return good.definition
       }
     } satisfies OpenApiRouteSource
     const routes: OpenApiRouteSource[] = [bad]
@@ -601,7 +606,7 @@ describe('openapi plugin: config and cache', () => {
     expect(calls).toBe(1)
     expect(log.warnings).toEqual(['OpenAPI document build failed; cached until routes change or invalidate()'])
 
-    // Rotas novas: tenta de novo.
+    // New routes: tries again.
     routes.push(good)
     expect(() => service.document()).toThrow('route exploded')
     expect(calls).toBe(2)
@@ -654,9 +659,10 @@ describe('openapi plugin: config and cache', () => {
 
   test('the route extension stores metadata and keeps the chain', () => {
     const builder = new Method({ path: '/a' })
-    expect(builder.openapi({ summary: 'A' })).toBe(builder)
+    builder.openapi({ summary: 'A' })
+    expect(RouteInspector.inspect(builder).extensions.openapi).toBeUndefined()
     const route = builder.openapi({ summary: 'B' }).handler(ok)
-    expect(route.extensions.openapi).toEqual({ summary: 'B' })
+    expect(RouteInspector.inspect(route).extensions.openapi).toEqual({ summary: 'B' })
   })
 })
 
@@ -738,7 +744,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('non-object query/headers schemas are ignored', () => {
-    const route = new Method({ path: '/a' }).openapi({ query: z.string(), headers: t.object({}) }).handler(ok)
+    const route = new Method({ path: '/a' }).openapi({ query: z.string(), headers: c.object({}) }).handler(ok)
     const { doc, warnings } = build([entry(route)])
     expect(doc.paths['/a']?.get?.parameters).toBeUndefined()
     expect(warnings).toEqual(['OpenAPI parameters schema must be an object; ignored'])
@@ -756,22 +762,9 @@ describe('OpenApiBuilder: operations', () => {
     expect(doc.tags).toBeUndefined()
   })
 
-  test('query templates in the route path become parameters; template problems are logged', () => {
+  test('query templates in the route path become parameters', () => {
     const route = new Method({ path: '/s?page.number=1' }).handler(ok)
     expect(build([entry(route)]).doc.paths['/s']?.get?.parameters).toEqual([{ name: 'page', in: 'query', required: false, schema: { type: 'number', default: 1 } }])
-
-    const bad = new Method({ path: '/a/:id/b/:id?page.number=abc' }).handler(ok)
-    const { doc, warnings, details } = build([entry(bad)])
-    expect(doc.paths['/a/{id}/b/{id2}']?.get?.parameters).toEqual([
-      { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-      { name: 'id2', in: 'path', required: true, schema: { type: 'string' } },
-      { name: 'page', in: 'query', required: false, schema: { type: 'number' } }
-    ])
-    expect(warnings).toEqual(['OpenAPI route template', 'OpenAPI route template'])
-    expect(details).toEqual([
-      { Route: '/a/:id/b/:id?page.number=abc', Reason: 'Repeated path parameter "id" renamed to "id2"' },
-      { Route: '/a/:id/b/:id?page.number=abc', Reason: 'Query default of "page" is not a number; omitted' }
-    ])
   })
 
   test('responses', () => {
@@ -779,7 +772,7 @@ describe('OpenApiBuilder: operations', () => {
       .openapi({
         responses: {
           200: z.object({ id: z.number() }),
-          201: { description: 'Created', schema: t.string(), contentType: 'text/plain', headers: { 'x-id': { schema: { type: 'string' } } } },
+          201: { description: 'Created', schema: c.string(), contentType: 'text/plain', headers: { 'x-id': { schema: { type: 'string' } } } },
           202: { schema: { type: 'string', format: 'uuid' } },
           '4XX': { description: 'Client error' },
           404: {},
@@ -863,13 +856,11 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('multipart routes (extension data shape)', () => {
-    const withSchema = new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) })
-      .extend({ multipart: { avatar: { required: true }, title: { required: true } } })
+    const withSchema = RouteInspector.extend(new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true }, title: { required: true } } })
       .handler(ok)
-    const withoutSchema = new Method({ path: '/docs-up', methods: ['post'] })
-      .extend({ multipart: { docs: { multiple: true } } })
+    const withoutSchema = RouteInspector.extend(new Method({ path: '/docs-up', methods: ['post'] }), { multipart: { docs: { multiple: true } } })
       .handler(ok)
-    const requiredOnly = new Method({ path: '/req-up', methods: ['post'] }).extend({ multipart: { file: { required: true } } }).handler(ok)
+    const requiredOnly = RouteInspector.extend(new Method({ path: '/req-up', methods: ['post'] }), { multipart: { file: { required: true } } }).handler(ok)
     const { doc } = build([entry(withSchema), entry(withoutSchema), entry(requiredOnly)])
     const file = { type: 'string', contentMediaType: 'application/octet-stream' }
     expect(doc.paths['/up']?.post?.requestBody).toEqual({
@@ -897,8 +888,7 @@ describe('OpenApiBuilder: operations', () => {
 
   test('a shared object returned by convertSchema is not mutated', () => {
     const shared: JsonSchema = { type: 'object', properties: { title: { type: 'string' } } }
-    const route = new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) })
-      .extend({ multipart: { avatar: { required: true } } })
+    const route = RouteInspector.extend(new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true } } })
       .handler(ok)
     const { doc } = build([entry(route)], { convertSchema: () => shared })
     expect(shared).toEqual({ type: 'object', properties: { title: { type: 'string' } } })
@@ -933,7 +923,23 @@ describe('OpenApiBuilder: operations', () => {
   })
 })
 
+describe('package surface', () => {
+  test('only the plugin is a value export: the builder, the converter and the page are internal', () => {
+    expect(Object.keys(publicApi).sort()).toEqual(['default', 'openapiPlugin'])
+  })
+})
+
 describe('OpenApiBuilder: paths and ids', () => {
+  test('every documented path answers: none of them is a 404', async () => {
+    const templates = ['/a/:~x', '/b/[~x]', '/c/[[...x]]', '/d/:id.number', '/e/[...rest]', '/f/*', '/g']
+    const { app } = await makeApp({}, templates.map((path) => new Method({ path }).handler(ok)))
+    const documented = Object.keys(app.openapi.document().paths)
+    expect(documented).toEqual(['/a/{x}', '/b/{x}', '/c', '/c/{x}', '/d/{id}', '/e/{rest}', '/f/{wildcard}', '/g'])
+    for (const path of documented) {
+      expect([path, (await fetchApp(app, path.replace(/\{\w+\}/g, '1'))).status]).toEqual([path, 200])
+    }
+  })
+
   test('all expansion does not overwrite explicit methods', () => {
     const explicit = new Method({ path: '/x', methods: ['post'], name: 'explicit' }).handler(ok)
     const all = new Method({ path: '/x', methods: ['all'], name: 'all' }).handler(ok)
@@ -990,14 +996,14 @@ describe('OpenApiBuilder: paths and ids', () => {
     expect(warnings).toEqual(['OpenAPI paths with the same shape were merged'])
   })
 
-  test('operationIds: generation, optional variants and duplicates', () => {
+  test('operationIds: generation, optional catch-all variants and duplicates', () => {
     const routes = [
       new Method({ path: '/' }).handler(ok),
-      new Method({ path: '/u/:id/:~x' }).handler(ok),
+      new Method({ path: '/u/:id/[[...x]]' }).handler(ok),
       new Method({ path: '/pet-store/[...rest]' }).handler(ok),
       new Method({ path: '/a' }).openapi({ operationId: 'same' }).handler(ok),
       new Method({ path: '/b' }).openapi({ operationId: 'same' }).handler(ok),
-      new Method({ path: '/c/:~o' }).openapi({ operationId: 'opt' }).handler(ok)
+      new Method({ path: '/c/[[...o]]' }).openapi({ operationId: 'opt' }).handler(ok)
     ].map((route) => entry(route))
     const { doc, warnings } = build(routes)
     expect(doc.paths['/']?.get?.operationId).toBe('getRoot')
@@ -1076,5 +1082,65 @@ describe('ScalarPage and OpenApiOptions helpers', () => {
     expect(resolved.docs.integrity).toBe(OpenApiOptions.SCALAR_INTEGRITY)
     expect(OpenApiOptions.resolve({ docs: { cdn: 'https://x/s.js' } }).docs.integrity).toBe(false)
     expect(OpenApiOptions.resolve({ docs: { integrity: false } }).docs.integrity).toBe(false)
+  })
+})
+
+// ---------- automatic documentation (no `.openapi()`) ----------
+
+describe('openapi plugin: every route documented without .openapi()', () => {
+  const ok = () => new AsterResponse().send('ok')
+  /** Route in the new style, with the path coming from outside (as `@asterflow/fs` does). */
+  function mounted<R extends Method<MethodProps>>(route: R, path: string): R {
+    RouteInspector.mount(route, path)
+    return route
+  }
+
+  test('path, verb, path params, body, security and CSRF header are inferred', async () => {
+    const user = mounted(new Method().type(Method.POST).jwt({ scopes: ['users:write'] }).csrf({}).schema(z.object({ name: z.string() })).handler(ok), '/users/[id]')
+    const list = mounted(new Method().type(Method.GET).handler(ok), '/users')
+    const app = newApp()
+      .use(jwtPlugin, { secret: 'a'.repeat(32) })
+      .use(csrfPlugin, { secrets: ['b'.repeat(32)] })
+      .use(openapiPlugin, {})
+      .controller(user)
+      .controller(list)
+    await listen(app)
+    const doc = await docOf(app)
+
+    const post = doc.paths['/users/{id}']?.post
+    expect(post?.parameters?.find((parameter) => parameter.in === 'path')?.name).toBe('id')
+    expect(post?.parameters?.find((parameter) => parameter.in === 'header')?.name).toBe('X-CSRF-Token')
+    expect(post?.requestBody?.content['application/json']?.schema).toEqual({ type: 'object', properties: { name: { type: 'string' } }, required: ['name'] })
+    expect(post?.security).toEqual([{ bearerAuth: ['users:write'] }])
+    expect(doc.components?.securitySchemes?.bearerAuth).toEqual({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' })
+    expect(doc.paths['/users']?.get?.operationId).toBe('getUsers')
+    expect(doc.paths['/users']?.get?.security).toBeUndefined()
+  })
+
+  test('.openapi() only enriches; hide removes; explicit security wins', () => {
+    const route = new Method({ path: '/a', methods: ['get'] }).jwt().openapi({ summary: 'A', tags: ['x'] }).handler(ok)
+    const open = new Method({ path: '/b', methods: ['get'] }).jwt().openapi({ security: [] }).handler(ok)
+    const hidden = new Method({ path: '/c', methods: ['get'] }).openapi({ hide: true }).handler(ok)
+    const { doc } = build([entry(route), entry(open), entry(hidden)])
+    expect(doc.paths['/a']?.get).toMatchObject({ summary: 'A', tags: ['x'], security: [{ bearerAuth: [] }] })
+    expect(doc.paths['/b']?.get?.security).toEqual([])
+    expect(doc.paths['/c']).toBeUndefined()
+  })
+
+  test('auth strategies, optional guards, declared schemes, csrf(false) and autoSecurity: false', () => {
+    const auth = (options: object) => RouteInspector.extend(new Method({ path: '/auth', methods: ['post'] }), { auth: options, csrf: { header: 'X-Token' } }).handler(ok)
+    const schemes = { session: { type: 'apiKey', in: 'cookie', name: 'sid' }, bearerAuth: { type: 'http', scheme: 'bearer' } } as const
+    const both = RouteInspector.extend(new Method({ path: '/both', methods: ['get'] }), { jwt: { optional: true }, auth: {}, csrf: false }).handler(ok)
+    const { doc } = build([entry(auth({ strategies: ['session', 'unknown'], scopes: ['s'] })), entry(both)], { securitySchemes: { ...schemes } })
+    expect(doc.paths['/auth']?.post?.security).toEqual([{ session: ['s'] }])
+    expect(doc.paths['/auth']?.post?.parameters?.[0]?.name).toBe('X-Token')
+    expect(doc.paths['/both']?.get?.security).toEqual([{ bearerAuth: [] }, {}])
+    expect(doc.paths['/both']?.get?.parameters).toBeUndefined()
+    expect(doc.components?.securitySchemes?.bearerAuth).toEqual({ type: 'http', scheme: 'bearer' })
+
+    const off = build([entry(auth({}))], { autoSecurity: false }).doc
+    expect(off.paths['/auth']?.post?.security).toBeUndefined()
+    expect(off.paths['/auth']?.post?.parameters).toBeUndefined()
+    expect(off.components).toBeUndefined()
   })
 })

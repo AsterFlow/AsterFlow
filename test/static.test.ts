@@ -2,12 +2,11 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import express from 'express'
 import fastify from 'fastify'
 import { readdir } from 'node:fs/promises'
-import { mkdir, mkdtemp, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, rename, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import os from 'node:os'
 import path from 'node:path'
-import { existsSync } from 'node:fs'
+import { existsSync, readlinkSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
@@ -15,28 +14,25 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
-import defaultExport, {
-  DEFAULT_CONFIG,
-  MimeTypes,
-  StaticConditional,
-  StaticError,
-  StaticFile,
-  StaticRange,
-  StaticServer,
-  staticPlugin,
-  type StaticConfig
-} from '../plugins/static/src/index'
+import defaultExport, * as staticModule from '../plugins/static/src/index'
+import { StaticConditional } from '../plugins/static/src/controllers/StaticConditional'
+import { StaticContentType } from '../plugins/static/src/controllers/StaticContentType'
+import { StaticFile } from '../plugins/static/src/controllers/StaticFile'
+import { StaticRange } from '../plugins/static/src/controllers/StaticRange'
+import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
+import { StaticError, staticPlugin, type StaticConfig } from '../plugins/static/src/index'
+import { tempDir } from './helpers/temp-dir'
 
 let base: string
 let root: string
 const MTIME = new Date('2024-01-02T03:04:05.000Z')
 const SECRET = 'TOP-SECRET-OUTSIDE'
-// Silencia os avisos do beforeInitialize; os testes dedicados verificam as chamadas.
+// Silences the beforeInitialize warnings; the dedicated tests check the calls.
 let warn: ReturnType<typeof spyOn<Logger, 'warn'>>
 
 beforeAll(async () => {
   warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {})
-  base = await mkdtemp(path.join(os.tmpdir(), 'aster-static-'))
+  base = tempDir('aster-static-')
   root = path.join(base, 'public')
   await mkdir(path.join(root, 'dir'), { recursive: true })
   await mkdir(path.join(root, 'empty-dir'))
@@ -57,7 +53,7 @@ beforeAll(async () => {
     'only.css': 'x'
   }
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(root, name), content)
-  // `only.css.br` é um diretório: nunca é escolhido como variante.
+  // `only.css.br` is a directory: it is never chosen as a variant.
   await mkdir(path.join(root, 'only.css.br'))
   await writeFile(path.join(base, 'outside-secret.txt'), SECRET)
   await symlink(path.join(base, 'outside-secret.txt'), path.join(root, 'out'))
@@ -65,10 +61,7 @@ beforeAll(async () => {
   for (const name of Object.keys(files)) await utimes(path.join(root, name), MTIME, MTIME)
 })
 
-afterAll(async () => {
-  warn.mockRestore()
-  await rm(base, { recursive: true, force: true })
-})
+afterAll(() => { warn.mockRestore() })
 
 
 function makeApp(config: Partial<StaticConfig>, ...routes: Method<any>[]) {
@@ -84,17 +77,17 @@ async function ready(config: Partial<StaticConfig> = {}, ...routes: Method<any>[
   return app
 }
 
-/** Request da classe efetiva do app (com mixins). O `raw` é irrelevante: os getters são injetados. */
+/** Request of the app's effective class (with mixins). The `raw` is irrelevant: the getters are injected. */
 function makeRequest(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const Ctor = app.classes.get(Request)
-  // Único cast: o `raw` do runtime não é usado, os getters abaixo substituem a leitura dele.
+  // Only cast: the runtime `raw` is not used, the getters below replace reading it.
   return new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getPathname: () => url })
 }
 
 async function call(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const request = makeRequest(app, url, headers, method)
   const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
-  // dispatch devolve `T | undefined`: estreita sem cast (uma regressão no tipo falha aqui).
+  // dispatch returns `T | undefined`: narrows without a cast (a type regression fails here).
   if (!(response instanceof AsterResponse)) throw new Error(`dispatch returned no response for ${url}`)
   const web = response.toResponse({ method })
   const bytes = new Uint8Array(await web.arrayBuffer())
@@ -135,7 +128,7 @@ describe('basic serving', () => {
 
   test('HEAD has headers and no body', async () => {
     const res = await call(app, '/a.txt', { range: 'bytes=0-1' }, 'HEAD')
-    // HEAD segue o mesmo caminho do GET (RFC 9110 §9.3.2): Range dá 206, sem corpo.
+    // HEAD follows the same path as GET (RFC 9110 §9.3.2): Range gives 206, no body.
     expect(res.status).toBe(206)
     expect(res.text).toBe('')
     expect(res.header('content-range')).toBe('bytes 0-1/10')
@@ -162,9 +155,9 @@ describe('basic serving', () => {
     expect(redirect.status).toBe(301)
     expect(redirect.header('location')).toBe('/dir/?q=1')
     expect((await call(app, '/empty-dir/')).status).toBe(404)
-    // Diretório sem índice: nada de 301 para uma URL que daria 404.
+    // Directory without an index: no 301 to a URL that would give 404.
     expect((await call(app, '/empty-dir')).status).toBe(404)
-    // `//evil.com` nunca vira um Location protocol-relative.
+    // `//evil.com` never becomes a protocol-relative Location.
     const open = await call(app, '//evil.com')
     expect(open.status).toBe(404)
     expect((await call(app, '/a.txt/')).status).toBe(404)
@@ -207,7 +200,7 @@ describe('prefix and options', () => {
     expect(res.header('cache-control')).toBe('public, max-age=3600, immutable')
     expect(res.header('x-static')).toBe('1')
     expect(seen).toEqual(['a.txt:10'])
-    // setHeaders também chega ao 304 (RFC 9110 §15.4.5).
+    // setHeaders also reaches the 304 (RFC 9110 §15.4.5).
     const notModified = await call(app, '/a.txt', { 'if-none-match': res.header('etag')! })
     expect(notModified.status).toBe(304)
     expect(notModified.header('x-static')).toBe('1')
@@ -243,7 +236,7 @@ describe('prefix and options', () => {
     const app = await ready({ fallthrough: false }, new Method({ path: '/api', methods: ['post'] }).handler(({ response }) => response.success({ api: true })))
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('fallthrough'), expect.anything())
-    // Uma rota casada sempre vence o 404/405 do plugin.
+    // A matched route always wins over the plugin's 404/405.
     expect((await call(app, '/api', {}, 'POST')).text).toBe('{"api":true}')
     const missing = await call(app, '/nope.txt')
     expect(missing.status).toBe(404)
@@ -263,7 +256,7 @@ describe('prefix and options', () => {
     expect(res.status).toBe(200)
     expect(res.text).toBe('{"dashboard":true}')
     expect((await call(app, '/other', { accept: 'text/html' })).text).toBe('<h1>home</h1>')
-    // Arquivo existente ainda vence uma rota de mesmo caminho (documentado no README).
+    // An existing file still wins over a route with the same path (documented in the README).
     const shadow = await ready({}, new Method({ path: '/a.txt' }).handler(({ response }) => response.success({ route: true })))
     expect((await call(shadow, '/a.txt')).text).toBe('0123456789')
   })
@@ -280,7 +273,7 @@ describe('prefix and options', () => {
     const res = await call(app, '/deep/link', { accept: 'text/html,*/*' })
     expect(res.status).toBe(200)
     expect(res.text).toBe('<h1>home</h1>')
-    // O shell HTML do fallback nunca herda o `immutable` dos assets.
+    // The fallback HTML shell never inherits the assets' `immutable`.
     expect(res.header('cache-control')).toBe('no-cache')
     expect((await call(app, '/index.html')).header('cache-control')).toBe('public, max-age=31536000, immutable')
     const head = await call(app, '/deep/link', { accept: 'text/html' }, 'HEAD')
@@ -302,7 +295,7 @@ describe('prefix and options', () => {
   })
 })
 
-// Só o duplo encoding decodifica para um segmento literal válido (miss); o resto é 400.
+// Only double encoding decodes to a valid literal segment (miss); the rest is 400.
 const MISS_PATHS = new Set(['/%252e%252e/outside-secret.txt'])
 
 describe('security', () => {
@@ -335,7 +328,7 @@ describe('security', () => {
   test('dotfiles policy', async () => {
     expect((await call(await ready(), '/.env')).status).toBe(404)
     expect((await call(await ready({ dotfiles: 'deny' }), '/.env')).status).toBe(403)
-    // Rota casada: nem o 403 de dotfile nem o 301 de diretório passam por cima dela.
+    // Matched route: neither the dotfile 403 nor the directory 301 override it.
     const routedApp = await ready({ dotfiles: 'deny' },
       new Method({ path: '/.well-known/x' }).handler(({ response }) => response.success({ wellKnown: true })),
       new Method({ path: '/dir' }).handler(({ response }) => response.success({ dirRoute: true })))
@@ -377,7 +370,7 @@ describe('conditional requests', () => {
       expect(res.header('content-length')).toBeNull()
     }
     expect((await call(app, '/a.txt', { 'if-none-match': '"stale"' })).status).toBe(200)
-    // If-None-Match tem precedência sobre If-Modified-Since.
+    // If-None-Match takes precedence over If-Modified-Since.
     expect((await call(app, '/a.txt', { 'if-none-match': '"stale"', 'if-modified-since': MTIME.toUTCString() })).status).toBe(200)
   })
 
@@ -399,13 +392,13 @@ describe('conditional requests', () => {
     const failed = await call(strongApp, '/a.txt', { 'if-match': '"x"' })
     expect(failed.status).toBe(412)
     expect(JSON.parse(failed.text).code).toBe('PRECONDITION_FAILED')
-    // Comparação forte: um ETag fraco nunca satisfaz If-Match.
+    // Strong comparison: a weak ETag never satisfies If-Match.
     expect((await call(app, '/a.txt', { 'if-match': etag })).status).toBe(412)
     expect((await call(await ready({ etag: false }), '/a.txt', { 'if-match': '"x"' })).status).toBe(412)
     expect((await call(app, '/a.txt', { 'if-unmodified-since': new Date(MTIME.getTime() - 5000).toUTCString() })).status).toBe(412)
     expect((await call(app, '/a.txt', { 'if-unmodified-since': MTIME.toUTCString() })).status).toBe(200)
     expect((await call(app, '/a.txt', { 'if-unmodified-since': 'garbage' })).status).toBe(200)
-    // If-Match presente: If-Unmodified-Since é ignorado.
+    // If-Match present: If-Unmodified-Since is ignored.
     expect((await call(app, '/a.txt', { 'if-match': '*', 'if-unmodified-since': new Date(0).toUTCString() })).status).toBe(200)
   })
 
@@ -431,7 +424,7 @@ describe('conditional requests', () => {
     expect(StaticConditional.ifRangeMatches('"a"', { etag: '"a"', mtime: MTIME })).toBe(true)
     expect(StaticConditional.ifRangeMatches('W/"a"', { etag: 'W/"a"', mtime: MTIME })).toBe(false)
     expect(StaticConditional.ifRangeMatches(MTIME.toUTCString(), v)).toBe(true)
-    // Last-Modified fraco (< 1 s) ou não enviado: a forma de data nunca casa.
+    // Weak Last-Modified (< 1 s) or not sent: the date form never matches.
     const now = new Date(Math.floor(Date.now() / 1000) * 1000)
     expect(StaticConditional.ifRangeMatches(now.toUTCString(), { mtime: now })).toBe(false)
     expect(StaticConditional.ifRangeMatches(MTIME.toUTCString(), {})).toBe(false)
@@ -451,7 +444,7 @@ describe('range requests', () => {
     expect(StaticRange.parse('bytes=2-99', 10)).toEqual({ type: 'range', start: 2, end: 9 })
     expect(StaticRange.parse('bytes=-3', 10)).toEqual({ type: 'range', start: 7, end: 9 })
     expect(StaticRange.parse('bytes=-30', 10)).toEqual({ type: 'range', start: 0, end: 9 })
-    // Dígitos além de MAX_SAFE_INTEGER: first-pos enorme é insatisfazível; last-pos enorme é limitado a size-1.
+    // Digits beyond MAX_SAFE_INTEGER: a huge first-pos is unsatisfiable; a huge last-pos is capped at size-1.
     expect(StaticRange.parse('bytes=99999999999999999999-', 10)).toEqual({ type: 'unsatisfiable' })
     expect(StaticRange.parse('bytes=2-99999999999999999999', 10)).toEqual({ type: 'range', start: 2, end: 9 })
     expect(StaticRange.parse('bytes=-0', 10)).toEqual({ type: 'unsatisfiable' })
@@ -482,13 +475,13 @@ describe('range requests', () => {
 
   test('If-Range', async () => {
     const etag = (await call(app, '/a.txt')).header('etag')!
-    // ETag fraco (padrão) nunca casa com If-Range: só a forma de data funciona.
+    // A weak ETag (default) never matches If-Range: only the date form works.
     expect((await call(app, '/a.txt', { range: 'bytes=0-1', 'if-range': etag })).status).toBe(200)
     const strongApp = await ready({ etag: 'strong' })
     const strong = (await call(strongApp, '/a.txt')).header('etag')!
     expect((await call(strongApp, '/a.txt', { range: 'bytes=0-1', 'if-range': strong })).status).toBe(206)
     expect((await call(strongApp, '/a.txt', { range: 'bytes=0-1', 'if-range': '"other"' })).status).toBe(200)
-    // If-Range que não casa: o 416 vira o 200 completo.
+    // Non-matching If-Range: the 416 becomes the full 200.
     const full = await call(app, '/a.txt', { range: 'bytes=20-', 'if-range': new Date(0).toUTCString() })
     expect(full.status).toBe(200)
     expect(full.text).toBe('0123456789')
@@ -505,11 +498,11 @@ describe('range requests', () => {
     try {
       const app = await ready()
       const request = makeRequest(app, '/gone.txt', {})
-      // Trocado (outro inode): nunca serve o arquivo novo.
+      // Replaced (another inode): never serves the new file.
       await writeFile(`${file}.tmp`, 'new')
       await rename(`${file}.tmp`, file)
       expect(await server.handle(request, new (app.classes.get(AsterResponse))())).toBeUndefined()
-      // Removido: miss limpo (fallthrough) em vez de erro no meio do stream.
+      // Removed: clean miss (fallthrough) instead of an error mid-stream.
       await unlink(file)
       expect(await server.handle(request, new (app.classes.get(AsterResponse))())).toBeUndefined()
     } finally {
@@ -520,7 +513,15 @@ describe('range requests', () => {
   test.skipIf(!existsSync('/proc/self/fd'))('file descriptors are closed on every path', async () => {
     const strongApp = await ready({ etag: 'strong' })
     const tag = (await call(app, '/a.txt')).header('etag')!
-    const count = async () => (await readdir('/proc/self/fd')).length
+    // Only files of the root: the sockets that the test client keeps open are not the plugin's.
+    const isServed = (fd: string): boolean => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`).startsWith(root)
+      } catch {
+        return false // Closed since the listing.
+      }
+    }
+    const count = async () => (await readdir('/proc/self/fd')).filter(isServed).length
     const batch = async () => {
       await call(app, '/a.txt', { 'if-none-match': tag })
       await call(strongApp, '/a.txt', { 'if-match': '"x"' })
@@ -529,10 +530,8 @@ describe('range requests', () => {
       await call(app, '/a.txt', { range: 'bytes=1-2' })
       await call(app, '/a.txt', {}, 'HEAD')
     }
-    await batch()
-    const before = await count()
     for (let i = 0; i < 20; i++) await batch()
-    // Corpo cancelado num servidor real: o ReadStream fecha o fd no abort.
+    // Body cancelled on a real server: the ReadStream closes the fd on abort.
     const real = new AsterFlow({ driver: adapters.node }).use(staticPlugin, { root })
     await real.listen({ port: 0, host: '127.0.0.1' })
     try {
@@ -543,9 +542,9 @@ describe('range requests', () => {
     } finally {
       await real.close()
     }
-    // Espera por polling (não um sleep fixo) os ReadStreams cancelados fecharem os fds.
-    for (let i = 0; i < 100 && (await count()) > before; i++) await Bun.sleep(10)
-    expect(await count()).toBeLessThanOrEqual(before)
+    // Waits by polling (not a fixed sleep) for the cancelled ReadStreams to close the fds.
+    for (let i = 0; i < 100 && (await count()) > 0; i++) await Bun.sleep(10)
+    expect(await count()).toBe(0)
   })
 })
 
@@ -576,8 +575,6 @@ describe('precompressed', () => {
     const gzOnly = await ready({ precompressed: ['gzip'], setHeaders: () => {} })
     expect((await call(gzOnly, '/a.txt', { 'accept-encoding': 'br, gzip' })).header('content-encoding')).toBe('gzip')
     expect((await call(await ready(), '/a.txt', { 'accept-encoding': 'br' })).header('content-encoding')).toBeNull()
-    expect(StaticServer.acceptsEncoding(StaticServer.parseAcceptEncoding(undefined), 'br')).toBe(false)
-    expect(StaticServer.acceptsEncoding(StaticServer.parseAcceptEncoding('br;q=0, br, *'), 'br')).toBe(false)
   })
 
   test('conditional and range requests on a variant', async () => {
@@ -592,7 +589,7 @@ describe('precompressed', () => {
     const strong = (await call(strongApp, '/a.txt', { 'accept-encoding': 'br' })).header('etag')!
     expect(strong).toEndWith('-br"')
     expect((await call(strongApp, '/a.txt', { 'accept-encoding': 'br', range: 'bytes=0-1', 'if-range': strong })).text).toBe('BR')
-    // A tag forte da variante não vale para a representação sem codificação.
+    // The variant's strong tag does not apply to the unencoded representation.
     expect((await call(strongApp, '/a.txt', { 'if-match': strong })).status).toBe(412)
     const head = await call(app, '/a.txt', { 'accept-encoding': 'br' }, 'HEAD')
     expect(head.status).toBe(200)
@@ -648,25 +645,29 @@ describe('lifecycle', () => {
     expect(() => new StaticServer({ root: '' })).toThrow(StaticError)
   })
 
+  test('content types', () => {
+    expect(StaticContentType.of('.PNG')).toBe('image/png')
+    expect(StaticContentType.of('zzz')).toBe('application/octet-stream')
+    expect(StaticContentType.of('.constructor', {})).toBe('application/octet-stream')
+    expect(StaticContentType.of('html')).toBe('text/html; charset=utf-8')
+    expect(StaticContentType.of('html', { html: 'text/html; charset=latin1' })).toBe('text/html; charset=latin1')
+  })
+
   test('exports', () => {
     expect(defaultExport).toBe(staticPlugin)
-    expect(DEFAULT_CONFIG.index).toEqual(['index.html'])
-    expect(MimeTypes.lookup('.PNG')).toBe('image/png')
-    expect(MimeTypes.lookup('zzz')).toBe('application/octet-stream')
-    expect(MimeTypes.withCharset('text/html; charset=latin1')).toBe('text/html; charset=latin1')
-    expect(MimeTypes.withCharset('image/png')).toBe('image/png')
+    expect(Object.keys(staticModule).sort()).toEqual(['StaticError', 'default', 'staticPlugin'])
     expect(StaticServer.for({ root })).toBeInstanceOf(StaticServer)
   })
 })
 
 const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
-/** Monta o app de teste (dois mounts do plugin) sobre o driver tipado de cada adapter. */
+/** Builds the test app (two plugin mounts) on each adapter's typed driver. */
 const withStatic = <D extends typeof adapters[keyof typeof adapters]>(driver: D) => new AsterFlow({ driver })
   .use(staticPlugin, { root, prefix: '/static' })
   .use(staticPlugin, { root, prefix: '/pre', precompressed: true })
 
-// Servidores reais (porta 0): cada adapter envia o stream do descritor pelo seu transporte.
+// Real servers (port 0): each adapter sends the descriptor stream through its transport.
 const targets: { name: string, start(): Promise<{ origin: string, close(): Promise<void> }> }[] = [
   {
     name: 'node',
@@ -680,7 +681,7 @@ const targets: { name: string, start(): Promise<{ origin: string, close(): Promi
     name: 'express',
     async start() {
       const app = withStatic(adapters.express)
-      await app.listen(express(), [0, '127.0.0.1'])
+      await app.listen(express(), 0, '127.0.0.1')
       return { origin: httpUrl(app.driver.server as HttpServer), close: () => app.close() }
     }
   },
@@ -711,8 +712,8 @@ describe.each(targets)('real $name server', (target) => {
       const full = await fetch(url)
       expect(full.status).toBe(200)
       expect(await full.text()).toBe('0123456789')
-      // Bun.serve envia um ReadableStream em chunked e descarta o Content-Length (pedido ao core).
-      // Quando o core mantiver o Content-Length no Bun, este ramo falha e o skip deve sair.
+      // Bun.serve sends a ReadableStream as chunked and drops the Content-Length (requested from the core).
+      // When the core keeps the Content-Length on Bun, this branch fails and the skip must be removed.
       if (target.name !== 'bun') expect(full.headers.get('content-length')).toBe('10')
       else expect(full.headers.get('transfer-encoding') === 'chunked' || full.headers.get('content-length') === null).toBe(true)
       const part = await fetch(url, { headers: { range: 'bytes=1-2' } })
@@ -728,7 +729,7 @@ describe.each(targets)('real $name server', (target) => {
       expect(head.status).toBe(200)
       expect(await head.text()).toBe('')
       expect(head.headers.get('content-length')).toBe('10')
-      const br = await fetch(`${origin}/pre/a.txt`, { headers: { 'accept-encoding': 'br' }, decompress: false } as RequestInit) // `decompress` é opção só do fetch do Bun
+      const br = await fetch(`${origin}/pre/a.txt`, { headers: { 'accept-encoding': 'br' }, decompress: false } as RequestInit) // `decompress` is a Bun-only fetch option
       expect(br.headers.get('content-encoding')).toBe('br')
       expect(Buffer.from(await br.arrayBuffer()).toString()).toBe('BROTLI')
       const bad = await fetch(url, { headers: { range: 'bytes=20-' } })

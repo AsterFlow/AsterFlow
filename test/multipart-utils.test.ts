@@ -1,31 +1,16 @@
-import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { describe, expect, test } from 'bun:test'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { Method } from '../packages/router/src/index'
+import { Method, RouteInspector } from '../packages/router/src/index'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { MultipartParser, parseMultipart } from '../plugins/multipart/src/controllers/MultipartParser'
 import '../plugins/multipart/src/controllers/multipartExtension'
-import {
-  ErrorCodes,
-  MultipartError,
-  resolveConfig,
-  type MultipartFields
-} from '../plugins/multipart/src/types/multipart'
-import { resolveStream } from '../plugins/multipart/src/utils/stream'
-
-const dirs: string[] = []
-
-async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'asterflow-multipart-'))
-  dirs.push(dir)
-  return dir
-}
-
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
-})
+import { ErrorCodes, MultipartError } from '../plugins/multipart/src/controllers/MultipartError'
+import type { MultipartFields } from '../plugins/multipart/src/types/multipart'
+import { resolveConfig } from '../plugins/multipart/src/utils/config'
+import { resolveBody } from '../plugins/multipart/src/utils/stream'
+import { tempDir } from './helpers/temp-dir'
 
 function multipartBody(boundary: string, includeFile = true): string {
   const parts = [
@@ -80,21 +65,21 @@ describe('config and errors', () => {
   })
 })
 
-describe('resolveStream', () => {
+describe('resolveBody', () => {
   test('resolves Node streams and nested raw streams', () => {
-    expect(resolveStream(Readable.from(['x']))).not.toBeNull()
-    expect(resolveStream({ raw: Readable.from(['x']) })).not.toBeNull()
+    expect(resolveBody(Readable.from(['x']))).not.toBeNull()
+    expect(resolveBody({ raw: Readable.from(['x']) })).not.toBeNull()
   })
 
   test('resolves Web Request bodies and null bodies', () => {
-    expect(resolveStream(new Request('http://x', { method: 'POST', body: 'x' }))).not.toBeNull()
-    expect(resolveStream(new Request('http://x', { method: 'POST' }))).toBeNull()
+    expect(resolveBody(new Request('http://x', { method: 'POST', body: 'x' }))).not.toBeNull()
+    expect(resolveBody(new Request('http://x', { method: 'POST' }))).toBeNull()
   })
 
   test('throws for unsupported values', () => {
-    expect(() => resolveStream({})).toThrow()
-    expect(() => resolveStream(null)).toThrow()
-    expect(() => resolveStream({ raw: {} })).toThrow()
+    expect(() => resolveBody({})).toThrow()
+    expect(() => resolveBody(null)).toThrow()
+    expect(() => resolveBody({ raw: {} })).toThrow()
   })
 })
 
@@ -102,9 +87,9 @@ describe('multipartExtension', () => {
   test('installs the chain method and extends the route', () => {
     expect(typeof Method.prototype.multipart).toBe('function')
 
-    const route = new Method({ path: '/upload' })
+    const route = new Method().type(Method.POST)
     const extended = route.multipart({ avatar: { required: true } })
-    expect(extended.extensions.multipart).toEqual({ avatar: { required: true } })
+    expect(RouteInspector.inspect(extended).extensions.multipart).toEqual({ avatar: { required: true } })
   })
 })
 
@@ -135,7 +120,7 @@ describe('MultipartParser', () => {
     expect(events).toContain('end')
     expect(events).toContain('progress')
 
-    const saved = join(await tempDir(), 'saved.txt')
+    const saved = join(tempDir('asterflow-multipart-'), 'saved.txt')
     await parsed.files[0]!.save(saved)
     expect(await readFile(saved, 'utf-8')).toBe('hello')
     const chunks: Buffer[] = []
@@ -145,7 +130,7 @@ describe('MultipartParser', () => {
 
   test('parses files to disk', async () => {
     const boundary = '----disk'
-    const temp = await tempDir()
+    const temp = tempDir('asterflow-multipart-')
     const parser = new MultipartParser({ fileHandling: { keepInMemory: false, tempDir: temp } })
     const parsed = await parser.parse({
       raw: Readable.from([multipartBody(boundary)]),
@@ -213,7 +198,7 @@ describe('MultipartParser', () => {
     })
 
     test('removes temp files when validation fails', async () => {
-      const temp = await tempDir()
+      const temp = tempDir('asterflow-multipart-')
       const parser = new MultipartParser({ fileHandling: { keepInMemory: false, tempDir: temp } }, {}, { avatar: {}, doc: { maxSize: 2 } })
       const code = await codeOf(parser.parse({
         raw: body(part('avatar', 'a.png', 'image/png', 'ok'), part('doc', 'd.txt', 'text/plain', 'too big')),

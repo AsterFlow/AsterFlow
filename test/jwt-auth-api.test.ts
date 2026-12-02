@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
-import { AsterResponse, errorBody } from '../packages/response/src/index'
+import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { AuthChallenge, BearerToken, JWTError, JWTErrorCodes, jwtPlugin, type JWTErrorCode } from '../plugins/jwt/src/index'
 
@@ -140,7 +140,7 @@ describe('auth APIs through an app', () => {
           return response
             .setHeader('WWW-Authenticate', AuthChallenge.build('DPoP', { realm: 'shop', algs: 'ES256' }))
             .status(status)
-            .send(errorBody(status, publicCode, message))
+            .send(HttpErrorBody.create(status, publicCode, message))
         }
       }))
     await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
@@ -157,12 +157,12 @@ describe('auth APIs through an app', () => {
 
     const missing = await call({ authorization: 'Basic x' })
     expect(missing.getStatus()).toBe(401)
-    expect(missing.body).toEqual(errorBody(401, 'TOKEN_MISSING', 'Authentication required'))
+    expect(missing.body).toEqual(HttpErrorBody.create(401, 'TOKEN_MISSING', 'Authentication required'))
     expect(missing.context.header['WWW-Authenticate']).toBe('DPoP realm="shop", algs="ES256"')
 
     const malformed = await call({ authorization: 'Bearer a b' })
     expect(malformed.getStatus()).toBe(400)
-    expect(malformed.body).toEqual(errorBody(400, 'INVALID_REQUEST', 'Malformed authorization request'))
+    expect(malformed.body).toEqual(HttpErrorBody.create(400, 'INVALID_REQUEST', 'Malformed authorization request'))
     expect(malformed.context.header['WWW-Authenticate']).toBe('DPoP realm="shop", algs="ES256"')
 
     const ok = await call({ authorization: 'bearer tok' })

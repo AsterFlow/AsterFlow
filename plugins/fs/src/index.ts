@@ -1,48 +1,49 @@
 import { Plugin } from '@asterflow/plugin'
-import type { AnyRouter } from '@asterflow/router'
 import * as pkg from '../package.json'
-import { isRoute, loadRoutesFromDir } from './utils/loader'
+import { FsRoutingRuntime } from './controllers/FsRoutingRuntime'
+import type { FsRoutingConfig } from './types/plugin'
+/** Side effect: makes sure the global `__ASTERFLOW_ROUTES__` augmentation reaches index.d.ts. */
+import './types/plugin'
+import * as codegen from './utils/codegen'
+import * as format from './utils/format'
+import * as glob from './utils/glob'
+import * as loader from './utils/loader'
 
-export * from './utils/codegen'
-export * from './utils/format'
-export * from './utils/glob'
-export * from './utils/loader'
+export type { GenerateRouteManifestOptions } from './types/codegen'
 
-declare global {
-  var __ASTERFLOW_ROUTES__: readonly AnyRouter[] | undefined
+/** Grouped public API of file-based routing. */
+export class FsRoutes {
+  /** Checks whether the value is a route (`Router`/`Method`). */
+  static readonly isRoute = loader.isRoute
+  /** Dynamically loads (`import()`) the routes of a directory. */
+  static readonly load = loader.loadRoutesFromDir
+  /** Generates the static route manifest (bundler-safe). */
+  static readonly generateManifest = codegen.generateRouteManifest
+  /** Source of the static route manifest, without writing it (used by `asterflow generate --check`). */
+  static readonly renderManifest = codegen.renderRouteManifest
+  /** Detects `export default` in source code. */
+  static readonly hasDefaultExport = codegen.hasDefaultExport
+  /** Converts the path of a route file into a URL (`$id` -> `:id`). */
+  static readonly pathToUrl = format.transformPathToUrl
+  /** Lists the route files of a directory. */
+  static readonly listFiles = glob.listRouteFiles
+  /** Recursively lists the files of a directory. */
+  static readonly listFilesRecursively = glob.getFilesRecursively
+  /** Removes group segments (`(protected)`) from a path. */
+  static readonly stripRouteGroups = format.stripRouteGroups
 }
 
 export const fsRoutingPlugin = Plugin
-  .create({ name: 'fs-routing' })
+  .create({ name: 'fs-routing', flatten: false })
   .decorate('creator', 'Ashu11-A')
   .decorate('version', pkg.version)
-  .config<{ routes?: readonly unknown[], path?: string }>({})
-  .extends((instance, _context, log) => ({
-    // Rota repetida (filho de um `Router` e export próprio) só regrava a mesma entrada.
+  .config<FsRoutingConfig>({})
+  .extends(({ instance, logger }) => ({
+    /** Registers a route list; invalid entries are skipped with a warning. */
     registerRoutes(routes: readonly unknown[]) {
-      for (const route of routes) {
-        if (isRoute(route)) instance.controller(route)
-        else log.warn('Route Skipped: Invalid Entry', {
-          'Exported Type': typeof route,
-          Reason: 'An entry in the route list is not a Router/Method instance.',
-          Solution: 'Check the route file\'s default export - if using a static manifest, re-run `asterflow generate`.'
-        })
-      }
+      FsRoutingRuntime.registerRoutes(instance, logger, routes)
     }
   }))
-  .on('beforeInitialize', async (instance, context, log) => {
-    if (context.path && context.routes) {
-      log.warn('Ambiguous fs-routing Config', {
-        Reason: 'Both `routes` and `path` were provided.',
-        Solution: 'Pass only one: `path` for dynamic (dev) loading, or `routes` for a pre-generated static manifest. `path` will be used.'
-      })
-    }
-
-    const routes = context.path
-      ? await loadRoutesFromDir(context.path)
-      : context.routes ?? globalThis.__ASTERFLOW_ROUTES__ ?? []
-
-    instance.registerRoutes(routes)
-  })
+  .on('beforeInitialize', (args) => FsRoutingRuntime.register(args))
 
 export default fsRoutingPlugin

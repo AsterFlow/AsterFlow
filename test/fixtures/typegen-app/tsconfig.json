@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["esnext", "esnext.decorators"],
+    "types": ["bun"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "paths": {
+      "zod": ["../../../node_modules/zod"],
+      "asterflow": ["../../../core/src/index.ts"],
+      "@asterflow/*": ["../../../packages/*/src/index.ts", "../../../plugins/*/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

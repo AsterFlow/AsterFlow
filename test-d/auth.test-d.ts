@@ -1,6 +1,7 @@
 import { Method } from '@asterflow/router'
 import {
   ApiKeyStrategy,
+  AuthGuard,
   AuthMiddleware,
   AuthResult,
   BearerStrategy,
@@ -24,8 +25,8 @@ describe('auth types', () => {
     expect<AuthUser>().type.toBe<AuthDefaultUser>()
     expect<AuthResolveUser<{ user: User }>>().type.toBe<User>()
     expect<AuthResolveUser<{ user: string }>>().type.toBe<AuthDefaultUser>()
-    // O caminho `declare module '@asterflow/auth' { interface AuthRegister { user } }` passa por estes resolvedores;
-    // a augmentation real é testada isolada em test/auth-register.test.ts (aqui vazaria para todo o programa).
+    // The `declare module '@asterflow/auth' { interface AuthRegister { user } }` path goes through these resolvers;
+    // the real augmentation is tested in isolation in test/auth-register.test.ts (here it would leak into the whole program).
     expect<AuthUser>().type.toBe<AuthResolveUser<AuthRegister>>()
     expect<AuthAmbientUser>().type.toBe<AuthResolveAmbientUser<AuthRegister>>()
     expect<AuthAmbientUser>().type.toBe<unknown>()
@@ -77,10 +78,34 @@ describe('auth types', () => {
     expect(route).type.not.toHaveProperty('auth')
   })
 
+  test('builder surface exposes .auth() and hides internals', () => {
+    const builder = new Method().type(Method.GET)
+    expect(builder).type.toHaveProperty('auth')
+    const guarded = builder.auth({})
+    expect(guarded).type.not.toHaveProperty('extensions')
+    expect(guarded).type.not.toHaveProperty('middlewares')
+    expect(guarded).type.not.toHaveProperty('path')
+    expect(guarded).type.not.toHaveProperty('getHandler')
+    expect(guarded).type.not.toHaveProperty('getSchema')
+    expect(guarded).type.not.toHaveProperty('mount')
+  })
+
   test('wrong option types are rejected', () => {
     expect(new Method({ path: '/x' }).auth).type.not.toBeCallableWith({ roles: 'admin' })
     expect(new Method({ path: '/x' }).auth).type.not.toBeCallableWith({ strategies: [1] })
     expect<AuthRouteOptions<User>>().type.not.toBeAssignableFrom({ authorize: (user: number) => user > 0 })
+  })
+
+  test('app.auth accepts the request of a handler', () => {
+    const guard = new AuthGuard()
+    new Method({ path: '/x' }).handler(async ({ request, response }) => {
+      expect(guard.authenticate).type.toBeCallableWith(request, { strategies: ['apiKey'] })
+      return response.success({})
+    })
+    new Method({ path: '/y' }).auth<User>().handler(({ request, response }) => {
+      expect(guard.authenticate).type.toBeCallableWith(request)
+      return response.success({})
+    })
   })
 
   test('strategies and middleware', () => {
@@ -89,7 +114,7 @@ describe('auth types', () => {
     expect(new ApiKeyStrategy<User>({ keys: { k: { id: '1', role: 'user' } } })).type.toBe<ApiKeyStrategy<User>>()
     expect(AuthResult.success<User>).type.toBeCallableWith({ id: '1', role: 'admin' })
     expect(new AuthMiddleware<User>([bearer]).onRun).type.not.toBe<never>()
-    // Sem toUser, User é o payload; um User explícito diferente exige toUser.
+    // Without toUser, User is the payload; a different explicit User requires toUser.
     expect(new BearerStrategy({ jwt: new JWT<{ sub: string }>({ secret: 'x' }) })).type.toBe<BearerStrategy<{ sub: string }, { sub: string }>>()
     expect(BearerStrategy<{ sub: string }, User>).type.not.toBeConstructableWith({ jwt: new JWT<{ sub: string }>({ secret: 'x' }) })
     expect(BearerStrategy<{ sub: string }, User>).type.toBeConstructableWith({ jwt: new JWT<{ sub: string }>({ secret: 'x' }), toUser: (p: { sub: string }) => ({ id: p.sub, role: 'user' as const }) })

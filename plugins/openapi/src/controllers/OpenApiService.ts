@@ -1,64 +1,50 @@
 import { createHash } from 'node:crypto'
-import { errorBody, type AsterResponse } from '@asterflow/response'
+import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
 import type {
   OpenAPIObject,
   OpenApiConfig,
   OpenApiHeaders,
   OpenApiLogger,
   OpenApiRequestLike,
-  OpenApiRouteSource,
   ResolvedOpenApiOptions
 } from '../types/openapi'
+import type { Authorize, Endpoint, OpenApiContext, OpenApiRouteProvider, Payload } from '../types/openapiService'
 import { OpenApiBuilder } from './OpenApiBuilder'
 import { OpenApiOptions } from './OpenApiOptions'
 import { ScalarPage } from './ScalarPage'
 
-/** O que o serviço precisa do app: só a lista de rotas. */
-export interface OpenApiRouteProvider {
-  routes(): readonly OpenApiRouteSource[]
-}
-
-type Endpoint = 'json' | 'docs'
-
 /**
- * Contexto do plugin como o `onRequest` o vê: a config do usuário mais o
- * serviço, guardado (não enumerável) em `OpenApiService.CONTEXT_KEY`.
- */
-export type OpenApiContext = OpenApiConfig & { readonly [OpenApiService.CONTEXT_KEY]?: OpenApiService }
-
-type Authorize = NonNullable<ResolvedOpenApiOptions['authorize']>
-
-/** Corpo já serializado de um endpoint, com o ETag correspondente. */
-interface Payload {
-  body: string
-  etag: string
-  length: number
-}
-
-/**
- * Documento de um app (`app.openapi`): criado no `app.use()`, gerado sob
- * demanda no primeiro acesso, cacheado e reconstruído quando o número de rotas
- * muda. Também responde `GET/HEAD <jsonPath>` e `<docsPath>` no `onRequest`.
+ * Document of an app (`app.openapi`): created on `app.use()`, generated on
+ * demand on first access, cached and rebuilt when the number of routes
+ * changes. It also answers `GET/HEAD <jsonPath>` and `<docsPath>` in `onRequest`.
  */
 export class OpenApiService {
+  /** Header of the token of the `@asterflow/csrf` installed in the app (the default becomes `X-CSRF-Token`), or `undefined`. */
+  #globalCsrfHeader(): string | undefined {
+    const csrf = this.app.plugin?.('csrf')
+    if (csrf === undefined) return undefined
+    const header = typeof csrf.header === 'string' ? csrf.header : OpenApiBuilder.CSRF_HEADER
+    return header.toLowerCase() === OpenApiBuilder.CSRF_HEADER.toLowerCase() ? OpenApiBuilder.CSRF_HEADER : header
+  }
+
   /**
-   * Chave (não enumerável) do serviço no contexto do plugin, lida pelo hook
-   * `onRequest`. Não enumerável: o core não a copia para o contexto dos handlers.
+   * (Non-enumerable) key of the service in the plugin context, read by the
+   * `onRequest` hook. Non-enumerable: the core does not copy it into the handler context.
    * @internal
    */
   static readonly CONTEXT_KEY: unique symbol = Symbol('asterflow.openapi.service')
 
   readonly options: ResolvedOpenApiOptions
-  /** Pathname servido (com e sem barra final) → endpoint. */
+  /** Served pathname (with and without a trailing slash) → endpoint. */
   readonly #endpoints = new Map<string, Endpoint>()
-  /** Paths atendidos pelo plugin: rotas reais neles ficam inacessíveis via GET/HEAD. */
+  /** Paths served by the plugin: real routes there become unreachable through GET/HEAD. */
   readonly #reserved: string[] = []
   readonly #specUrl?: string
   readonly #page?: ScalarPage
-  /** Nonce fixo da config (já validado), ou `undefined`. */
+  /** Fixed nonce from the config (already validated), or `undefined`. */
   readonly #fixedNonce?: string
   #document?: OpenAPIObject
-  /** Erro do último build: repetido (sem reconstruir) até as rotas mudarem ou `invalidate()`. */
+  /** Error of the last build: repeated (without rebuilding) until the routes change or `invalidate()`. */
   #failure?: { error: unknown }
   #json?: Payload
   #html?: Payload
@@ -100,23 +86,23 @@ export class OpenApiService {
     this.#endpoints.set(path === '/' ? path : `${path}/`, endpoint)
   }
 
-  /** Cria o serviço do app e o guarda (não enumerável) no contexto do plugin. */
+  /** Creates the app service and keeps it (non-enumerable) in the plugin context. */
   static attach(app: OpenApiRouteProvider, context: OpenApiContext, logger: OpenApiLogger): OpenApiService {
     const service = new OpenApiService(app, context, logger)
     Object.defineProperty(context, OpenApiService.CONTEXT_KEY, { value: service, configurable: true })
     return service
   }
 
-  /** Serviço guardado no contexto por `attach()`, se houver. */
+  /** Service kept in the context by `attach()`, if any. */
   static from(context: OpenApiContext): OpenApiService | undefined {
     return context[OpenApiService.CONTEXT_KEY]
   }
 
   /**
-   * Documento atual (cópia: alterá-la não afeta o cache). O cache é invalidado
-   * pelo número de rotas (o `routes()` do core só cresce): adicionar rotas
-   * reconstrói o documento, mas alterar uma rota já registrada (ex.: seu
-   * `extensions.openapi`) só aparece depois de `invalidate()`.
+   * Current document (a copy: changing it does not affect the cache). The cache is invalidated
+   * by the number of routes (the core `routes()` only grows): adding routes
+   * rebuilds the document, but changing an already registered route (e.g. its
+   * `extensions.openapi`) only shows up after `invalidate()`.
    */
   document(): OpenAPIObject {
     return structuredClone(this.#current())
@@ -126,12 +112,12 @@ export class OpenApiService {
     const routes = this.app.routes()
     const stale = routes.length !== this.#routeCount
     if (this.#document && !stale) return this.#document
-    // Um build que falhou não roda de novo a cada requisição.
+    // A build that failed does not run again on every request.
     if (this.#failure && !stale) throw this.#failure.error
     this.#routeCount = routes.length
     this.#json = undefined
     try {
-      this.#document = new OpenApiBuilder(this.options, this.logger).build(routes, this.options.enabled ? this.#reserved : [])
+      this.#document = new OpenApiBuilder(this.options, this.logger, this.#globalCsrfHeader()).build(routes, this.options.enabled ? this.#reserved : [])
     } catch (error) {
       this.#document = undefined
       this.#failure = { error }
@@ -143,7 +129,7 @@ export class OpenApiService {
     return this.#document
   }
 
-  /** Documento serializado (cacheado junto com o documento). */
+  /** Serialized document (cached together with the document). */
   toJSON(): string {
     return this.#jsonPayload().body
   }
@@ -154,7 +140,7 @@ export class OpenApiService {
     return this.#json
   }
 
-  /** Força a reconstrução na próxima leitura. */
+  /** Forces the rebuild on the next read. */
   invalidate(): void {
     this.#document = undefined
     this.#failure = undefined
@@ -162,10 +148,10 @@ export class OpenApiService {
   }
 
   /**
-   * HTML da UI de docs. Sem `nonce` (ou com o nonce fixo da config) o HTML é
-   * cacheado; outro nonce gera um HTML novo, fora do cache. Lança se a página
-   * estiver desativada (sem `jsonPath` nem `docs.specUrl`) ou se o nonce não
-   * seguir a gramática `base64-value` da CSP (`TypeError`).
+   * HTML of the docs UI. Without `nonce` (or with the fixed config nonce) the HTML is
+   * cached; another nonce produces a new HTML, outside the cache. Throws if the page
+   * is disabled (no `jsonPath` and no `docs.specUrl`) or if the nonce does not
+   * follow the CSP `base64-value` grammar (`TypeError`).
    */
   html(nonce?: string): string {
     const page = this.#requirePage()
@@ -178,14 +164,14 @@ export class OpenApiService {
     return this.#html
   }
 
-  /** Fonte CSP `'sha256-...'` do script inline da página, para CSP por hash. */
+  /** CSP source `'sha256-...'` of the page inline script, for hash-based CSP. */
   cspHash(): string {
     return this.#requirePage().inlineHash
   }
 
   /**
-   * `Content-Security-Policy` padrão da página: só restringe scripts, objetos
-   * e `<base>`. As fontes fixas vêm prontas do `ScalarPage`; só o nonce muda.
+   * Default `Content-Security-Policy` of the page: it only restricts scripts, objects
+   * and `<base>`. The fixed sources come ready from `ScalarPage`; only the nonce changes.
    */
   contentSecurityPolicy(nonce?: string): string {
     const sources = this.#requirePage().scriptSources
@@ -198,7 +184,7 @@ export class OpenApiService {
     return nonce
   }
 
-  /** Nonce desta resposta: o da função (validado; inválido é descartado com aviso) ou o fixo. */
+  /** Nonce of this response: the function one (validated; an invalid one is dropped with a warning) or the fixed one. */
   #requestNonce(request: OpenApiRequestLike): string | undefined {
     const { nonce } = this.options.docs
     if (typeof nonce !== 'function') return this.#fixedNonce
@@ -222,9 +208,9 @@ export class OpenApiService {
   }
 
   /**
-   * Responde o JSON ou a UI; `undefined` deixa a requisição seguir o
-   * roteamento normal. A busca pelo pathname vem antes de qualquer outro
-   * trabalho, então requisições comuns custam um `Map.get`.
+   * Answers the JSON or the UI; `undefined` lets the request go on to normal
+   * routing. The pathname lookup comes before any other
+   * work, so ordinary requests cost one `Map.get`.
    */
   handle(request: OpenApiRequestLike, response: AsterResponse): AsterResponse | Promise<AsterResponse> | undefined {
     const endpoint = this.#endpoints.get(request.url.getPathname())
@@ -243,21 +229,21 @@ export class OpenApiService {
     if (verdict !== false) return verdict
     const denied: OpenApiHeaders = { ...OpenApiOptions.DEFAULT_HEADERS, 'Cache-Control': 'no-store', ...this.options.headers }
     OpenApiService.#applyHeaders(response, denied)
-    // HEAD (RFC 9110 §9.3.2): mesmo status, sem corpo.
+    // HEAD (RFC 9110 §9.3.2): same status, no body.
     if (head) return OpenApiService.#empty(response, 403, 'application/json')
-    return response.forbidden(errorBody(403, 'OPENAPI_FORBIDDEN', 'Access to the API documentation is not allowed'))
+    return response.forbidden(HttpErrorBody.create(403, 'OPENAPI_FORBIDDEN', 'Access to the API documentation is not allowed'))
   }
 
-  /** Aplica cabeçalhos na resposta; `false` remove o padrão (não envia). */
+  /** Applies headers on the response; `false` removes the default one (does not send it). */
   static #applyHeaders(response: AsterResponse, headers: OpenApiHeaders): void {
     for (const [name, value] of Object.entries(headers)) {
       if (value !== false) response.setHeader(name, value)
     }
   }
 
-  /** Resposta sem corpo: um `Blob` vazio sai como corpo nulo em todos os transportes. */
+  /** Response without a body: an empty `Blob` goes out as a null body on every transport. */
   static #empty(response: AsterResponse, status: number, contentType: string | undefined, length?: number): AsterResponse {
-    // Cast: o mapa de status do @asterflow/response não tem 304/403 sem corpo (pedido de core: `notModified()`).
+    // Cast: the @asterflow/response status map has no bodiless 304/403 (core request: `notModified()`).
     return response.status(status as 200).stream(new Blob([]), { contentType, length })
   }
 
@@ -271,8 +257,8 @@ export class OpenApiService {
     } else {
       const page = this.#requirePage()
       const nonce = this.#requestNonce(request)
-      // Nonce por requisição: HTML único, sem ETag (nunca casaria) e `no-store`
-      // (CSP3 §8.2: uma cópia guardada reutilizaria o nonce).
+      // Per-request nonce: unique HTML, no ETag (it would never match) and `no-store`
+      // (CSP3 §8.2: a stored copy would reuse the nonce).
       const fresh = typeof docs.nonce === 'function'
       payload = fresh ? { ...OpenApiService.#body(page.render(nonce)), etag: '' } : this.#cachedHtml(page)
       extra = {
@@ -292,12 +278,12 @@ export class OpenApiService {
     if (payload.etag !== '' && extra.ETag === payload.etag && OpenApiService.#matches(request.getHeaders()['if-none-match'], payload.etag)) {
       return OpenApiService.#empty(response, 304, contentType)
     }
-    // HEAD: mesmos cabeçalhos do GET (inclusive o tamanho), corpo vazio em qualquer adapter.
+    // HEAD: same headers as the GET (including the size), empty body on every adapter.
     if (head) return OpenApiService.#empty(response, 200, contentType, payload.length)
     return response.status(200).send(payload.body)
   }
 
-  /** `If-None-Match` (RFC 9110 §13.1.2): lista de ETags, `W/` fraco ou `*`. */
+  /** `If-None-Match` (RFC 9110 §13.1.2): list of ETags, weak `W/` or `*`. */
   static #matches(header: string | undefined, etag: string): boolean {
     if (header === undefined) return false
     return header.split(',').some((candidate) => {

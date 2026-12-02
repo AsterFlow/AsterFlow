@@ -15,26 +15,28 @@
 ## 📦 Installation
 
 ```bash
-bun install asterflow
+bun add asterflow@next @asterflow/router@next zod
 ```
+
+`@asterflow/router` has `Method`, `Router` and `Middleware`. Add `@asterflow/adapter@next` to pick another runtime and `@asterflow/response@next` to create responses outside a handler.
 
 ### ✨ Features
 
 - **`new AsterFlow(options)`** - creates an app around a `driver` (an `@asterflow/adapter` instance, defaults to `adapters.node`)
-- **`.controller(route)`** - registers an already-built `Method` or `Router` instance (`Method.type(...).handler(...)`, `router.path(...).type(...).handler(...)`)
+- **`.controller(route)`** - registers a `Method`, or the routes of a `Router` (a group: `group.path('/sub').handler(...)`; one without routes throws)
 - **`.middleware({ basePath, controllers })`** - registers a group of controllers under a shared path prefix
-- **Route `use` middlewares run first** - a route's middleware chain runs before schema validation, and any middleware can return a response to short-circuit the request before the body is even parsed
-- **Schema validation** - if the route has a schema, the parsed body is validated after middlewares pass and before the handler runs
-- **Plugin system** - `.use(plugin, config)` registers an `@asterflow/plugin` instance, applies its instance extensions, and wires up its `beforeInitialize`/`afterInitialize`/`onRequest`/`onResponse`/`onSend`/`beforeClose`/`onClose` hooks
-- **Graceful shutdown** - `app.close({ force? })` runs the plugins' `beforeClose`, stops the server (`driver.close()`) and runs `onClose`. Concurrent calls share one promise; once it settles, a new `close()` runs again, so listen → close → listen → close works and a failed close can be retried. A `close()` issued while `listen()` is still starting waits for it and then stops that server. Calling `listen()` again while the app is listening throws
-- **Streaming request bodies** - the core reads `request.getBody()` before middlewares and the handler, which buffers the body. Streaming consumers (proxies, uploads) either claim `request.getBodyStream()` in an `onRequest` hook, or mark the route with `.extend({ rawBody: true })`: the core then skips the body read and the schema, and the handler reads the live stream
+- **Route `use` middlewares** - run before the schema, and any of them can return (or throw) a response to stop the request. They receive the body, so it is read first (up to `maxBodyBytes`); to refuse a request before its body is read, use an `onRequest` hook
+- **Schema validation** - with a [zod](https://zod.dev) schema (3.25+ or 4) or a [kfg](https://www.npmjs.com/package/kfg) `c` schema, the handler receives the parsed value as `schema`; an invalid body answers 422 `VALIDATION_FAILED` with the list of issues. Both libraries are optional peers: install the one you use
+- **Plugin system** - `.use(plugin, config)` registers an `@asterflow/plugin` instance, applies its instance extensions, and wires up its `beforeInitialize`/`afterInitialize`/`onRequest`/`onResponse`/`onSend`/`onFinal`/`beforeClose`/`onClose` hooks
+- **Graceful shutdown** - `app.close({ force? })` runs the plugins' `beforeClose`, stops the server (`driver.close()`) and runs `onClose`. Concurrent calls share one promise; once it settles, a new `close()` runs again, so listen → close → listen → close works and a failed close can be retried. A hook that throws does not stop the others: the server stops, `onClose` runs and `close()` then rejects with the error (an `AggregateError` for several). A `close()` issued while `listen()` is still starting waits for it and then stops that server. Calling `listen()` again while the app is listening throws
+- **Streaming request bodies** - the core reads `request.getBody()` before middlewares and the handler, which buffers the body. Streaming consumers (proxies, uploads) either claim `request.getBodyStream()` in an `onRequest` hook, or mark the route with `RouteInspector.extend(route, { rawBody: true })` (from `@asterflow/router`): the core then skips the body read and the schema, and the handler reads the live stream
 - **Merged plugin context** - every plugin's context is resolved once, when `.listen()` is called, and handed to every handler as `context.plugins` (not recomputed per request)
 - **Trie-based route matching** - routes are stored and matched with `reminist`, keyed by HTTP method
 - **Full type inference** - registering a route narrows the app's type so its path, params, schema and middleware context are known at every call site
 
 ## ❓ How to Use
 
-Build routes with `Method`/`Router` and start the server with `.listen()`. This route validates its body with a middleware-provided context before running:
+Build routes with `Method`/`Router` and start the server with `.listen()`. This route runs an `auth` middleware, validates its body and receives both the validated body and the middleware context:
 
 ```ts
 import { AsterFlow } from 'asterflow'
@@ -58,7 +60,8 @@ const auth = new Middleware({
 const app = new AsterFlow() // defaults to the Node adapter
 
 app.controller(
-  Method.type(Method.POST)
+  new Method({ path: '/users' })
+    .type(Method.POST)
     .use([auth])
     .schema(z.object({ name: z.string() }))
     .handler(({ schema, userId, response }) => {
@@ -69,8 +72,15 @@ app.controller(
     })
 )
 
-app.listen({ port: 3000 })
+await app.listen({ port: 3000 })
 ```
+
+```bash
+curl -X POST localhost:3000/users -H 'authorization: token' -H 'content-type: application/json' -d '{"name":"Ada"}'
+# 201 {"message":"User created","data":{"id":42,"name":"Ada"}}
+```
+
+`listen()` rejects when the port is in use, when a lifecycle hook fails, when a route has no handler or uses a plugin that is not registered (`.auth()` without `app.use(authPlugin)`), and never leaves the server up after that. A route added after `listen()` gets the same check and throws.
 
 Plugins register onto the same instance with `.use()` and can add their own instance methods:
 
@@ -82,7 +92,7 @@ import './routes.gen'
 const app = new AsterFlow()
   .use(fsRoutingPlugin)
 
-app.listen({ port: 3000 })
+await app.listen({ port: 3000 })
 ```
 
 Stop the server with `app.close()`; `app.driver.server` exposes the native server while it runs:
@@ -90,6 +100,92 @@ Stop the server with `app.close()`; `app.driver.server` exposes the native serve
 ```ts
 await app.listen({ port: 3000 })
 process.on('SIGTERM', () => app.close())
+```
+
+## What the response is
+
+- The injected `response`, with what the handler set on it. A handler that sets no body answers an empty one; the validated request body is never sent back.
+- An `AsterResponse` returned **or thrown** by a handler or a middleware replaces it, `new AsterResponse()` included. Headers set on the injected one do not carry over.
+- A `BodyReadError` thrown while the handler reads `request.getBodyStream()` answers as in the table below.
+- Anything else thrown is logged and answers 500 `INTERNAL_ERROR`. The message of the error goes in `details.reason` only when `NODE_ENV` is `development` or `test`, read at run time; without `NODE_ENV` the client does not see it.
+
+```ts
+import { AsterResponse } from '@asterflow/response'
+
+function assertOwner(owner: string, user: string) {
+  if (owner !== user) throw new AsterResponse().forbidden({ message: 'Not yours' })
+}
+```
+
+## Request bodies
+
+Every adapter parses the body by its `Content-Type`, with the same result: JSON (`application/json`, `+json`), urlencoded forms, or text.
+
+| Body | Answer |
+| --- | --- |
+| Larger than `maxBodyBytes` (default 1 MiB, chunked included) | 413 `PAYLOAD_TOO_LARGE` |
+| Malformed (invalid JSON...) | 400 `INVALID_BODY` |
+| Too slow (`body.timeoutMs`, default 30 s) | 408 `BODY_TIMEOUT` |
+| Does not match the schema | 422 `VALIDATION_FAILED` |
+
+The handler does not run in any of these cases, except on a `rawBody` route: there it is the handler that reads, and the same answer is sent when the read fails.
+
+- **`maxBodyBytes`** - `new AsterFlow({ maxBodyBytes: 10 * 1024 * 1024 })` raises it and `Infinity` turns it off. Anything that is not a number from 0 (`NaN` from a missing variable, `'1mb'`) throws in the constructor, like the values of `body`. It applies to `getBody()` and `getBodyStream()`. On Express, a body that your own `express.json()` already parsed is only checked by its `Content-Length`: set the parser's `limit` too.
+- **`body`** (`{ drainCap?, drainTimeoutMs?, timeoutMs? }`) - how much of a refused upload is read and discarded before the connection closes, and how long a body may take to arrive.
+- **`trustProxy`** - default of `request.getOrigin()` for trusting `Forwarded` (RFC 7239) and `X-Forwarded-Proto`/`X-Forwarded-Host`. Only enable it behind a proxy that rewrites those headers; `getOrigin({ trustProxy })` on the call wins.
+
+## Routing rules
+
+- **HEAD** - without its own `head` route, `HEAD` uses the `GET` route and is sent without a body (the GET's headers and `Content-Length`; RFC 9110 §9.3.2).
+- **`'all'`** - `new Method({ path: '/x', methods: ['all'] })` matches any verb; a specific verb on the same path wins.
+- **Conflicts are errors** - registering the same method and path twice throws, and so does a dynamic route next to a route that accepts anything (`/files/:name` and `/files/*`). The message names the routes.
+- **Invalid paths are errors** - a mistake in the path grammar (an unknown type such as `:id.nubmer`) throws at registration.
+- **Query in the path** - `/search?page.number=1&~q` declares the query: `url.getSearchParams()` applies defaults and types. A value is required unless it has `~` or a default, and a missing or invalid one answers 400 `AST_ERROR`, with its name in `details.param`.
+- **`app.plugin(plugin | name)`** - a plugin's context without key collisions (the handlers' `plugins` is flattened). With the `Plugin` object the return is typed. In handlers use `instance.plugin(jwtPlugin)`; the `plugins` argument can be typed through augmentation: `declare module '@asterflow/router' { interface PluginContexts { secret: string } }`.
+- **Hook order** - `plugin.on(event, fn, { order: 'first' | 'last', priority })`; without options the registration order applies.
+
+## Route lookup with parameters (`matchRoute`)
+
+`app.matchRoute(method, pathname)` returns a `RouteMatch` (`entry`, `route`, `params`, `url`, `isDynamic`) or `undefined`. It picks the route like the core routing does (exact method, `HEAD` falls back to `GET`, then `'all'`) and applies the same URL parser as `handleRequest`. `params` is lazy: an invalid value (e.g. `abc` in `:id.number`) only throws when it is read. It works before `listen()`. `findRoute()` is `matchRoute()?.entry`. `match.parse()` validates the path and the declared query at once, as the core does before the handler. `match.tryParams()` does not throw: it returns `{ ok: true, params }` or `{ ok: false, error }` (`error` is an `ErrorLog`, re-exported by `asterflow`). `RouteMatch<Entry, Params>` takes the params type as its second parameter (default `Record<string, unknown>`), so `params`, `parse()` and `tryParams()` need no casts.
+
+```ts
+const match = app.matchRoute('GET', '/users/42?x=1')
+match?.params // { id: 42 }
+```
+
+## Plugin collisions
+
+`listen()` warns when two plugins collide on a key of the flattened `plugins` object with different values. To avoid it, create one of them with `flatten: false` and read it with `app.plugin(plugin)`.
+
+## Long plugin and controller chains (TS2589)
+
+A single chain `new AsterFlow().use(p1).use(p2)...controller(r1)...` keeps the inferred types
+(plugin extensions and route context) for any reasonable number of links.
+
+Measured with TS 5.8.3 (isolated fixture; baseline ~210k instantiations):
+
+| Chain | N=50 | N=100 | N=200 |
+| --- | --- | --- | --- |
+| only `.use()` | 0.25M | 0.35M | 0.71M |
+| only `.controller()` | 0.63M | 1.83M | 6.56M |
+| `.use()`+`.controller()` (N pairs) | 1.18M | 4.01M | 15.3M (5.9s) |
+
+Extensions grow linearly. The route context is an intersection that grows with the chain,
+so controllers cost ~O(n²): 200 controllers still compile, but the check time goes up.
+Practical ceiling: ~100 `.use()`+`.controller()` pairs **in a single statement** (TypeScript allows 5M
+instantiations per statement). Splitting the chain into statements (`const a = app.use(...)...; const b = a.controller(...)`)
+resets that budget. For hundreds of routes, prefer grouping with `.middleware({ basePath: '/', controllers: [...] })` or a `Router`.
+
+## Coming from 2.x
+
+`app.method()` and `app.router()` are gone: they throw an error that shows the replacement. The [migration guide](https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md) lists every change with code before and after.
+
+```ts
+// 2.x
+app.method('post', { path: '/users', schema, handler })
+
+// 3.0
+app.controller(new Method({ path: '/users' }).type('post').schema(schema).handler(handler))
 ```
 
 ## 🔗 Related Packages
@@ -103,30 +199,3 @@ process.on('SIGTERM', () => app.close())
 ## 📄 License
 
 This project is licensed under the [MIT License](../LICENSE).
-
-## Roteamento, hooks e limites (adições compatíveis)
-
-- **HEAD**: sem rota `head` própria, `HEAD` usa a rota `GET` e sai sem corpo (cabeçalhos e `Content-Length` do GET; RFC 9110 §9.3.2). Uma rota `head` explícita vence.
-- **`'all'`**: `new Method({ methods: ['all'] })` casa qualquer verbo; um verbo específico no mesmo path vence.
-- **`app.findRoute(method, pathname)`**: a mesma busca que o core usa (exato → HEAD→GET → `'all'`).
-- **`app.plugin(plugin | name)`**: contexto de um plugin sem colisão de chaves (o `plugins` dos handlers continua achatado). Com o objeto `Plugin` o retorno é tipado. Nos handlers use `instance.plugin(jwtPlugin)` (o `instance` já está nos args); o argumento `plugins` pode ser tipado por augmentation: `declare module '@asterflow/router' { interface PluginContexts { secret: string } }`.
-- **`maxBodyBytes`** (`new AsterFlow({ maxBodyBytes: 1_048_576 })`): corpo acima do limite (inclusive chunked) responde 413 `PAYLOAD_TOO_LARGE`. Vale para `getBody()` e `getBodyStream()` em todos os adapters. Express/Fastify sem body parser: o AsterFlow lê o corpo contando bytes. Com parser: o `Content-Length` e corpos `string`/`Buffer` (ou `req.rawBody`) são checados; um JSON chunked já parseado não tem tamanho cru, então configure também `express.json({ limit })`. No Fastify o limite vira o `bodyLimit` da rota (413 do próprio Fastify antes de bufferizar). O 413 do core leva `Connection: close`.
-- **`body`** (`{ drainCap?, drainTimeoutMs? }`): drenagem do upload depois de um 413 em `getBody()` e `getBodyStream()`, por app, nos 4 adapters. Vence o static `Request.drainCap` de uma subclasse; sem nenhum dos dois vale o padrão de processo (`BodyLimit` no Bun, `IncomingBody` no Node/Express/Fastify). Ver o README de `@asterflow/request`.
-- **`trustProxy`** (`boolean`): padrão de `request.getOrigin()` para confiar em `Forwarded` (RFC 7239) e `X-Forwarded-Proto`/`X-Forwarded-Host`. Só ligue atrás de um proxy que reescreve esses cabeçalhos; `getOrigin({ trustProxy })` na chamada vence.
-- **Ordem dos hooks**: `plugin.on(event, fn, { order: 'first' | 'last', priority })`; sem opções vale a ordem de registro.
-- **`onFinal`** e **`onSend` com `{ final: true }`**: ver `@asterflow/plugin`.
-
-## Busca de rota com parâmetros (`matchRoute`)
-
-`app.matchRoute(method, pathname)` devolve um `RouteMatch` (`entry`, `route`, `params`, `url`, `isDynamic`) ou `undefined`. Escolhe a rota como o roteamento do core (método exato, `HEAD` cai em `GET`, depois `'all'`) e aplica o mesmo parser de URL do `handleRequest`. `params` é preguiçoso: um valor inválido (ex.: `abc` em `:id.number`) só lança quando é lido. Funciona antes do `listen()`. `findRoute()` continua igual (é `matchRoute()?.entry`). `match.tryParams()` não lança: devolve `{ ok: true, params }` ou `{ ok: false, error }` (`error` é um `ErrorLog`, reexportado por `@asterflow/core`). `RouteMatch<Entry, Params>` aceita o tipo dos params no segundo parâmetro (padrão `Record<string, unknown>`), então `params`, `parse()` e `tryParams()` dispensam casts.
-
-```ts
-const match = app.matchRoute('GET', '/users/42?x=1')
-match?.params // { id: 42 }
-```
-
-## Rodada 3
-
-- `ValidationIssues.from(error)` é a conversão de issues do 422 `VALIDATION_FAILED`, exportada para plugins.
-- O `listen()` avisa (`logger.warn`) quando dois plugins colidem numa chave do objeto `plugins` achatado. Para evitar, use `flatten: false` no plugin.
-- `app.plugin()` também aceita o plugin construído (`args.plugin`) e nomes tipados por `PluginRegistry`.

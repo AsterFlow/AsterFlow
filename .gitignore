@@ -14,8 +14,8 @@ coverage
 
 # logs
 logs
-_.log
-report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+*.log
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # dotenv environment variable files
 .env
@@ -32,9 +32,24 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # IntelliJ based IDEs
 .idea
 
-# Finder (MacOS) folder config
+# OS / temp
 .DS_Store
+Thumbs.db
+*.tmp
+*.temp
 
 .early.coverage
+# Local playground, not part of the repository
 /example
-/benchmark
+
+# Benchmark output describes one machine; the published summary is benchmark/RESULTS.md
+/benchmark/results/
+/benchmark/reports/
+/benchmark/REPORT.md
+
+# Working notes of coding agents
+/.handoff/
+/.claude/
+
+# Node bundles written by tests
+/test/.node-build/

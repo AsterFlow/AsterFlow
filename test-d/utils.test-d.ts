@@ -4,15 +4,14 @@ import { Runtime } from '@asterflow/adapter'
 import {
   Middleware,
   type AnyMiddleware,
-  type ExtendedRequest,
   type FlattenUse,
   type MergeProps,
   type MethodHandler,
   type NormalizeMethods,
   type Prettify,
-  type Route,
-  type SpreadMiddlewareContext
+  type Route
 } from '@asterflow/router'
+import type { ExtendedRequest, SpreadMiddlewareContext } from '../packages/router/src/types/method'
 import type { UnionToIntersection } from 'asterflow'
 import type { Responders } from '@asterflow/response'
 import { describe, expect, test } from 'tstyche'

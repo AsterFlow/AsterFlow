@@ -1,96 +1,119 @@
 import type { Runtime } from '@asterflow/adapter'
 import type { AsterRequest } from '@asterflow/request'
 
-/** Requisição aceita pelo proxy (qualquer runtime); `getBody()` é `unknown`. */
+/** Request accepted by the proxy (any runtime); `getBody()` is `unknown`. */
 export type ProxyRequest = AsterRequest<Runtime>
 
-/** Logger mínimo usado pelo proxy (compatível com o `Logger` do core). */
+/** Minimal logger used by the proxy (compatible with the core `Logger`). */
 export interface ProxyLogger {
+  /** Debug log. */
   debug(message: string, details?: Record<string, unknown>): void
+  /** Non-fatal warning. */
   warn(message: string, details?: Record<string, unknown>): void
+  /** Error with an optional cause. */
   error(message: string, error?: unknown, details?: Record<string, unknown>): void
 }
 
-/** Contexto entregue aos hooks de reescrita de cabeçalhos. */
+/** Context handed to the header rewrite hooks. */
 export interface ProxyContext {
+  /** Original client request. */
   request: ProxyRequest
-  /** URL final no upstream. */
+  /** Final upstream URL. */
   url: URL
-  /** Alvo resolvido (origem + base path). */
+  /** Resolved target (origin + base path). */
   target: URL
-  /** Prefixo removido do path (ausente em `.proxy()` e com `stripPrefix: false`). */
+  /** Prefix removed from the path (absent in `.proxy()` and with `stripPrefix: false`). */
   prefix?: string
-  /** Status do upstream (só em `rewriteResponseHeaders`). */
+  /** Upstream status (only in `rewriteResponseHeaders`). */
   status?: number
 }
 
 /**
- * Alvo do proxy. Uma string vira `{ target }`. Uma função é avaliada a cada
- * requisição; nesse caso `allowedHosts` é obrigatório (SSRF), a não ser que
- * `allowAnyHost: true` seja passado explicitamente.
+ * Proxy target. A string becomes `{ target }`. A function is evaluated on every
+ * request; in that case `allowedHosts` is required (SSRF), unless
+ * `allowAnyHost: true` is passed explicitly.
  */
 export type ProxyTargetValue = string | URL | ((request: ProxyRequest) => string | URL)
 
-/** Reescrita de path: função ou mapa `regex -> substituição` (primeira que casar). */
+/** Path rewrite: a function or a `regex -> replacement` map (the first one that matches). */
 export type PathRewrite = ((path: string, request: ProxyRequest) => string) | Record<string, string>
 
-/** Opções de um alvo (sem o `target`). */
+/** Options of a target (without the `target`). */
 export interface ProxyOptions {
-  /** Reescreve o path enviado ao upstream (depois de remover o prefixo). */
+  /** Rewrites the path sent to the upstream (after removing the prefix). */
   rewrite?: PathRewrite
-  /** Rotas por prefixo: remove o prefixo casado do path (padrão `true`). */
+  /** Prefix routes: removes the matched prefix from the path (default `true`). */
   stripPrefix?: boolean
-  /** `false` (padrão) mantém o `Host` do cliente; `true` usa o host do alvo. */
+  /**
+   * `Host` sent to the upstream: `false` (default) keeps the client one, `true` uses the
+   * target host. The TLS name and the certificate check always use the target host.
+   */
   changeOrigin?: boolean
-  /** `X-Forwarded-For/Proto/Host` (padrão `true`). */
+  /** `X-Forwarded-For/Proto/Host` (default `true`). */
   xForwarded?: boolean
   /**
-   * Confia nos `X-Forwarded-*`/`Forwarded` recebidos e acrescenta a eles
-   * (padrão `false`: são removidos, o cliente não pode forjar o IP).
-   * Ligue só atrás de um proxy confiável.
+   * Trusts the received `X-Forwarded-*`/`Forwarded` (default `false`: they are
+   * removed, the client cannot forge them). The address is appended to the chain,
+   * the received protocol and host are kept, and `Location` is rewritten to
+   * that public origin. Turn it on only behind a proxy that sets these headers.
    */
   trustForwarded?: boolean
-  /** Cabeçalho `Forwarded` da RFC 7239 (padrão `false`). */
+  /** RFC 7239 `Forwarded` header (default `false`). */
   forwarded?: boolean
-  /** Pseudônimo deste proxy no cabeçalho `Via` (RFC 9110 §7.6.3). Desligado por padrão. */
+  /** Pseudonym of this proxy in the `Via` header (RFC 9110 §7.6.3). Off by default. */
   via?: string
-  /** ms até os cabeçalhos do upstream chegarem; excedido vira 504 (padrão 30000, 0 desliga). */
+  /**
+   * ms the upstream may take to answer, counted from the last piece of the request body
+   * it was given; exceeding it becomes 504 (default 30000, 0 turns it off). The time
+   * spent waiting for the client to upload does not count.
+   */
   timeout?: number
-  /** ms totais, incluindo o corpo da resposta; 0 (padrão) desliga. */
+  /** Total ms, including the response body; 0 (default) turns it off. */
   proxyTimeout?: number
-  /** Ajusta os cabeçalhos enviados ao upstream (muta ou devolve um novo `Headers`). */
+  /**
+   * Largest request body forwarded to this target, in bytes; above it the client gets 413.
+   * Default: the `maxBodyBytes` of the app (1 MiB). `Infinity` forwards any size.
+   */
+  maxBodyBytes?: number
+  /** Adjusts the headers sent to the upstream (mutates or returns a new `Headers`). */
   rewriteRequestHeaders?: (headers: Headers, context: ProxyContext) => Headers | void
-  /** Ajusta os cabeçalhos devolvidos ao cliente (muta ou devolve um novo `Headers`). */
+  /** Adjusts the headers returned to the client (mutates or returns a new `Headers`). */
   rewriteResponseHeaders?: (headers: Headers, context: ProxyContext) => Headers | void
-  /** Reescreve `Location`/`Content-Location` que apontam para o alvo (padrão `true`). */
+  /** Rewrites `Location`/`Content-Location` that point to the target (default `true`). */
   rewriteLocation?: boolean
   /**
-   * Hosts aceitos quando `target` é uma função: `host` (qualquer porta) ou
-   * `host:porta`. Comparados após normalizar com `URL` (caixa, porta padrão).
+   * Hosts accepted when `target` is a function: `host` (any port) or
+   * `host:port`. Compared after normalizing with `URL` (case, default port).
    */
   allowedHosts?: readonly string[]
-  /** Com `target` função e sem `allowedHosts`, aceita qualquer host (inseguro; padrão `false` = 403). */
+  /** With a function `target` and without `allowedHosts`, accepts any host (unsafe; default `false` = 403). */
   allowAnyHost?: boolean
+  /**
+   * Upstream client. `'auto'` (default) uses `node:http`/`node:https` with a shared
+   * keep-alive agent on Node (undici `fetch` costs far more per request there) and
+   * `fetch` on Bun/Deno. `'fetch'` and `'node'` force one of them, except that Node
+   * never uses `fetch` for an `https` target that is sent another `Host`: there `fetch`
+   * checks the certificate against that `Host`.
+   */
+  transport?: ProxyTransport
 }
 
-/** Alvo completo. */
+/** Complete target. */
 export interface ProxyTarget extends ProxyOptions {
+  /** Proxy destination (fixed or resolved per request). */
   target: ProxyTargetValue
 }
 
-/** Configuração do plugin. */
+/** Plugin configuration. */
 export interface HttpProxyConfig {
-  /** Prefixo -> alvo. O prefixo mais longo vence; casa só em limite de segmento. */
+  /** Prefix -> target. The longest prefix wins; it only matches on a segment boundary. */
   routes?: Record<string, string | ProxyTarget>
-  /** Padrões aplicados a todo alvo (rotas e `.proxy()`). */
+  /** Defaults applied to every target (routes and `.proxy()`). */
   defaults?: ProxyOptions
 }
 
-export const ProxyErrorCodes = {
-  BAD_GATEWAY: 'PROXY_BAD_GATEWAY',
-  GATEWAY_TIMEOUT: 'PROXY_GATEWAY_TIMEOUT',
-  FORBIDDEN_TARGET: 'PROXY_FORBIDDEN_TARGET',
-  BODY_CONSUMED: 'PROXY_BODY_CONSUMED'
-} as const
+/** Upstream client used by the proxy (see `ProxyOptions.transport`). */
+export type ProxyTransport = 'auto' | 'fetch' | 'node'
 
-export type ProxyErrorCode = typeof ProxyErrorCodes[keyof typeof ProxyErrorCodes]
+/** Union of the proxy error codes. */
+export type ProxyErrorCode = 'PROXY_BAD_GATEWAY' | 'PROXY_GATEWAY_TIMEOUT' | 'PROXY_FORBIDDEN_TARGET' | 'PROXY_BODY_CONSUMED' | 'PAYLOAD_TOO_LARGE'

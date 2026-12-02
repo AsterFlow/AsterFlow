@@ -1,7 +1,7 @@
-// Metade runtime de `.openapi(meta)`; os tipos estão em `types/asterflow.d.ts`.
-import { MethodClass } from '@asterflow/router'
+// Runtime half of `.openapi(meta)`; the types are in `types/asterflow.d.ts`.
+import { RouteInspector } from '@asterflow/router'
 import type { OpenApiRouteMeta } from '../types/openapi'
 
-MethodClass.prototype.openapi = function (this: MethodClass, meta: OpenApiRouteMeta) {
-  return this.extend({ openapi: meta })
-}
+RouteInspector.addMethod('openapi', function (meta: OpenApiRouteMeta) {
+  return RouteInspector.extend(this, { openapi: meta })
+})

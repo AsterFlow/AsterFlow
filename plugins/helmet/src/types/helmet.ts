@@ -1,7 +1,7 @@
-/** Cabeçalho pré-calculado: `[nome, valor]`. */
+/** Precomputed header: `[name, value]`. */
 export type HelmetHeaderTuple = readonly [name: string, value: string]
 
-/** Tokens do Referrer-Policy (https://www.w3.org/TR/referrer-policy/#referrer-policies). */
+/** Referrer-Policy tokens (https://www.w3.org/TR/referrer-policy/#referrer-policies). */
 export type ReferrerPolicyToken =
   | 'no-referrer'
   | 'no-referrer-when-downgrade'
@@ -14,20 +14,20 @@ export type ReferrerPolicyToken =
   | ''
 
 /**
- * Tipo de `ContentSecurityPolicy.NONCE`. Um símbolo com marca (e não `unique symbol`):
- * `unique symbol` alarga para `symbol` ao ser guardado numa variável ou num literal sem
- * contexto, o que recusaria `const src = ["'self'", ContentSecurityPolicy.NONCE]`.
+ * Type of `ContentSecurityPolicy.NONCE`. A branded symbol (rather than a `unique symbol`):
+ * `unique symbol` widens to `symbol` when stored in a variable or in a literal without
+ * context, which would reject `const src = ["'self'", ContentSecurityPolicy.NONCE]`.
  */
 export type CspNonceSource = symbol & { readonly __helmetCsp: 'nonce' }
-/** Tipo de `ContentSecurityPolicy.DANGEROUSLY_DISABLE_DEFAULT_SRC`. */
+/** Type of `ContentSecurityPolicy.DANGEROUSLY_DISABLE_DEFAULT_SRC`. */
 export type CspDisableDefaultSrc = symbol & { readonly __helmetCsp: 'disable-default-src' }
 
-/** Uma fonte da CSP: texto (`"'self'"`, `'https:'`...) ou o marcador do nonce por resposta. */
+/** A CSP source: text (`"'self'"`, `'https:'`...) or the per-response nonce marker. */
 export type CspSource = string | CspNonceSource
 
 /**
- * Valor de uma diretiva: lista de fontes (qualquer iterável), uma string usada
- * como está, `null` (remove a diretiva) ou, só em `defaultSrc`,
+ * Value of a directive: list of sources (any iterable), a string used
+ * as is, `null` (removes the directive) or, only in `defaultSrc`,
  * `ContentSecurityPolicy.DANGEROUSLY_DISABLE_DEFAULT_SRC`.
  */
 export type CspDirectiveValue =
@@ -36,114 +36,138 @@ export type CspDirectiveValue =
   | null
   | CspDisableDefaultSrc
 
-/** Diretivas conhecidas da CSP3 (camelCase), para autocomplete. */
+/** Known CSP3 directives (camelCase), for autocomplete. */
 export type CspDirectiveName =
   | 'defaultSrc' | 'baseUri' | 'childSrc' | 'connectSrc' | 'fontSrc' | 'formAction' | 'frameAncestors'
   | 'frameSrc' | 'imgSrc' | 'manifestSrc' | 'mediaSrc' | 'objectSrc' | 'reportTo' | 'reportUri'
   | 'sandbox' | 'scriptSrc' | 'scriptSrcAttr' | 'scriptSrcElem' | 'styleSrc' | 'styleSrcAttr'
   | 'styleSrcElem' | 'upgradeInsecureRequests' | 'workerSrc' | 'requireTrustedTypesFor' | 'trustedTypes'
 
-/** Kebab-case de `CspDirectiveName` (`scriptSrc` -> `'script-src'`). */
+/** Kebab-case of `CspDirectiveName` (`scriptSrc` -> `'script-src'`). */
 export type CspKebabDirectiveName<Name extends string = CspDirectiveName> =
   Name extends `${infer Head}${infer Tail}`
     ? `${Head extends Lowercase<Head> ? Head : `-${Lowercase<Head>}`}${CspKebabDirectiveName<Tail>}`
     : Name
 
 /**
- * Diretivas em camelCase (`scriptSrc`) ou kebab-case (`'script-src'`). As
- * conhecidas têm autocomplete; outras (futuras) continuam aceitas.
+ * Directives in camelCase (`scriptSrc`) or kebab-case (`'script-src'`). The
+ * known ones have autocomplete; others (future ones) are still accepted.
  */
 export type CspDirectives = Readonly<
   Partial<Record<CspDirectiveName | CspKebabDirectiveName, CspDirectiveValue>> & Record<string, CspDirectiveValue>
 >
 
+/** Options of the `Content-Security-Policy` header. */
 export interface ContentSecurityPolicyOptions {
+  /** Directives of the policy (merged over the defaults when `useDefaults`). */
   directives?: CspDirectives
-  /** Parte dos defaults do helmet (padrão `true`); `false` começa de uma política vazia. */
+  /** Starts from the helmet defaults (default `true`); `false` starts from an empty policy. */
   useDefaults?: boolean
-  /** Envia `Content-Security-Policy-Report-Only` em vez da política aplicada. */
+  /** Sends `Content-Security-Policy-Report-Only` instead of the enforced policy. */
   reportOnly?: boolean
 }
 
 /**
- * RFC 6797. O cabeçalho sai em toda resposta (como no helmet); em HTTP sem TLS
- * ele é ignorado pelo navegador (RFC 6797 §7.2/§8.1), então termine o TLS na
- * frente do app.
+ * RFC 6797. The header goes out on every response (as in helmet); over HTTP without TLS
+ * the browser ignores it (RFC 6797 §7.2/§8.1), so terminate TLS in
+ * front of the app.
  */
 export interface StrictTransportSecurityOptions {
-  /** Segundos inteiros (padrão 31536000, 1 ano); frações são truncadas, máximo `Number.MAX_SAFE_INTEGER`. */
+  /** Whole seconds (default 31536000, 1 year); fractions are truncated, maximum `Number.MAX_SAFE_INTEGER`. */
   maxAge?: number
-  /** Padrão `true`. */
+  /** Default `true`. */
   includeSubDomains?: boolean
-  /** Padrão `false`; exige `maxAge >= 31536000` e `includeSubDomains` (hstspreload.org). */
+  /** Default `false`; requires `maxAge >= 31536000` and `includeSubDomains` (hstspreload.org). */
   preload?: boolean
 }
 
+/** Options of the `X-Frame-Options` header. */
 export interface XFrameOptionsOptions {
-  /** Padrão `'sameorigin'` (`SAMEORIGIN`). Sem maiúsculas/minúsculas. */
+  /** Default `'sameorigin'` (`SAMEORIGIN`). Case-insensitive. */
   action?: 'deny' | 'sameorigin' | 'DENY' | 'SAMEORIGIN'
 }
 
+/** Options of the `Referrer-Policy` header. */
 export interface ReferrerPolicyOptions {
-  /** Padrão `'no-referrer'`; uma lista vira fallback separado por vírgula. */
+  /** Default `'no-referrer'`; a list becomes a comma-separated fallback. */
   policy?: ReferrerPolicyToken | readonly ReferrerPolicyToken[]
 }
 
+/** Options of the `Cross-Origin-Opener-Policy` header. */
 export interface CrossOriginOpenerPolicyOptions {
+  /** Header value. */
   policy?: 'same-origin' | 'same-origin-allow-popups' | 'noopener-allow-popups' | 'unsafe-none'
 }
 
+/** Options of the `Cross-Origin-Resource-Policy` header. */
 export interface CrossOriginResourcePolicyOptions {
+  /** Header value. */
   policy?: 'same-origin' | 'same-site' | 'cross-origin'
 }
 
+/** Options of the `Cross-Origin-Embedder-Policy` header. */
 export interface CrossOriginEmbedderPolicyOptions {
+  /** Header value. */
   policy?: 'require-corp' | 'credentialless' | 'unsafe-none'
 }
 
+/** Options of the `X-DNS-Prefetch-Control` header. */
 export interface XDnsPrefetchControlOptions {
-  /** Padrão `false` (`off`). */
+  /** Default `false` (`off`). */
   allow?: boolean
 }
 
+/** Options of the `X-Permitted-Cross-Domain-Policies` header. */
 export interface XPermittedCrossDomainPoliciesOptions {
+  /** Header value. */
   permittedPolicies?: 'none' | 'master-only' | 'by-content-type' | 'all'
 }
 
-/** Item de uma allowlist do Permissions-Policy (`src` só vale no atributo `allow` do iframe, não aqui). */
+/** Item of a Permissions-Policy allowlist (`src` only applies to the iframe `allow` attribute, not here). */
 export type PermissionsPolicyAllowItem = 'self' | '*' | `https://${string}` | `http://${string}`
 
 /**
- * Permissions-Policy por feature: lista (vazia = ninguém), `'*'`/`true` (todos)
- * ou `false` (ninguém).
+ * Permissions-Policy per feature: list (empty = nobody), `'*'`/`true` (everyone)
+ * or `false` (nobody).
  */
 export type PermissionsPolicyOptions = Readonly<Record<string, readonly PermissionsPolicyAllowItem[] | '*' | boolean>>
 
 /**
- * Opções do plugin. Cada chave aceita `false` (desliga o cabeçalho), `true`
- * (defaults) ou um objeto. Os nomes seguem o helmet v8.
+ * Plugin options. Each key accepts `false` (turns the header off), `true`
+ * (defaults) or an object. The names follow helmet v8.
  */
 export interface HelmetOptions {
+  /** `Content-Security-Policy` header (default: the helmet defaults). */
   contentSecurityPolicy?: boolean | ContentSecurityPolicyOptions
+  /** `Strict-Transport-Security` header. */
   strictTransportSecurity?: boolean | StrictTransportSecurityOptions
+  /** `X-Content-Type-Options: nosniff`. */
   xContentTypeOptions?: boolean
+  /** `X-Frame-Options` header. */
   xFrameOptions?: boolean | XFrameOptionsOptions
+  /** `Referrer-Policy` header. */
   referrerPolicy?: boolean | ReferrerPolicyOptions
+  /** `Cross-Origin-Opener-Policy` header. */
   crossOriginOpenerPolicy?: boolean | CrossOriginOpenerPolicyOptions
+  /** `Cross-Origin-Resource-Policy` header. */
   crossOriginResourcePolicy?: boolean | CrossOriginResourcePolicyOptions
-  /** Desligado por padrão; `true` = `require-corp`. */
+  /** Off by default; `true` = `require-corp`. */
   crossOriginEmbedderPolicy?: boolean | CrossOriginEmbedderPolicyOptions
+  /** `Origin-Agent-Cluster: ?1`. */
   originAgentCluster?: boolean
+  /** `X-DNS-Prefetch-Control` header. */
   xDnsPrefetchControl?: boolean | XDnsPrefetchControlOptions
+  /** `X-Download-Options: noopen`. */
   xDownloadOptions?: boolean
+  /** `X-Permitted-Cross-Domain-Policies` header. */
   xPermittedCrossDomainPolicies?: boolean | XPermittedCrossDomainPoliciesOptions
-  /** Desligado por padrão (não faz parte do helmet). */
+  /** Off by default (not part of helmet). */
   permissionsPolicy?: false | PermissionsPolicyOptions
-  /** `true` (padrão) remove o `X-Powered-By`. */
+  /** `true` (default) removes `X-Powered-By`. */
   xPoweredBy?: boolean
-  /** `true` (padrão) envia `X-XSS-Protection: 0`. */
+  /** `true` (default) sends `X-XSS-Protection: 0`. */
   xXssProtection?: boolean
 }
 
-/** `.helmet(...)` numa rota: `false` desliga tudo nela; um objeto sobrescreve a config do app. */
+/** `.helmet(...)` on a route: `false` turns everything off there; an object overrides the app config. */
 export type HelmetRouteOptions = false | HelmetOptions

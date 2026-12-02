@@ -1,46 +1,28 @@
-import type { HookArgs, PluginLogger } from '@asterflow/plugin'
 import type { AsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
-import { AuthErrorCodes, DEFAULT_AUTH_CONFIG, type AuthPluginConfig, type AuthRouteOptions, type AuthSuccess, type AuthUser } from '../types/auth'
+import { DEFAULT_AUTH_CONFIG } from './authConfig'
+import { AuthErrorCodes } from './authErrorCodes'
+import type { AuthPluginConfig, AuthRouteOptions, AuthSuccess, AuthUser } from '../types/auth'
 import { AuthError } from './AuthError'
 import { JWTError } from '@asterflow/jwt'
-import { AuthResult, type AuthFail } from './AuthResult'
+import { AuthResult } from './AuthResult'
+import type { AuthFail } from '../types/result'
 import type { AuthStrategy } from './AuthStrategy'
+import type { AuthGuardRequiredResult, AuthGuardResult, AuthGuardRoute, AuthHookArgs, AuthLogger, AuthRequest } from '../types/guard'
 
 const C = AuthErrorCodes
 
-/** Logger mínimo usado pelo guard (o do plugin, o informado ao middleware ou `AuthGuard.defaultLogger`). */
-export type AuthLogger = Pick<PluginLogger, 'debug' | 'error'>
-
 /**
- * Argumentos do `onRequest` que o guard usa. Estrutural (em vez de
- * `HookArgs<AnyAsterflow, ...>`) para os tipos publicados não dependerem de `asterflow`.
- */
-export type AuthHookArgs = Pick<HookArgs<never, AuthPluginConfig>, 'request' | 'response' | 'router' | 'context' | 'logger'>
-
-/** Rota protegida, como `assertRoutes` a recebe (só o nome e as estratégias importam). */
-export interface AuthGuardRoute {
-  path: string
-  options: Pick<AuthRouteOptions<never>, 'strategies'>
-}
-
-/** Resultado de `guard()`: resposta de erro pronta, ou o sucesso (ausente em rota opcional sem credencial). */
-export type AuthGuardResult<User> = { denied: AsterResponse } | { denied?: undefined, success?: AuthSuccess<User> }
-
-/** Resultado de `guard()` em rota não opcional: sem `denied`, o sucesso está sempre presente. */
-export type AuthGuardRequiredResult<User> = { denied: AsterResponse } | { denied?: undefined, success: AuthSuccess<User> }
-
-/**
- * Executa as estratégias e as regras de acesso. Uma instância por contexto
- * do plugin: `app.auth`, o hook `onRequest` e o `AuthMiddleware` compartilham.
+ * Runs the strategies and the access rules. One instance per plugin
+ * context: `app.auth`, the `onRequest` hook and the `AuthMiddleware` share it.
  */
 export class AuthGuard {
   static readonly #instances = new WeakMap<object, AuthGuard>()
 
   /**
-   * Logger usado quando nenhum é informado (ex.: `AuthMiddleware` montado com
-   * uma lista de estratégias): falhas de servidor vão para `console.error`;
-   * credenciais rejeitadas (debug) são descartadas. Prefira passar `app.auth`.
+   * Logger used when none is given (e.g. an `AuthMiddleware` mounted with
+   * a list of strategies): server failures go to `console.error`;
+   * rejected credentials (debug) are dropped. Prefer passing `app.auth`.
    */
   static readonly defaultLogger: AuthLogger = {
     debug: () => {},
@@ -49,13 +31,13 @@ export class AuthGuard {
 
   readonly logger: AuthLogger
 
-  /** Estratégias por nome, montado na primeira resolução (a config já está completa). */
+  /** Strategies by name, built on the first resolution (the config is complete by then). */
   #byName?: Map<string, AuthStrategy<unknown>>
-  /** Lista resolvida por objeto de opções da rota: o caminho quente é um lookup. */
+  /** Resolved list per route options object: the hot path is a lookup. */
   readonly #resolved = new WeakMap<object, AuthStrategy<unknown>[]>()
 
   constructor(readonly config: AuthPluginConfig = DEFAULT_AUTH_CONFIG, logger: AuthLogger = AuthGuard.defaultLogger) {
-    // RFC 9110 §10.2.3: delay-seconds = 1*DIGIT; config inválida falha na criação, não no 503.
+    // RFC 9110 §10.2.3: delay-seconds = 1*DIGIT; an invalid config fails at creation, not on the 503.
     const { retryAfter } = config
     if (retryAfter !== undefined && !JWTError.isDelaySeconds(retryAfter)) {
       throw new TypeError(`auth: retryAfter must be a non-negative safe integer (got ${String(retryAfter)})`)
@@ -63,7 +45,7 @@ export class AuthGuard {
     this.logger = logger
   }
 
-  /** Mesma instância para o mesmo objeto de contexto (o primeiro logger informado fica). */
+  /** Same instance for the same context object (the first logger given stays). */
   static for(context: AuthPluginConfig, logger?: AuthLogger): AuthGuard {
     let guard = AuthGuard.#instances.get(context)
     if (!guard) {
@@ -73,16 +55,20 @@ export class AuthGuard {
     return guard
   }
 
-  /** Lógica do `onRequest`: só age em rotas com `.auth(...)`; sem rota casada (404) não faz nada. */
-  static async handle({ request, response, router, context, logger }: AuthHookArgs): Promise<AsterResponse | undefined> {
-    const options = router?.route.extensions.auth
+  /** `onRequest` logic: only acts on routes with `.auth(...)`; without a matched route (404) it does nothing. */
+  static handle({ request, response, router, context, logger }: AuthHookArgs): Promise<AsterResponse | undefined> | undefined {
+    const options = router?.definition.extensions.auth
+    // No `.auth()`: a synchronous `undefined`, no promise allocated on unguarded routes.
     if (!options) return undefined
-    // HookArgs.request é AsterRequest<Runtime>; o tipo público usa o padrão (ver coreRequests).
-    const result = await AuthGuard.for(context, logger).guard(request as AsterRequest, response, options)
+    return AuthGuard.for(context, logger).guard(request, response, options).then(AuthGuard.#denied)
+  }
+
+  /** Error response of a guard result (`undefined` when the request passes). */
+  static #denied(result: AuthGuardResult<unknown>): AsterResponse | undefined {
     return result.denied
   }
 
-  /** Estratégias por nome; nome desconhecido é erro de configuração. */
+  /** Strategies by name; an unknown name is a configuration error. */
   resolve(names?: readonly string[]): AuthStrategy<unknown>[] {
     const wanted = names ?? this.config.defaultStrategies
     if (!wanted) return [...this.config.strategies]
@@ -94,7 +80,7 @@ export class AuthGuard {
     })
   }
 
-  /** Valida a config contra as rotas: nomes duplicados, estratégias desconhecidas ou ausentes falham no boot. */
+  /** Validates the config against the routes: duplicated names, unknown or missing strategies fail at boot. */
   assertRoutes(routes: readonly AuthGuardRoute[]): void {
     const names = this.config.strategies.map((strategy) => strategy.name)
     const duplicate = names.find((name, index) => names.indexOf(name) !== index)
@@ -108,27 +94,41 @@ export class AuthGuard {
     }
   }
 
+  /** Runs `ready()` of every strategy; the first failure is logged with its name and rejects. */
+  async ready(): Promise<void> {
+    await Promise.all(this.config.strategies.map(async (strategy) => {
+      try {
+        await strategy.ready()
+      } catch (error) {
+        this.logger.error('Auth strategy is not ready', error, { Strategy: strategy.name })
+        throw error
+      }
+    }))
+  }
+
   /**
-   * Autentica e autoriza. Devolve o sucesso, `undefined` (opcional sem
-   * credencial) ou lança `AuthError`. `skip` passa para a próxima estratégia;
-   * um sucesso vence qualquer falha; entre falhas vence a mais grave
-   * (indisponível/interno > requisição malformada > credencial expirada/inválida).
+   * Authenticates and authorizes. Returns the success, `undefined` (optional without
+   * a credential) or throws `AuthError`. `skip` moves to the next strategy;
+   * a success beats any failure; among failures the most severe wins
+   * (unavailable/internal > malformed request > expired/invalid credential).
    */
-  async authenticate<User = AuthUser>(request: AsterRequest, options: AuthRouteOptions<User> = {}): Promise<AuthSuccess<User> | undefined> {
+  async authenticate<User = AuthUser>(incoming: AuthRequest, options: AuthRouteOptions<User> = {}): Promise<AuthSuccess<User> | undefined> {
+    // `AuthRequest` is the same object without the private members of the class, which `Omit` drops from a handler `request`.
+    const request = incoming as AsterRequest
     const strategies = this.#strategiesFor(options)
     let failure: { strategy: AuthStrategy<unknown>, result: AuthFail } | undefined
 
     for (const strategy of strategies) {
       let result
       try {
-        result = await strategy.authenticate(request)
+        result = AuthResult.checked(await strategy.authenticate(request))
       } catch (error) {
-        // Logada uma única vez abaixo, como falha de servidor (`INTERNAL`).
+        // Logged only once below, as a server failure (`INTERNAL`).
         result = AuthResult.fromError(error)
       }
       if (result.status === 'skip') continue
       if (result.status === 'fail') {
-        // Toda falha de servidor vai para o log de erro, mesmo que outra seja a escolhida.
+        // Every server failure goes to the error log, even if another one is chosen.
         if (AuthResult.isServerFailure(result)) this.logger.error('Auth strategy failed', result.cause, { Strategy: strategy.name, Code: result.code })
         if (AuthResult.worst(failure?.result, result) === result) failure = { strategy, result }
         continue
@@ -155,23 +155,23 @@ export class AuthGuard {
   }
 
   /**
-   * `authenticate` + `request.extend` + resposta de erro: o que o hook e o
-   * middleware fazem. Rotas que passam recebem `Cache-Control: private` (se o
-   * handler não definir outro): a resposta depende da credencial.
+   * `authenticate` + `request.extend` + error response: what the hook and the
+   * middleware do. Routes that pass get `Cache-Control: private` (if the
+   * handler does not set another one): the response depends on the credential.
    */
-  guard<User = AuthUser>(request: AsterRequest, response: AsterResponse, options: AuthRouteOptions<User> & { optional?: false }): Promise<AuthGuardRequiredResult<User>>
-  guard<User = AuthUser>(request: AsterRequest, response: AsterResponse, options: AuthRouteOptions<User>): Promise<AuthGuardResult<User>>
-  async guard<User = AuthUser>(request: AsterRequest, response: AsterResponse, options: AuthRouteOptions<User>): Promise<AuthGuardResult<User>> {
+  guard<User = AuthUser>(request: AuthRequest, response: AsterResponse, options: AuthRouteOptions<User> & { optional?: false }): Promise<AuthGuardRequiredResult<User>>
+  guard<User = AuthUser>(request: AuthRequest, response: AsterResponse, options: AuthRouteOptions<User>): Promise<AuthGuardResult<User>>
+  async guard<User = AuthUser>(request: AuthRequest, response: AsterResponse, options: AuthRouteOptions<User>): Promise<AuthGuardResult<User>> {
     try {
       const success = await this.authenticate(request, options)
       if (response.getHeader('Cache-Control') === undefined) response.setHeader('Cache-Control', 'private')
       if (!success) return {}
-      const { user, ...auth } = success
-      request.extend({ user, auth })
+      // Explicit object instead of a rest-spread: no hidden-class churn on the hot path.
+      ;(request as AsterRequest).extend({ user: success.user, auth: { strategy: success.strategy, roles: success.roles, scopes: success.scopes } })
       return { success }
     } catch (error) {
       const authError = AuthError.from(error)
-      // Falhas de estratégia e de authorize() já foram logadas na origem; aqui só config/bugs do próprio guard.
+      // Strategy and authorize() failures were already logged at the source; here only config/bugs of the guard itself.
       if (authError.code === C.CONFIG_INVALID || !(error instanceof AuthError)) this.logger.error('Authentication failed', authError, { Code: authError.code })
       return { denied: authError.toResponse(response, this.config) }
     }
@@ -198,14 +198,14 @@ export class AuthGuard {
     try {
       allowed = await options.authorize(success.user, request) === true
     } catch (error) {
-      // Exceção é falha do servidor (banco fora, bug), não falta de permissão: 500 logado.
+      // An exception is a server failure (database down, bug), not a missing permission: logged 500.
       this.logger.error('auth authorize() threw', error)
       throw new AuthError('authorize() threw', C.INTERNAL, { cause: error })
     }
     if (!allowed) throw new AuthError('Authorization denied', C.FORBIDDEN)
   }
 
-  /** `user[key]` quando é um array de strings. */
+  /** `user[key]` when it is an array of strings. */
   private static list(user: unknown, key: 'roles' | 'scopes'): readonly string[] {
     const value = typeof user === 'object' && user !== null ? (user as Record<string, unknown>)[key] : undefined
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []

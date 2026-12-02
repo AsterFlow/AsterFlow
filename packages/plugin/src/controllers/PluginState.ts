@@ -1,51 +1,86 @@
-/**
- * Valor de `set`/`ensure`: com um schema declarado (`Plugin.state<S>()`) é o
- * tipo da chave; sem schema (`unknown`) é o tipo inferido do valor passado.
- */
-export type PluginStateValue<Declared, Given> = unknown extends Declared ? Given : Declared
+import type { PluginStateEntry, PluginStateStore } from '../types/pluginState'
 
 /**
- * Estado por app e por plugin, compartilhado entre os hooks (`beforeInitialize`
- * → `onRequest` → `onClose`...). Cada `app.use(plugin)` ganha um slot próprio:
- * dois apps (ou dois registros) nunca compartilham valores. Substitui o
- * `WeakMap` de módulo indexado pelo contexto que os plugins usavam.
+ * Per-app, per-plugin state shared by the hooks of one registration
+ * (`beforeInitialize` -> `onRequest` -> `onClose`...). Every `app.use(plugin)`
+ * creates its own `ResolvedPlugin` and therefore its own state: two apps (or two
+ * registrations) never share values. Every hook reads it as `args.state`.
  *
- * Nos hooks por pedido: `args.state`. Nos de ciclo de vida: 4º argumento
- * (`(app, context, logger, state)`). Os dois são o mesmo objeto.
+ * Typing: declare the schema with `Plugin.create(...).state<{ hits: number }>()`;
+ * hooks receive `PluginState<{ hits: number }>` and `get('hits')` is
+ * `number | undefined`. Keys outside the schema do not compile.
  *
- * Tipagem: declare o schema no builder com `Plugin.create(...).state<{ hits: number }>()`;
- * os hooks recebem `PluginState<{ hits: number }>` e `get('hits')` é
- * `number | undefined`, sem casts. Chaves fora do schema não compilam.
+ * Storage is a `PluginStateStore<S>` keyed by the schema keys (each value boxed,
+ * so a stored `undefined` is told apart from an absent key): every read and
+ * write is checked against `S[K]` without casts.
+ *
+ * @typeParam S - State schema.
  */
 export class PluginState<S extends object = Record<string, unknown>> {
-  readonly #values: Map<PropertyKey, unknown>
+  readonly #values: PluginStateStore<S>
 
   constructor() {
-    this.#values = new Map()
+    this.#values = {}
   }
 
-  /** Valor guardado em `key` (`undefined` se não houver). */
+  /**
+   * @param key - State key.
+   * @returns The value stored in `key` (`undefined` when absent).
+   */
   get<K extends keyof S & string>(key: K): S[K] | undefined {
-    return this.#values.get(key) as S[K] | undefined
+    return this.#entry(key)?.value
   }
 
-  /** Guarda `value` em `key` e o devolve. */
-  set<K extends keyof S & string, V extends S[K]>(key: K, value: V): PluginStateValue<S[K], V> {
-    this.#values.set(key, value)
-    return value as PluginStateValue<S[K], V>
+  /**
+   * Stores `value` in `key`.
+   *
+   * @param key - State key.
+   * @param value - Value to store.
+   * @returns `value`, with its own (possibly narrower) type.
+   */
+  set<K extends keyof S & string, V extends S[K]>(key: K, value: V): V {
+    const entry: PluginStateEntry<S[K]> = { value }
+    // `defineProperty` (not `=`) so a key named `__proto__` is stored as an own property.
+    Object.defineProperty(this.#values, key, { value: entry, writable: true, enumerable: true, configurable: true })
+    return value
   }
 
-  /** Valor de `key`, criado com `init()` na primeira chamada. */
-  ensure<K extends keyof S & string, V extends S[K]>(key: K, init: () => V): PluginStateValue<S[K], V> {
-    if (this.#values.has(key)) return this.#values.get(key) as PluginStateValue<S[K], V>
-    return this.set(key, init())
+  /**
+   * Value of `key`, created with `init()` on the first call. The result is typed
+   * `S[K]` (not the type `init()` returns): when the key already holds a value,
+   * that value was stored by another call and is only known to be an `S[K]`.
+   *
+   * @param key - State key.
+   * @param init - Creates the initial value.
+   * @returns The stored value.
+   */
+  ensure<K extends keyof S & string>(key: K, init: () => S[K]): S[K] {
+    const entry = this.#entry(key)
+    return entry ? entry.value : this.set(key, init())
   }
 
+  /**
+   * @param key - State key.
+   * @returns Whether `key` holds a value.
+   */
   has(key: keyof S & string): boolean {
-    return this.#values.has(key)
+    return Object.hasOwn(this.#values, key)
   }
 
+  /**
+   * @param key - State key.
+   * @returns The own entry of `key` (inherited properties are ignored).
+   */
+  #entry<K extends keyof S & string>(key: K): PluginStateEntry<S[K]> | undefined {
+    return Object.hasOwn(this.#values, key) ? this.#values[key] : undefined
+  }
+
+  /**
+   * @param key - State key.
+   * @returns Whether a value was removed.
+   */
   delete(key: keyof S & string): boolean {
-    return this.#values.delete(key)
+    if (!this.has(key)) return false
+    return Reflect.deleteProperty(this.#values, key)
   }
 }

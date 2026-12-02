@@ -1,98 +1,89 @@
 import type { AsterRequest } from '@asterflow/request'
+import type { AuthErrorCodes } from '../controllers/authErrorCodes'
 import type { AuthStrategy } from '../controllers/AuthStrategy'
 
 /**
- * Registro global do usuário, aumentado pela aplicação:
+ * Global user registry, augmented by the application:
  * `declare module '@asterflow/auth' { interface AuthRegister { user: MyUser } }`.
  */
 export interface AuthRegister {}
 
-/** Usuário padrão quando nada foi registrado. */
+/** Default user when nothing was registered. */
 export type AuthDefaultUser = Record<string, unknown>
 
-/** Usuário de um registro (`{ user: U }`), ou `AuthDefaultUser` se não houver. */
+/** User of a registry (`{ user: U }`), or `AuthDefaultUser` if there is none. */
 export type AuthResolveUser<Register> = Register extends { user: infer U extends object } ? U : AuthDefaultUser
 
-/** Usuário efetivo: `AuthRegister['user']` ou `AuthDefaultUser`. */
+/** Effective user: `AuthRegister['user']` or `AuthDefaultUser`. */
 export type AuthUser = AuthResolveUser<AuthRegister>
 
 /**
- * Tipo ambiente de `request.user` (fora de rotas com `.auth()`): o usuário
- * registrado, ou `unknown` sem registro, para não colidir com
- * `request.extend({ user: ... })` de outros códigos.
+ * Ambient type of `request.user` (outside routes with `.auth()`): the
+ * registered user, or `unknown` without a registry, so it does not clash with
+ * `request.extend({ user: ... })` from other code.
  */
 export type AuthAmbientUser = AuthResolveAmbientUser<AuthRegister>
 
-/** `AuthAmbientUser` de um registro arbitrário (testável sem aumentar o módulo). */
+/** `AuthAmbientUser` of an arbitrary registry (testable without augmenting the module). */
 export type AuthResolveAmbientUser<Register> = Register extends { user: infer U extends object } ? U : unknown
 
-/** Dados da autenticação gravados em `request.auth`. */
+/** Authentication data written to `request.auth`. */
 export interface AuthInfo {
-  /** Nome da estratégia que autenticou. */
+  /** Name of the strategy that authenticated. */
   strategy: string
+  /** Roles of the authenticated user. */
   roles: readonly string[]
+  /** Scopes granted to the credential. */
   scopes: readonly string[]
 }
 
-/** Resultado de uma autenticação bem-sucedida. */
+/** Result of a successful authentication. */
 export interface AuthSuccess<User = AuthUser> extends AuthInfo {
+  /** Authenticated user. */
   user: User
 }
 
+/** Configuration of the authentication plugin (`auth({...})`). */
 export interface AuthPluginConfig {
-  /** `realm` dos desafios `WWW-Authenticate` (padrão `'asterflow'`). */
+  /** `realm` of the `WWW-Authenticate` challenges (default `'asterflow'`). */
   realm: string
-  /** Estratégias registradas; a ordem é a ordem de tentativa. */
+  /** Registered strategies; the order is the order they are tried. */
   strategies: readonly AuthStrategy<unknown>[]
-  /** Estratégias usadas quando a rota não informa `strategies` (padrão: todas). */
+  /** Strategies used when the route does not give `strategies` (default: all). */
   defaultStrategies?: readonly string[]
-  /** `Retry-After` (s) do 503 quando o provedor de chaves está fora (padrão: `DEFAULT_AUTH_CONFIG.retryAfter`). */
+  /** `Retry-After` (s) of the 503 when the key provider is down (default: `DEFAULT_AUTH_CONFIG.retryAfter`). */
   retryAfter?: number
 }
 
-export const DEFAULT_AUTH_CONFIG: AuthPluginConfig & { retryAfter: number } = {
-  realm: 'asterflow',
-  strategies: [],
-  retryAfter: 30
-}
-
-/** Opções de `.auth(options)` numa rota (e do `AuthMiddleware`/`app.auth.authenticate`). */
+/** Options of `.auth(options)` on a route (and of `AuthMiddleware`/`app.auth.authenticate`). */
 export interface AuthRouteOptions<User = AuthUser> {
-  /** Nomes das estratégias aceitas nesta rota (padrão: `defaultStrategies` ou todas). */
+  /** Names of the strategies accepted on this route (default: `defaultStrategies` or all). */
   strategies?: readonly string[]
-  /** Papéis aceitos: basta um (403 sem desafio se nenhum). */
+  /** Accepted roles: one is enough (403 without a challenge if none). */
   roles?: readonly string[]
-  /** Escopos exigidos: todos (403 `insufficient_scope`). */
+  /** Required scopes: all of them (403 `insufficient_scope`). */
   scopes?: readonly string[]
-  /** Sem credencial o handler roda com `request.user` `undefined`; credencial inválida continua 401. */
+  /** Without a credential the handler runs with `request.user` `undefined`; an invalid credential is still 401. */
   optional?: boolean
-  /** Autorização extra: qualquer coisa diferente de `true` responde 403; exceção é falha do servidor (500 `INTERNAL`, logado). */
+  /** Extra authorization: anything other than `true` answers 403; an exception is a server failure (500 `INTERNAL`, logged). */
   authorize?(user: User, request: AsterRequest): boolean | Promise<boolean>
 }
 
-export const AuthErrorCodes = {
-  TOKEN_MISSING: 'TOKEN_MISSING',
-  TOKEN_INVALID: 'TOKEN_INVALID',
-  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
-  INVALID_REQUEST: 'INVALID_REQUEST',
-  INSUFFICIENT_SCOPE: 'INSUFFICIENT_SCOPE',
-  FORBIDDEN: 'FORBIDDEN',
-  UNAVAILABLE: 'UNAVAILABLE',
-  CONFIG_INVALID: 'CONFIG_INVALID',
-  INTERNAL: 'INTERNAL'
-} as const
-
+/** Internal authentication error code (values of `AuthErrorCodes`). */
 export type AuthErrorCode = typeof AuthErrorCodes[keyof typeof AuthErrorCodes]
 
-/** Códigos que uma estratégia pode devolver em `AuthResult.fail`. */
+/** Codes a strategy can return in `AuthResult.fail`. */
 export type AuthFailureCode = Extract<AuthErrorCode, 'TOKEN_INVALID' | 'TOKEN_EXPIRED' | 'INVALID_REQUEST' | 'UNAVAILABLE' | 'INTERNAL'>
 
-/** Código público (corpo HTTP): grosso de propósito, nunca revela o motivo exato. */
+/** Public code (HTTP body): coarse on purpose, never reveals the exact reason. */
 export type AuthPublicCode = Exclude<AuthErrorCode, 'CONFIG_INVALID'>
 
-/** Parâmetros extras de um desafio `WWW-Authenticate` (RFC 6750 §3). */
+/** Extra parameters of a `WWW-Authenticate` challenge (RFC 6750 §3). */
 export interface AuthChallengeParams {
+  /** Error code of the challenge (`error=`). */
   error?: 'invalid_request' | 'invalid_token' | 'insufficient_scope'
+  /** Readable description of the error (`error_description=`). */
   description?: string
+  /** Required scopes (`scope=`). */
   scope?: string
 }

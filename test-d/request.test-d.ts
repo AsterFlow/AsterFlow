@@ -1,7 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Request as ExpressRequest } from 'express'
 import type { FastifyRequest } from 'fastify'
-import { Runtime } from '@asterflow/adapter'
 import {
   AsterRequest,
   createBunRequest,
@@ -9,7 +8,8 @@ import {
   createFastifyRequest,
   createNodeRequest,
   type Request,
-  type RequestAbstract
+  type RequestAbstract,
+  type Runtime
 } from '@asterflow/request'
 import { describe, expect, test } from 'tstyche'
 

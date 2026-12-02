@@ -1,16 +1,11 @@
 import { AsterFlow } from 'asterflow'
-import { Method, type MethodClass, type MethodProps, type RouteExtensions } from '@asterflow/router'
+import { Method, type MethodClass, type MethodProps, type RouteExtensions, RouteInspector } from '@asterflow/router'
 import defaultPlugin, {
-  OpenApiBuilder,
-  OpenApiService,
-  RoutePath,
-  SchemaConverter,
   openapiPlugin,
-  type JsonSchema,
   type OpenAPIObject,
-  type OpenApiContext,
   type OpenApiRequestLike,
-  type OpenApiRouteMeta
+  type OpenApiRouteMeta,
+  type OpenApiService
 } from '@asterflow/openapi'
 import { z } from 'zod'
 import { describe, expect, test } from 'tstyche'
@@ -25,7 +20,7 @@ describe('openapi types', () => {
     expect(route).type.toBeAssignableTo<MethodClass>()
     const handled = route.handler(({ response }) => response.success({ ok: true }))
     expect(handled).type.toBeAssignableTo<Method<MethodProps>>()
-    expect(handled.extensions.openapi).type.toBe<OpenApiRouteMeta | undefined>()
+    expect(RouteInspector.inspect(handled).extensions.openapi).type.toBe<OpenApiRouteMeta | undefined>()
   })
 
   test('route extension rejects bad metadata', () => {
@@ -81,14 +76,5 @@ describe('openapi types', () => {
     expect(app.use).type.not.toBeCallableWith(openapiPlugin, { docs: { nonce: 1 } })
     expect(app.use).type.not.toBeCallableWith(openapiPlugin, { middlewareSecurity: { auth: { bearer: [] } } })
     expect(app.use).type.not.toBeCallableWith(openapiPlugin, { headers: { 'X-A': true } })
-  })
-
-  test('public classes', () => {
-    expect(new SchemaConverter().convert(z.string())).type.toBe<JsonSchema>()
-    expect(new RoutePath('/a').variants[0]?.key).type.toBe<string | undefined>()
-    expect(OpenApiBuilder.operationIdFor('get', '/a')).type.toBe<string>()
-    expect(SchemaConverter.jsonDefault(1n)).type.toBe<{ value: unknown } | undefined>()
-    expect(OpenApiService.from).type.toBeCallableWith({ info: { title: 'x' } })
-    expect(OpenApiService.from({} satisfies OpenApiContext)).type.toBe<OpenApiService | undefined>()
   })
 })

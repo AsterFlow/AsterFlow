@@ -11,20 +11,24 @@ import {
   type CsrfFailureCode,
   type CsrfSessionStore
 } from '@asterflow/csrf'
-// Internos (não exportados pelo pacote): tipados via fonte.
-import { CsrfFailures, type CsrfDefaults } from '../plugins/csrf/src/types/csrf'
+// Internals (not exported by the package): typed via source.
+import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfFailures'
+import type { CsrfDefaults } from '../plugins/csrf/src/types/csrf'
 import { CsrfFetchMetadata } from '../plugins/csrf/src/controllers/CsrfFetchMetadata'
 import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
 import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfSession'
-import { CsrfSettings, type ResolvedCsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
+import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
+import type { ResolvedCsrfSettings } from '../plugins/csrf/src/types/csrfSettings'
 import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
 import { describe, expect, test } from 'tstyche'
 
 describe('csrf', () => {
-  test('request.csrfToken() / csrfRotate() return a string', () => {
+  test('request.csrfToken() / csrfRotate() resolve to a string', () => {
     const request = {} as AsterRequest
-    expect(request.csrfToken()).type.toBe<string>()
-    expect(request.csrfRotate()).type.toBe<string>()
+    expect(request.csrfToken()).type.toBe<Promise<string>>()
+    expect(request.csrfRotate()).type.toBe<Promise<string>>()
+    expect(request.csrfRotate({ sessionId: 'next' })).type.toBe<Promise<string>>()
+    expect(request.csrfRotate).type.not.toBeCallableWith({ sessionId: 1 })
   })
 
   test('route extension', () => {
@@ -53,7 +57,7 @@ describe('csrf', () => {
     expect(DEFAULT_CSRF_CONFIG.tokenBytes).type.toBe<number>()
     expect(DEFAULT_CSRF_CONFIG).type.toBe<CsrfDefaults>()
     expect(() => {
-      // @ts-expect-error -- `DEFAULT_CSRF_CONFIG` é somente leitura.
+      // @ts-expect-error -- `DEFAULT_CSRF_CONFIG` is read-only.
       DEFAULT_CSRF_CONFIG.mode = 'synchronizer'
     }).type.toBe<() => void>()
   })
@@ -74,7 +78,7 @@ describe('csrf', () => {
     expect(CsrfTokens.equal('a', 'b')).type.toBe<boolean>()
     expect(CsrfOrigin.parse('x')).type.toBe<string | undefined>()
     expect(CsrfFetchMetadata.check({}, CsrfOrigin.trusted())).type.toBe<CsrfFailure | undefined>()
-    expect(CsrfSession.detect({})).type.toBe<CsrfSessionStore | undefined>()
+    expect(CsrfSession.detect({} as AsterRequest)).type.toBe<Promise<CsrfSessionStore | undefined>>()
     const settings = CsrfSettings.resolve({})
     expect(settings).type.toBe<ResolvedCsrfSettings>()
     if (settings.mode === 'double-submit') expect(settings.signer.hasWeakSecret).type.toBe<boolean>()

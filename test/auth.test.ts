@@ -2,8 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from '
 import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request, type AsterRequest } from '../packages/request/src/index'
-import { AsterResponse, errorBody } from '../packages/response/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
+import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { openapiPlugin, type OpenAPIObject } from '../plugins/openapi/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
 import { JWT, JWTError, type JWTVerifyOptions } from '../plugins/jwt/src/index'
 import defaultExport, {
@@ -12,7 +13,6 @@ import defaultExport, {
   AuthGuard,
   AuthMiddleware,
   AuthResult,
-  AuthSecret,
   AuthStrategy,
   AuthTokenSource,
   BearerStrategy,
@@ -20,16 +20,17 @@ import defaultExport, {
   DEFAULT_AUTH_CONFIG,
   type AuthPluginConfig
 } from '../plugins/auth/src/index'
+import { AuthSecret } from '../plugins/auth/src/controllers/AuthSecret'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
 const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const jwt = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })
-const rawJwt = new JWT({ secret: SECRET })
+const rawJwt = new JWT({ secret: SECRET, verify: { requiredClaims: [] } })
 const cookieSigner = new CookieSigner('cookie-secret-with-at-least-32-bytes!!')
 
 type User = { id: string, roles?: string[] }
 
-/** Estratégia custom programável para os testes de ordem. */
+/** Programmable custom strategy for the ordering tests. */
 class FixedStrategy extends AuthStrategy<User> {
   readonly scheme = 'Fixed'
   constructor(readonly name: string, private readonly outcome: () => ReturnType<AuthStrategy<User>['authenticate']>) {
@@ -41,7 +42,7 @@ class FixedStrategy extends AuthStrategy<User> {
   }
 }
 
-/** JWT que simula o JWKS fora do ar. */
+/** JWT that simulates the JWKS being down. */
 class DownJWT extends JWT {
   override async verify(): Promise<never> {
     throw new JWTError('jwks down', 'JWKS_UNAVAILABLE')
@@ -108,8 +109,8 @@ describe('plugin shape', () => {
   test('default export, name and route extension', () => {
     expect(defaultExport).toBe(authPlugin)
     expect(authPlugin.name).toBe('auth')
-    expect(new Method({ path: '/x' }).auth({ roles: ['admin'], optional: true }).extensions.auth).toEqual({ roles: ['admin'], optional: true })
-    expect(new Method({ path: '/y' }).auth().extensions.auth).toEqual({})
+    expect(RouteInspector.inspect(new Method({ path: '/x' }).auth({ roles: ['admin'], optional: true })).extensions.auth).toEqual({ roles: ['admin'], optional: true })
+    expect(RouteInspector.inspect(new Method({ path: '/y' }).auth()).extensions.auth).toEqual({})
     expect(() => new Method({ path: '/z' }).auth({ scopes: ['bad scope'] })).toThrow(TypeError)
   })
 
@@ -127,8 +128,38 @@ describe('plugin shape', () => {
     await expect(listen(makeApp({ strategies: [bearer, new BearerStrategy({ jwt })] }))).rejects.toThrow('Duplicated')
     await expect(listen(makeApp({}, me()))).rejects.toThrow('no auth strategy')
     await expect(listen(makeApp({ strategies: [bearer], defaultStrategies: ['ghost'] }))).rejects.toBeInstanceOf(AuthError)
-    // Sem rotas protegidas e sem estratégias, o boot passa.
+    // Without protected routes and without strategies, boot succeeds.
     await listen(makeApp({}))
+  })
+})
+
+describe('builder style (fs mount, no path)', () => {
+  test('new Method().type().auth() mounted from a file: 401 and success', async () => {
+    const route = new Method().type(Method.GET).auth().handler(({ request, response }) => response.success({ user: request.user }))
+    RouteInspector.mount(route, '/files/me')
+    const app = await ready({ strategies: [bearer] }, route)
+    const denied = await call(app, '/files/me')
+    expect(denied.getStatus()).toBe(401)
+    const token = await jwt.sign({ sub: 'fs' })
+    const allowed = await call(app, '/files/me', auth(token))
+    expect(allowed.getStatus()).toBe(200)
+    expect((body(allowed).user as { sub: string }).sub).toBe('fs')
+  })
+
+  test('openapi documents .auth() security without .openapi()', async () => {
+    const required = new Method().type(Method.GET).auth({ scopes: ['users:read'] }).handler(({ response }) => response.success({}))
+    const optional = new Method().type(Method.GET).auth({ optional: true }).handler(({ response }) => response.success({}))
+    RouteInspector.mount(required, '/doc/required')
+    RouteInspector.mount(optional, '/doc/optional')
+    const app = new AsterFlow({ driver }).use(authPlugin, { strategies: [bearer] }).use(openapiPlugin)
+    app.controller(required)
+    app.controller(optional)
+    await Reflect.apply(app.listen, app, [{}])
+    const response = await app.driver.dispatch(makeRequest(undefined, '/openapi.json'), (r) => r) as AsterResponse
+    const doc = (typeof response.body === 'string' ? JSON.parse(response.body) : response.body) as OpenAPIObject
+    expect(doc.paths['/doc/required']?.get?.security).toEqual([{ bearerAuth: ['users:read'] }])
+    expect(doc.paths['/doc/optional']?.get?.security).toEqual([{ bearerAuth: [] }, {}])
+    expect(doc.components?.securitySchemes?.bearerAuth).toBeDefined()
   })
 })
 
@@ -198,38 +229,38 @@ describe('bearer strategy through the app', () => {
 
     expect(view(send(new AuthError('x', 'TOKEN_INVALID', { strategies: [bearer, key], strategy: key })))).toEqual([
       401, 'Bearer realm="r", ApiKey realm="r"', undefined, 'no-store',
-      errorBody(401, 'TOKEN_INVALID', 'The credentials are invalid')
+      HttpErrorBody.create(401, 'TOKEN_INVALID', 'The credentials are invalid')
     ])
     expect(view(send(new AuthError('x', 'TOKEN_MISSING')))).toEqual([
-      401, 'Bearer realm="r"', undefined, 'no-store', errorBody(401, 'TOKEN_MISSING', 'Authentication required')
+      401, 'Bearer realm="r"', undefined, 'no-store', HttpErrorBody.create(401, 'TOKEN_MISSING', 'Authentication required')
     ])
     expect(view(send(new AuthError('x', 'TOKEN_EXPIRED', { strategies: [key, bearer], strategy: bearer })))).toEqual([
       401, `ApiKey realm="r", Bearer realm="r", error="invalid_token", ${desc('The credentials expired')}`, undefined, 'no-store',
-      errorBody(401, 'TOKEN_EXPIRED', 'The credentials expired')
+      HttpErrorBody.create(401, 'TOKEN_EXPIRED', 'The credentials expired')
     ])
     expect(view(send(new AuthError('x', 'INVALID_REQUEST', { strategy: bearer })))).toEqual([
       400, `Bearer realm="r", error="invalid_request", ${desc('Malformed authorization request')}`, undefined, 'no-store',
-      errorBody(400, 'INVALID_REQUEST', 'Malformed authorization request')
+      HttpErrorBody.create(400, 'INVALID_REQUEST', 'Malformed authorization request')
     ])
     expect(view(send(new AuthError('x', 'INVALID_REQUEST', { strategy: key })))).toEqual([
       400, 'ApiKey realm="r"', undefined, 'no-store',
-      errorBody(400, 'INVALID_REQUEST', 'Malformed authorization request')
+      HttpErrorBody.create(400, 'INVALID_REQUEST', 'Malformed authorization request')
     ])
     expect(view(send(new AuthError('x', 'INSUFFICIENT_SCOPE', { strategy: bearer, scopes: ['a', 'b'] })))).toEqual([
       403, `Bearer realm="r", error="insufficient_scope", ${desc('The credentials lack the required scope')}, scope="a b"`, undefined, 'no-store',
-      errorBody(403, 'INSUFFICIENT_SCOPE', 'The credentials lack the required scope')
+      HttpErrorBody.create(403, 'INSUFFICIENT_SCOPE', 'The credentials lack the required scope')
     ])
     const preset = new AsterResponse()
     preset.setHeader('WWW-Authenticate', 'Other realm="x"')
     expect(view(send(new AuthError('x', 'FORBIDDEN', { strategy: bearer }), preset))).toEqual([
-      403, 'Other realm="x"', undefined, 'no-store', errorBody(403, 'FORBIDDEN', 'Access denied')
+      403, 'Other realm="x"', undefined, 'no-store', HttpErrorBody.create(403, 'FORBIDDEN', 'Access denied')
     ])
     expect(view(send(new AuthError('x', 'UNAVAILABLE', { strategies: [bearer], strategy: bearer })))).toEqual([
-      503, undefined, '7', 'no-store', errorBody(503, 'UNAVAILABLE', 'Authentication service unavailable')
+      503, undefined, '7', 'no-store', HttpErrorBody.create(503, 'UNAVAILABLE', 'Authentication service unavailable')
     ])
     for (const code of ['INTERNAL', 'CONFIG_INVALID'] as const) {
       expect(view(send(new AuthError('x', code, { strategy: bearer })))).toEqual([
-        500, undefined, undefined, 'no-store', errorBody(500, 'INTERNAL', 'Internal server error')
+        500, undefined, undefined, 'no-store', HttpErrorBody.create(500, 'INTERNAL', 'Internal server error')
       ])
     }
   })
@@ -262,14 +293,14 @@ describe('bearer strategy through the app', () => {
       expect(challenge(response)).toBe(header)
       if (status !== 200) expect(response.getHeader('cache-control')).toBe('no-store')
     }
-    // Esquema custom (token68): tab/sem espaço e prefixo colado.
+    // Custom scheme (token68): tab/no space and glued prefix.
     const key = new ApiKeyStrategy<User>({ sources: [AuthTokenSource.authorization('Api-Key')], keys: { abc: { id: 'k' } } })
     const keyApp = await ready({ strategies: [key] }, me())
     expect((await call(keyApp, '/me', { authorization: 'Api-Key  abc' })).getStatus()).toBe(200)
     expect((await call(keyApp, '/me', { authorization: 'Api-Key\tabc' })).getStatus()).toBe(400)
     expect((await call(keyApp, '/me', { authorization: 'Api-Keyx abc' })).getStatus()).toBe(401)
     expect((await call(keyApp, '/me', { authorization: 'Api-Key a b' })).getStatus()).toBe(400)
-    // Casos onde o parser local antigo divergia de AuthChallenge.parse.
+    // Cases where the old local parser diverged from AuthChallenge.parse.
     const keyCases: [string, number, string][] = [
       ['api-key abc', 200, ''],
       ['Api-Key abc, Api-Key def', 400, 'ApiKey realm="asterflow"'],
@@ -312,7 +343,7 @@ describe('bearer strategy through the app', () => {
     const send = (strategy: AuthStrategy<User>) => new AuthError('x', 'TOKEN_MISSING', { strategies: [strategy] })
       .toResponse(new AsterResponse(), { realm: 'a\r\nb' }).getHeader('www-authenticate')
     expect(send(key)).toBe('ApiKey realm="ab"')
-    // Desafio custom com CR/LF: o jwt lança JWTError INTERNAL antes de escrever (sem Bearer substituto, sem injeção).
+    // Custom challenge with CR/LF: jwt throws JWTError INTERNAL before writing (no replacement Bearer, no injection).
     const raw = Object.assign(Object.create(key) as AuthStrategy<User>, { challenge: () => 'ApiKey realm="x"\r\nX-Evil: 1' })
     const response = new AsterResponse()
     expect(() => new AuthError('x', 'TOKEN_MISSING', { strategies: [raw] }).toResponse(response, { realm: 'r' })).toThrow(JWTError)
@@ -434,7 +465,7 @@ describe('api key strategy', () => {
       expect(response.getStatus()).toBe(401)
       expect(challenge(response)).toBe('ApiKey realm="asterflow"')
     }
-    // validate() lançando é falha de infraestrutura: 503, log de erro, nada na resposta.
+    // validate() throwing is an infrastructure failure: 503, error log, nothing in the response.
     const boom = await call(app, '/me', { 'x-api-key': 'boom' })
     expect(boom.getStatus()).toBe(503)
     expect(JSON.stringify(boom.body)).not.toContain('db')
@@ -499,13 +530,13 @@ describe('strategy ordering and access rules', () => {
     const skips = await call(app, '/skips')
     expect(challenge(skips)).toBe('Fixed realm="asterflow", Fixed realm="asterflow"')
 
-    // Exceção da estratégia é bug do servidor: 500 logado, mais grave que o TOKEN_INVALID anterior.
+    // A strategy exception is a server bug: 500 logged, more severe than the earlier TOKEN_INVALID.
     const fails = await call(app, '/fails')
     expect(fails.getStatus()).toBe(500)
     expect(body(fails).code).toBe('INTERNAL')
     expect(JSON.stringify(fails.body)).not.toContain('bug')
     expect(JSON.stringify(fails.body)).not.toContain('why')
-    // Uma exceção vira uma única linha de log de erro (sem 'threw' + 'failed' + 'Authentication failed').
+    // An exception becomes a single error log line (no 'threw' + 'failed' + 'Authentication failed').
     expect(logs.error).toHaveBeenCalledTimes(1)
     expect(logs.error).toHaveBeenCalledWith('Auth strategy failed', expect.objectContaining({ message: 'bug' }), { Strategy: 'thrower', Code: 'INTERNAL' })
 
@@ -557,12 +588,12 @@ describe('strategy ordering and access rules', () => {
     expect((await call(app, '/deny')).getStatus()).toBe(403)
     logs.error.mockClear()
     const throws = await call(app, '/throws')
-    // Exceção em authorize() é falha do servidor: 500 logado uma vez, não 403.
+    // An exception in authorize() is a server failure: 500 logged once, not 403.
     expect(throws.getStatus()).toBe(500)
     expect(body(throws).code).toBe('INTERNAL')
     expect(logs.error).toHaveBeenCalledTimes(1)
     expect(logs.error).toHaveBeenCalledWith('auth authorize() threw', expect.objectContaining({ message: 'x' }))
-    // Lista vazia de papéis/escopos não restringe; papéis vêm de user.roles quando a estratégia não os informa.
+    // An empty roles/scopes list does not restrict; roles come from user.roles when the strategy does not provide them.
     expect((await call(app, '/empty')).getStatus()).toBe(200)
     const userRoles = await call(app, '/user-roles')
     expect(userRoles.getStatus()).toBe(200)
@@ -648,7 +679,7 @@ describe('units', () => {
     class BadScheme extends PlainStrategy { override readonly scheme: string = 'X Y' }
     expect(() => new BadScheme().challenge('r')).toThrow(TypeError)
     expect(() => AuthTokenSource.authorization('Api Key')).toThrow(TypeError)
-    // challenge() da base (estratégia custom sem override): só o realm, escapado.
+    // Base challenge() (custom strategy without override): only the realm, escaped.
     expect(new FixedStrategy('f', () => AuthResult.skip()).challenge('r"\n')).toBe('Fixed realm="r\\""')
   })
 
@@ -672,12 +703,12 @@ describe('units', () => {
     expect(AuthResult.fromError(expired)).toEqual({ status: 'fail', code: 'TOKEN_EXPIRED', cause: expired })
     expect(AuthResult.fromError(new AuthError('f', 'FORBIDDEN')).code).toBe('INTERNAL')
     expect(AuthResult.fromError('x')).toEqual({ status: 'fail', code: 'INTERNAL', cause: 'x' })
-    // isServerFailure: só UNAVAILABLE/INTERNAL são falhas do servidor.
+    // isServerFailure: only UNAVAILABLE/INTERNAL are server failures.
     expect(AuthResult.isServerFailure(AuthResult.fail('UNAVAILABLE'))).toBe(true)
     expect(AuthResult.isServerFailure(AuthResult.fail('INTERNAL'))).toBe(true)
     expect(AuthResult.isServerFailure(AuthResult.fail('TOKEN_INVALID'))).toBe(false)
     expect(AuthResult.isServerFailure(AuthResult.fail('INVALID_REQUEST'))).toBe(false)
-    // worst: maior severidade vence; empate mantém o primeiro; undefined cede.
+    // worst: highest severity wins; a tie keeps the first; undefined yields.
     const first = AuthResult.fail('TOKEN_INVALID', 'a')
     const second = AuthResult.fail('TOKEN_INVALID', 'b')
     expect(AuthResult.worst(first, second)).toBe(first)
@@ -722,10 +753,10 @@ describe('units', () => {
     await expect(guard.authenticate(makeRequest(undefined, '/'), { optional: true })).resolves.toBeUndefined()
     const consoleError = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      // Sem logger, AuthGuard.defaultLogger: erro de config vai para console.error; debug é descartado.
+      // Without a logger, AuthGuard.defaultLogger: config errors go to console.error; debug is discarded.
       const denied = await guard.guard(makeRequest(undefined, '/'), new AsterResponse(), { strategies: ['x'] })
       expect(denied.denied?.getStatus()).toBe(500)
-      // Filtra por prefixo: na suíte completa, outros arquivos podem escrever em console.error em paralelo.
+      // Filters by prefix: in the full suite, other files may write to console.error in parallel.
       const authCalls = () => consoleError.mock.calls.filter(call => call[0] === '[asterflow:auth]')
       expect(authCalls()).toHaveLength(1)
       AuthGuard.defaultLogger.debug('ignored')
@@ -741,12 +772,12 @@ describe('units', () => {
     const source = AuthTokenSource.header('X-Key')
     expect([source.kind, source.key]).toEqual(['header', 'x-key'])
     expect(AuthTokenSource.query('k').read(makeRequest(undefined, '/p?k='))).toBeUndefined()
-    // A fonte query lê o Map de request.url.getSearchParams() (formato fixado aqui e nos testes de ApiKey query).
+    // The query source reads the Map from request.url.getSearchParams() (format pinned here and in the ApiKey query tests).
     const request = makeRequest(undefined, '/p?k=v&r=1&r=2')
     expect(request.url.getSearchParams()).toBeInstanceOf(Map)
     expect(AuthTokenSource.query('k').read(request)).toBe('v')
     expect(() => AuthTokenSource.query('r').read(request)).toThrow(AuthError)
-    // Se o core mudar o formato, cai para URLSearchParams sobre o pathname.
+    // If the core changes the format, it falls back to URLSearchParams over the pathname.
     const plainObject = (path: string) => Object.assign(makeRequest(undefined, path), { url: { getSearchParams: () => ({}) } }) as AsterRequest
     expect(AuthTokenSource.query('k').read(plainObject('/p?k=v'))).toBe('v')
     expect(() => AuthTokenSource.query('r').read(plainObject('/p?r=1&r=2'))).toThrow(AuthError)

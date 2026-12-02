@@ -1,32 +1,11 @@
-import type { AlgorithmIdentifier, EcKeyImportParams, EcdsaParams, HmacImportParams, RsaHashedImportParams, RsaPssParams } from '../types/webcrypto'
-import { JWTErrorCodes, type JWTAlgorithmName } from '../types/jwt'
+import type { JWTAlgorithmName } from '../types/jwt'
 import { JWTError } from './JWTError'
-
-export type JWTAlgorithmFamily = 'HMAC' | 'RSA' | 'PSS' | 'ECDSA' | 'EdDSA'
-export type JWTHashName = 'SHA-256' | 'SHA-384' | 'SHA-512'
-
-/** Parâmetros WebCrypto e restrições de chave de um `alg` (RFC 7518 §3 / RFC 8037). */
-export interface AlgorithmSpec {
-  readonly name: JWTAlgorithmName
-  readonly family: JWTAlgorithmFamily
-  /** `kty` do JWK compatível. */
-  readonly kty: 'oct' | 'RSA' | 'EC' | 'OKP'
-  readonly hash?: JWTHashName
-  /** Curva (`crv` do JWK / `namedCurve` do WebCrypto). */
-  readonly curve?: 'P-256' | 'P-384' | 'P-521' | 'Ed25519'
-  readonly importParams: AlgorithmIdentifier | HmacImportParams | RsaHashedImportParams | EcKeyImportParams
-  readonly signParams: AlgorithmIdentifier | RsaPssParams | EcdsaParams
-  /** Tamanho exato da assinatura (ECDSA R||S e Ed25519). */
-  readonly signatureLength?: number
-  /** Tamanho mínimo da chave HMAC em bytes (= saída do hash, RFC 7518 §3.2). */
-  readonly minKeyBytes?: number
-  /** Módulo RSA mínimo em bits (RFC 7518 §3.3). */
-  readonly minModulusBits?: number
-}
+import type { AlgorithmSpec, JWTHashName } from '../types/algorithm'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 const HASH_BYTES: Record<JWTHashName, number> = { 'SHA-256': 32, 'SHA-384': 48, 'SHA-512': 64 }
 
-/** Tabela de algoritmos: `none` não existe aqui, então nunca é aceito. */
+/** Algorithm table: `none` does not exist here, so it is never accepted. */
 export class JWTAlgorithm {
   static readonly TABLE: Readonly<Record<JWTAlgorithmName, AlgorithmSpec>> = Object.freeze({
     HS256: JWTAlgorithm.hmac('HS256', 'SHA-256'),
@@ -45,7 +24,7 @@ export class JWTAlgorithm {
     Ed25519: JWTAlgorithm.eddsa('Ed25519')
   })
 
-  /** Spec do `alg`; desconhecido, `none` ou não-string lança `ALG_UNSUPPORTED`. */
+  /** Spec of the `alg`; unknown, `none` or a non-string throws `ALG_UNSUPPORTED`. */
   static get(alg: unknown): AlgorithmSpec {
     if (typeof alg !== 'string' || !Object.hasOwn(JWTAlgorithm.TABLE, alg)) {
       throw new JWTError('Unsupported algorithm', JWTErrorCodes.ALG_UNSUPPORTED)
@@ -53,13 +32,13 @@ export class JWTAlgorithm {
     return JWTAlgorithm.TABLE[alg as JWTAlgorithmName]
   }
 
-  /** `EdDSA` e `Ed25519` (RFC 9864) são o mesmo algoritmo para a mesma chave. */
+  /** `EdDSA` and `Ed25519` (RFC 9864) are the same algorithm for the same key. */
   static compatible(a: string, b: string): boolean {
     if (a === b) return true
     return JWTAlgorithm.ALIASES.has(a) && JWTAlgorithm.ALIASES.has(b)
   }
 
-  /** Todos os nomes (inclui o alias). */
+  /** Every name (includes the alias). */
   static get names(): readonly JWTAlgorithmName[] {
     return Object.keys(JWTAlgorithm.TABLE) as JWTAlgorithmName[]
   }
@@ -86,7 +65,7 @@ export class JWTAlgorithm {
       kty: 'RSA',
       hash,
       importParams: { name: webName, hash },
-      // PSS: MGF1 com o mesmo hash e salt = tamanho do hash (RFC 7518 §3.5).
+      // PSS: MGF1 with the same hash and salt = hash size (RFC 7518 §3.5).
       signParams: family === 'PSS' ? { name: webName, saltLength: HASH_BYTES[hash] } : { name: webName },
       minModulusBits: 2048
     }

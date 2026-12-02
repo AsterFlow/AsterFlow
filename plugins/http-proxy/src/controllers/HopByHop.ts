@@ -1,4 +1,4 @@
-/** Cabeçalhos hop-by-hop (RFC 9110 §7.6.1), nunca repassados por um proxy. */
+/** Hop-by-hop headers (RFC 9110 §7.6.1), never forwarded by a proxy. */
 const HEADERS: ReadonlySet<string> = new Set([
   'connection',
   'keep-alive',
@@ -12,20 +12,38 @@ const HEADERS: ReadonlySet<string> = new Set([
 ])
 
 export class HopByHop {
-  /** Classe só-estática; explícito para o JSC contar o construtor como coberto. */
+  /** Static-only class; explicit so JSC counts the constructor as covered. */
   private constructor() {}
-  /** Lista fixa (RFC 9110 §7.6.1). */
+  /** Fixed list (RFC 9110 §7.6.1). */
   static get HEADERS(): ReadonlySet<string> {
     return HEADERS
   }
 
-  /** Remove (in place) `Connection`, os cabeçalhos que ele lista e os hop-by-hop fixos. */
-  static strip(headers: Headers): Headers {
-    const listed = headers.get('connection')?.split(',').map((name) => name.trim().toLowerCase()).filter(Boolean) ?? []
-    for (const name of listed) headers.delete(name)
-    for (const name of [...headers.keys()]) {
-      if (HopByHop.HEADERS.has(name) || name.startsWith('proxy-')) headers.delete(name)
+  /** `true` for a fixed hop-by-hop name or any `proxy-*` (lowercase `name`). */
+  static isHopByHop(name: string): boolean {
+    return HEADERS.has(name) || name.startsWith('proxy-')
+  }
+
+  /** Lowercase names listed in a `Connection` value (empty entries dropped). */
+  static listed(connection: string | null | undefined): string[] {
+    if (!connection) return []
+    const names: string[] = []
+    for (const part of connection.split(',')) {
+      const name = part.trim().toLowerCase()
+      if (name !== '') names.push(name)
     }
+    return names
+  }
+
+  /** Removes (in place) `Connection`, the headers it lists and the fixed hop-by-hop headers. */
+  static strip(headers: Headers): Headers {
+    for (const name of HopByHop.listed(headers.get('connection'))) headers.delete(name)
+    // Collected first: deleting while iterating a `Headers` skips entries.
+    const doomed: string[] = []
+    headers.forEach((_value, name) => {
+      if (HopByHop.isHopByHop(name)) doomed.push(name)
+    })
+    for (const name of doomed) headers.delete(name)
     return headers
   }
 }

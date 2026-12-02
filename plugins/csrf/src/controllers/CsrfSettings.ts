@@ -1,68 +1,32 @@
-import type { AnyAsterRequest } from '@asterflow/request'
 import { CookieSerializer, CookieSigner, type CookieOptions } from '@asterflow/cookie'
-import { DEFAULT_CSRF_CONFIG, type CsrfConfig, type CsrfOriginCheck, type CsrfRouteOptions, type CsrfSessionStore } from '../types/csrf'
+import { DEFAULT_CSRF_CONFIG } from './CsrfDefaults'
+import type { CsrfConfig, CsrfRouteOptions } from '../types/csrf'
 import { CsrfError } from './CsrfError'
-import { CsrfOrigin, type CsrfTrustedOrigins } from './CsrfOrigin'
+import { CsrfOrigin } from './CsrfOrigin'
+import type { CsrfPolicy, CsrfPolicyBase, CsrfSettingsBase, ResolvedCsrfSettings } from '../types/csrfSettings'
 import { CsrfSession } from './CsrfSession'
 import { CsrfTokens } from './CsrfTokens'
-
-/**
- * Parte da config que uma rota pode sobrescrever, já normalizada.
- *
- * @internal
- */
-export interface CsrfPolicy {
-  readonly header: string
-  readonly bodyField: string | false
-  readonly trusted: CsrfTrustedOrigins
-  readonly originCheck: CsrfOriginCheck | false
-  readonly fetchMetadata: boolean
-}
-
-interface CsrfSettingsBase extends CsrfPolicy {
-  readonly cookieName: string
-  readonly cookieOptions: Readonly<CookieOptions>
-  readonly ignoredMethods: ReadonlySet<string>
-  /** Origens completas do próprio app; `undefined` = fallback pelo header `Host`. */
-  readonly selfOrigins?: ReadonlySet<string>
-  readonly sessionId: (request: AnyAsterRequest) => string | undefined
-  readonly session: (request: AnyAsterRequest) => CsrfSessionStore | undefined
-  readonly sessionKey: string
-  readonly tokenBytes: number
-  readonly maxBodyBytes: number
-  readonly mask: boolean
-}
-
-/**
- * Config resolvida de um app (montada uma vez no `listen()`); o modo decide se
- * há `signer`.
- *
- * @internal
- */
-export type ResolvedCsrfSettings = (
-  | CsrfSettingsBase & { readonly mode: 'double-submit', readonly signer: CookieSigner }
-  | CsrfSettingsBase & { readonly mode: 'synchronizer', readonly signer?: never }
-) & {
-  /** Avisos de segurança da config, logados no `listen()`. */
-  readonly warnings: readonly string[]
-}
 
 const NO_SESSION_ID = (): undefined => undefined
 
 /**
- * Validação e normalização da config do plugin e das sobrescritas de rota.
+ * Validation and normalization of the plugin config and of the route overrides.
  *
  * @internal
  */
 export class CsrfSettings {
-  /** Políticas de rota em cache por objeto de opções (cada `.csrf({...})` é resolvido uma vez). */
+  /** Route policies cached per options object (each `.csrf({...})` is resolved once). */
   static readonly #routes = new WeakMap<object, WeakMap<CsrfRouteOptions, CsrfPolicy>>()
 
-  static resolve(config: CsrfConfig): ResolvedCsrfSettings {
+  /**
+   * @param hasSession - The app loads sessions with `request.session()`: double-submit
+   * tokens are bound to them unless `sessionId` or `allowUnboundTokens` says otherwise.
+   */
+  static resolve(config: CsrfConfig, hasSession = false): ResolvedCsrfSettings {
     const merged = { ...DEFAULT_CSRF_CONFIG, ...CsrfSettings.#defined(config) }
     const { mode, tokenBytes, maxBodyBytes } = merged
     if (mode !== 'double-submit' && mode !== 'synchronizer') throw new CsrfError(`Invalid csrf mode: ${JSON.stringify(mode)}`, 'INVALID_CONFIG')
-    // Teto: com `mask` o token mascarado (~2x o assinado em base64url) precisa caber em `CsrfTokens.MAX_LENGTH`.
+    // Cap: with `mask` the masked token (~2x the signed one in base64url) must fit in `CsrfTokens.MAX_LENGTH`.
     if (!Number.isSafeInteger(tokenBytes) || tokenBytes < 16 || tokenBytes > CsrfTokens.MAX_BYTES) {
       throw new CsrfError(`tokenBytes must be an integer between 16 and ${CsrfTokens.MAX_BYTES}`, 'INVALID_CONFIG')
     }
@@ -79,9 +43,11 @@ export class CsrfSettings {
       httpOnly: cookie.httpOnly ?? true,
       maxAge: cookie.maxAge
     })
-    // Valida prefixos (`__Host-` exige Secure + Path=/) e atributos já no `listen()`.
+    // Validates prefixes (`__Host-` requires Secure + Path=/) and attributes already on `listen()`.
     CookieSerializer.serialize(cookieName, 'x', cookieOptions)
 
+    const bindsToSession = hasSession && merged.allowUnboundTokens !== true
+    const sessionId = merged.sessionId ?? (bindsToSession ? CsrfSession.id : NO_SESSION_ID)
     const self = merged.selfOrigin === undefined ? undefined : [merged.selfOrigin].flat()
     const base: CsrfSettingsBase = {
       ...CsrfSettings.#policy(merged, merged),
@@ -89,7 +55,7 @@ export class CsrfSettings {
       cookieOptions,
       ignoredMethods: new Set(merged.ignoredMethods.map((method) => method.toUpperCase())),
       selfOrigins: self && new Set(self.map((entry) => CsrfOrigin.origin(entry, 'selfOrigin'))),
-      sessionId: merged.sessionId ?? NO_SESSION_ID,
+      sessionId,
       session: merged.session ?? CsrfSession.detect,
       sessionKey: merged.sessionKey,
       tokenBytes,
@@ -98,28 +64,34 @@ export class CsrfSettings {
     }
 
     const warnings: string[] = []
-    // Fallback pelo `Host`: o esquema vem do próprio `Origin` enviado.
+    // `Host` fallback: the scheme comes from the sent `Origin` itself.
     if (!self && merged.originCheck !== false) {
       warnings.push('CSRF selfOrigin not set: the origin check compares host:port only (RFC 6454 §4 requires scheme + host + port)')
     }
-    if (mode === 'synchronizer') return Object.freeze({ ...base, mode, warnings: Object.freeze(warnings) })
+    if (mode === 'synchronizer') {
+      // Not an error: user code may still put a store at `request.session`.
+      if (!hasSession && !merged.session) {
+        warnings.push('CSRF synchronizer mode found no session: register `@asterflow/session`, set `session`, or put an object with `get`/`set` at `request.session`; without one every unsafe request answers 500 CSRF_SESSION_MISSING')
+      }
+      return Object.freeze({ ...base, mode, warnings: Object.freeze(warnings) })
+    }
 
     if (merged.secrets === undefined || merged.secrets.length === 0) {
       throw new CsrfError('The double-submit mode requires `secrets`', 'SECRET_MISSING')
     }
-    const signer = new CookieSigner(merged.secrets)
-    if (signer.hasWeakSecret) warnings.push('CSRF secret is shorter than the recommended 32 bytes')
-    // Sem `sessionId` o token é só assinado: um token obtido pelo atacante na
-    // própria visita vale para qualquer vítima em que ele consiga plantar o cookie.
-    if (!merged.sessionId && merged.allowUnboundTokens !== true) {
-      warnings.push('CSRF double-submit tokens are not bound to a session (set `sessionId`, or `allowUnboundTokens: true` to accept the risk)')
+    const signer = new CookieSigner(merged.secrets, merged)
+    if (signer.hasWeakSecret) warnings.push('allowWeakSecrets accepted a CSRF secret under 32 bytes: never use it in production')
+    // Without `sessionId` the token is only signed: a token the attacker obtains on their
+    // own visit works for any victim on whom they manage to plant the cookie.
+    if (sessionId === NO_SESSION_ID && merged.allowUnboundTokens !== true) {
+      warnings.push('CSRF double-submit tokens are not bound to a session (register `@asterflow/session`, set `sessionId`, or `allowUnboundTokens: true` to accept the risk)')
     }
-    // Sem `__Host-` um subdomínio (ou HTTP em claro) pode sobrescrever o cookie.
+    // Without `__Host-` a subdomain (or cleartext HTTP) can overwrite the cookie.
     if (!cookieName.startsWith('__Host-')) warnings.push('CSRF cookie name has no __Host- prefix, so subdomains can overwrite it')
     return Object.freeze({ ...base, mode, signer, warnings: Object.freeze(warnings) })
   }
 
-  /** Política efetiva de uma rota: `.csrf({...})` sobre a config do app (em cache). */
+  /** Effective policy of a route: `.csrf({...})` over the app config (cached). */
   static route(settings: ResolvedCsrfSettings, options: CsrfRouteOptions | undefined): CsrfPolicy {
     if (!options) return settings
     let byRoute = CsrfSettings.#routes.get(settings)
@@ -129,12 +101,12 @@ export class CsrfSettings {
     return policy
   }
 
-  /** Remove chaves `undefined` para não apagarem os padrões no spread. */
+  /** Removes `undefined` keys so they do not erase the defaults in the spread. */
   static #defined(config: CsrfConfig): CsrfConfig {
     return Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined))
   }
 
-  static #policy(options: CsrfRouteOptions, base: Omit<CsrfPolicy, 'trusted'> & { readonly trusted?: CsrfTrustedOrigins }): CsrfPolicy {
+  static #policy(options: CsrfRouteOptions, base: CsrfPolicyBase): CsrfPolicy {
     const trusted = options.trustedOrigins ? CsrfOrigin.trusted(options.trustedOrigins) : base.trusted ?? CsrfOrigin.trusted()
     return Object.freeze({
       header: (options.header ?? base.header).toLowerCase(),

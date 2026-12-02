@@ -1,45 +1,69 @@
-import type { Method } from '../controllers/Method'
+import type { Responders } from '@asterflow/response'
+import type { Method, MethodClass } from '../controllers/Method'
 import type { Router } from '../controllers/Router'
-import type { AnyMiddleware } from './mindleware'
-import type { MethodProps } from './method'
+import type { AnyMiddleware } from './middleware'
+import type { MethodKeys, MethodProps, NormalizeMethods, Route } from './method'
 
-export type AnyRouter = Router<string, readonly AnyMiddleware[]> | Method<MethodProps>
+/** Any node of the route tree: a `Router` or a finalized route. */
+export type AnyRouter = Router<string, readonly AnyMiddleware[], Responders, readonly AnyRouter[]> | Method<MethodProps>
 
+/** Options of `new Router(...)`. */
 export type RouterOptions<
   Prefix extends string = string,
   Middlewares extends readonly AnyMiddleware[] = readonly AnyMiddleware[],
+  Routes extends readonly AnyRouter[] = readonly AnyRouter[],
 > = {
   name?: string
   description?: string
   path?: Prefix
   use?: Middlewares | Middlewares[number]
+  /** Same as `.controller(...)` right after the constructor. */
+  controllers?: Routes
 }
 
+/** Recursively removes the trailing slashes of a literal path. */
 type TrimTrailingSlashes<Path extends string> =
   Path extends `${infer Head}/` ? TrimTrailingSlashes<Head> : Path
 
+/** Recursively removes the leading slashes of a literal path. */
 type TrimLeadingSlashes<Path extends string> =
   Path extends `/${infer Tail}` ? TrimLeadingSlashes<Tail> : Path
 
-/** Remove os segmentos de route group (`(protected)`) de um path literal. */
+/** Removes the route group segments (`(protected)`) of a literal path. */
 export type StripRouteGroups<Path extends string> =
   Path extends `${infer Head}/${infer Tail}`
     ? Head extends `(${string})` ? StripRouteGroups<Tail> : `${Head}/${StripRouteGroups<Tail>}`
     : Path extends `(${string})` ? '' : Path
 
-/** Path de rota como o runtime guarda: sem route groups e sem barras nas pontas. */
+/** Route path as the runtime stores it: without route groups and without slashes at the ends. */
 export type NormalizeRoutePath<Path extends string> =
   TrimLeadingSlashes<TrimTrailingSlashes<StripRouteGroups<Path>>>
 
-/** Prefixo como o runtime guarda: sem route groups e sem barra final (`''` fica `''`). */
+/** Prefix as the runtime stores it: without route groups and without a trailing slash (`''` stays `''`). */
 export type NormalizeRouterPrefix<Path extends string> =
   Path extends '' ? '' : TrimTrailingSlashes<StripRouteGroups<Path>> extends '' ? '/' : TrimTrailingSlashes<StripRouteGroups<Path>>
 
-/** Junta prefixo e subcaminho como `joinRoutePath` em `utils/path.ts`. */
+/** Joins prefix and subpath like `joinRoutePath` in `utils/path.ts`. */
 export type JoinRouterPath<Prefix extends string, Sub extends string> =
   JoinPath<NormalizeRouterPrefix<Prefix>, NormalizeRoutePath<Sub>>
 
+/** Joins an already normalized prefix and subpath (`''` becomes `'/'`). */
 type JoinPath<Prefix extends string, Sub extends string> =
   Sub extends ''
     ? Prefix extends '' ? '/' : Prefix
     : Prefix extends '' | '/' ? `/${Sub}` : `${Prefix}/${Sub}`
+
+/** Route created by `Router.type()`: verbs of `K` with the group middlewares and responder. */
+export type RouterTypeRoute<
+  K extends MethodKeys | readonly MethodKeys[],
+  Middlewares extends readonly AnyMiddleware[],
+  Responder extends Responders,
+> = MethodClass<Route<{ methods: NormalizeMethods<K>, middlewares: Middlewares, responder: Responder }>>
+
+/** Route created by `Router.path()`: path `prefix/sub` with the group middlewares and responder. */
+export type RouterPathRoute<
+  Prefix extends string,
+  Sub extends string,
+  Middlewares extends readonly AnyMiddleware[],
+  Responder extends Responders,
+> = MethodClass<Route<{ path: JoinRouterPath<Prefix, Sub>, middlewares: Middlewares, responder: Responder }>>

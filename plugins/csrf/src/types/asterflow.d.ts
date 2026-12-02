@@ -1,36 +1,39 @@
 import type { AsterResponse } from '@asterflow/response'
 import type { DefaultMethodProps, MethodProps } from '@asterflow/router'
-import type { CsrfRouteOptions } from './csrf'
+import type { CsrfRotateOptions, CsrfRouteOptions } from './csrf'
+import type { CsrfIssuedToken } from './csrfStore'
 
 /**
- * Membros adicionados pelo mixin. Num app sem o plugin, chamá-los lança
- * `CsrfError` com código `STATE_MISSING`.
+ * Members added by the mixin. In an app without the plugin, calling them throws
+ * `CsrfError` with code `STATE_MISSING`.
  */
 declare module '@asterflow/request' {
   interface RequestLocals {
-    /** Resposta da requisição atual (gravada no `onRequest`; `csrfToken()` agenda o `Set-Cookie` nela). */
+    /** Response of the current request (stored in `onRequest`; `csrfToken()` schedules the `Set-Cookie` on it). */
     csrfResponse?: AsterResponse
-    /** Token já emitido nesta requisição (sem máscara). */
-    csrfToken?: string
+    /** Double-submit token already issued in this request. */
+    csrfToken?: CsrfIssuedToken
   }
 
   interface AsterRequest {
-    /** Token CSRF da requisição (emite o cookie/grava na sessão se preciso). */
-    csrfToken(): string
-    /** Gera um token novo, descartando o atual (chame após login). */
-    csrfRotate(): string
+    /** CSRF token of the request (issues the cookie/stores it in the session if needed). */
+    csrfToken(): Promise<string>
+    /** Generates a new token, dropping the current one (call it after login, once the session has its new ID). */
+    csrfRotate(options?: CsrfRotateOptions): Promise<string>
   }
 }
 
-/** `.csrf(false)` desliga a proteção na rota; `.csrf({...})` sobrescreve opções. */
+/** `.csrf(false)` turns the protection off on the route; `.csrf({...})` overrides options. */
 declare module '@asterflow/router' {
   interface RouteExtensions {
+    /** `false` turns it off; an object overrides the route options. */
     csrf?: false | CsrfRouteOptions
   }
 
-  // Declaration merging exige os mesmos parâmetros de tipo da classe.
+  /** Declaration merging requires the same type parameters as the class. */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface MethodClass<Props extends MethodProps = DefaultMethodProps> {
+    /** Turns off (`false`) or overrides the CSRF options of the route. */
     csrf(options: false | CsrfRouteOptions): this
   }
 }

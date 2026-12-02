@@ -1,73 +1,91 @@
 import { createHmac, createSecretKey, timingSafeEqual, type KeyObject } from 'node:crypto'
-import type { CookieSignOptions, UnsignResult } from '../types/cookie'
+import type { CookieSignerOptions, CookieSignOptions, UnsignResult } from '../types/cookie'
+import type { SignerKeys } from '../types/cookieSigner'
 import { CookieError } from './CookieError'
 import { CookieSerializer } from './CookieSerializer'
 
-/** Tamanho de um HMAC-SHA256 em base64url sem padding. */
+/** Size of an HMAC-SHA256 in unpadded base64url. */
 const SIGNATURE_LENGTH = 43
-/** Rótulo da chave derivada dos valores com expiração (separação de domínio do MAC). */
+/** Label of the key derived for values with an expiration (MAC domain separation). */
 const EXPIRING_LABEL = 'asterflow.cookie.expiring'
-/** Expiração embutida: segundos Unix em base36. */
+/** Maximum number of memoized `unsign` results per signer. */
+const UNSIGN_CACHE_SIZE = 1024
+/** Embedded expiration: Unix seconds in base36. */
 const STAMP = /^[0-9a-z]{1,11}$/
 
-interface SignerKeys {
-  readonly plain: KeyObject
-  readonly expiring: KeyObject
-}
-
 /**
- * Assinatura de cookies com HMAC-SHA256: `valor.base64url(hmac(segredo, "nome=valor"))`.
+ * Cookie signing with HMAC-SHA256: `value.base64url(hmac(secret, "name=value"))`.
  *
- * - O MAC cobre o nome: um valor assinado não pode ser movido para outro cookie.
- *   O nome precisa ser um token RFC 7230 (`CookieSerializer.NAME`, sem `=`), então
- *   `nome=valor` é inequívoco: `sign` lança `INVALID_NAME` e `unsign` devolve `undefined`.
- * - A expiração assinada é limitada a `CookieSerializer.MAX_AGE` (400 dias), igual
- *   ao limite do navegador, então o tempo sob o MAC nunca passa do `Max-Age` enviado.
- * - Rotação: `secrets[0]` assina; todos os segredos verificam, em ordem.
- * - Comparação em tempo constante (`timingSafeEqual`, após checar o tamanho).
- * - `sign(..., { maxAge })` (ou `{ expiresAt }`) embute a expiração sob o MAC (`valor.expiraEm.mac`,
- *   com uma chave derivada própria, então os dois formatos nunca se confundem);
- *   sem `maxAge` o signer só garante integridade, e quem consome deve impor a
- *   expiração da sessão.
+ * - The MAC covers the name: a signed value cannot be moved to another cookie.
+ *   The name must be an RFC 7230 token (`CookieSerializer.NAME`, without `=`), so
+ *   `name=value` is unambiguous: `sign` throws `INVALID_NAME` and `unsign` returns `undefined`.
+ * - The signed expiration is capped at `CookieSerializer.MAX_AGE` (400 days), the same
+ *   as the browser limit, so the time under the MAC never exceeds the `Max-Age` sent.
+ * - Rotation: `secrets[0]` signs; every secret verifies, in order.
+ * - Constant-time comparison (`timingSafeEqual`, after checking the length).
+ * - `sign(..., { maxAge })` (or `{ expiresAt }`) embeds the expiration under the MAC (`value.expiresAt.mac`,
+ *   with its own derived key, so the two formats are never confused);
+ *   without `maxAge` the signer only guarantees integrity, and the consumer must enforce the
+ *   session expiration.
+ * - Successful `unsign` results are memoized per signer (bounded, FIFO; failures are never
+ *   cached). The secrets are immutable per instance, so rotating them means a new signer and
+ *   a fresh cache; expiring values are re-checked against the clock on every hit.
  */
 export class CookieSigner {
-  /** Tamanho mínimo recomendado de um segredo (256 bits). */
+  /** Minimum size of a secret in UTF-8 bytes (256 bits, the size of the hash output). */
   static readonly MIN_SECRET_BYTES = 32
 
-  // Privados: `JSON.stringify`, `util.inspect` e loggers nunca enxergam os segredos (OWASP Secrets Management).
+  // Private: `JSON.stringify`, `util.inspect` and loggers never see the secrets (OWASP Secrets Management).
   readonly #secrets: readonly string[]
   readonly #keys: readonly SignerKeys[]
+  readonly #unsigned = new Map<string, UnsignResult>()
 
-  constructor(secrets: string | readonly string[]) {
+  /**
+   * @param secrets - `[0]` signs, all verify.
+   * @throws {CookieError} `SECRET_MISSING` (empty list), `INVALID_SECRET` (empty or not a string) or
+   * `SECRET_TOO_SHORT` (under `MIN_SECRET_BYTES`, unless `allowWeakSecrets`).
+   */
+  constructor(secrets: string | readonly string[], { allowWeakSecrets = false }: CookieSignerOptions = {}) {
     const list = typeof secrets === 'string' ? [secrets] : [...secrets]
     if (list.length === 0) throw new CookieError('At least one cookie secret is required', 'SECRET_MISSING')
     if (list.some((secret) => typeof secret !== 'string' || secret.length === 0)) {
       throw new CookieError('Cookie secrets must be non-empty strings', 'INVALID_SECRET')
     }
+    // One signed cookie is enough to brute-force a short secret offline.
+    if (!allowWeakSecrets && list.some(CookieSigner.#isWeak)) {
+      throw new CookieError(
+        `Secrets must have at least ${CookieSigner.MIN_SECRET_BYTES} bytes; generate one with \`openssl rand -base64 32\`, or set \`allowWeakSecrets: true\` for local use`,
+        'SECRET_TOO_SHORT'
+      )
+    }
     this.#secrets = Object.freeze(list)
-    // Chaves montadas uma vez: cada sign/unsign reaproveita o KeyObject em vez de reconverter o segredo.
+    // Keys built once: each sign/unsign reuses the KeyObject instead of converting the secret again.
     this.#keys = list.map((secret) => ({
       plain: createSecretKey(Buffer.from(secret)),
       expiring: createSecretKey(createHmac('sha256', secret).update(EXPIRING_LABEL).digest())
     }))
   }
 
-  /** Quantidade de segredos (o primário assina, todos verificam). */
+  /** Number of secrets (the primary signs, all verify). */
   get size(): number {
     return this.#secrets.length
   }
 
-  /** `true` se algum segredo tem menos que `MIN_SECRET_BYTES` bytes. */
+  /** `true` if some secret is shorter than `MIN_SECRET_BYTES` bytes (only possible with `allowWeakSecrets`). */
   get hasWeakSecret(): boolean {
-    return this.#secrets.some((secret) => Buffer.byteLength(secret) < CookieSigner.MIN_SECRET_BYTES)
+    return this.#secrets.some(CookieSigner.#isWeak)
   }
 
-  /** Só metadados: `JSON.stringify(signer)` nunca inclui os segredos. */
+  static #isWeak(this: void, secret: string): boolean {
+    return Buffer.byteLength(secret) < CookieSigner.MIN_SECRET_BYTES
+  }
+
+  /** Metadata only: `JSON.stringify(signer)` never includes the secrets. */
   toJSON(): { secrets: number } {
     return { secrets: this.size }
   }
 
-  /** `util.inspect`/`console.log` (Node e Bun) mostram o signer sem os segredos. */
+  /** `util.inspect`/`console.log` (Node and Bun) show the signer without the secrets. */
   [Symbol.for('nodejs.util.inspect.custom')](): string {
     return `CookieSigner { secrets: ${this.size} [redacted] }`
   }
@@ -82,9 +100,27 @@ export class CookieSigner {
     return `${payload}.${CookieSigner.#mac(keys.expiring, name, payload)}`
   }
 
-  /** Resultado congelado se a assinatura confere com algum segredo (e não expirou); `undefined` caso contrário. */
+  /** Frozen result if the signature matches some secret (and has not expired); `undefined` otherwise. */
   unsign(name: string, signed: string): UnsignResult | undefined {
     if (!CookieSigner.#validName(name) || typeof signed !== 'string') return undefined
+    // `=` never appears in a valid name, so `name=signed` is an unambiguous key.
+    const key = `${name}=${signed}`
+    const cache = this.#unsigned
+    const hit = cache.get(key)
+    if (hit !== undefined) {
+      if (hit.expiresAt === undefined || hit.expiresAt.getTime() > Date.now()) return hit
+      cache.delete(key)
+      return undefined
+    }
+    const result = this.#unsign(name, signed)
+    if (result !== undefined) {
+      if (cache.size >= UNSIGN_CACHE_SIZE) cache.delete(cache.keys().next().value!)
+      cache.set(key, result)
+    }
+    return result
+  }
+
+  #unsign(name: string, signed: string): UnsignResult | undefined {
     const dot = signed.lastIndexOf('.')
     if (dot === -1) return undefined
     const payload = signed.slice(0, dot)
@@ -101,7 +137,7 @@ export class CookieSigner {
       }
       if (expiring && CookieSigner.#equal(CookieSigner.#mac(keys.expiring, name, payload), given)) {
         const expiresAt = Number.parseInt(stamp, 36) * 1000
-        // Carimbos fora do intervalo de `Date` (ex.: assinados antes do limite de 400 dias) nunca valem.
+        // Stamps outside the `Date` range (e.g. signed before the 400-day cap) are never valid.
         return expiresAt > Date.now() && Number.isFinite(new Date(expiresAt).getTime())
           ? Object.freeze({ value: payload.slice(0, stampAt), rotated: index > 0, expiresAt: new Date(expiresAt) })
           : undefined
@@ -110,18 +146,18 @@ export class CookieSigner {
     return undefined
   }
 
-  /** Atalho de `unsign` que devolve só o valor. */
+  /** `unsign` shortcut that returns only the value. */
   verify(name: string, signed: string): string | undefined {
     return this.unsign(name, signed)?.value
   }
 
-  /** Expiração em segundos Unix a embutir (`undefined`: sem expiração assinada). */
+  /** Expiration in Unix seconds to embed (`undefined`: no signed expiration). */
   static #stamp(options: CookieSignOptions | undefined): number | undefined {
     const { maxAge, expiresAt } = options ?? {}
     if (maxAge !== undefined && expiresAt !== undefined) throw CookieSigner.#option('maxAge and expiresAt are mutually exclusive')
     const now = Math.floor(Date.now() / 1000)
     if (expiresAt !== undefined) {
-      // Valida o instante cru e arredonda para cima: um Date < 1 s no futuro continua válido.
+      // Validates the raw instant and rounds up: a Date < 1 s in the future stays valid.
       const time = expiresAt instanceof Date ? expiresAt.getTime() : Number.NaN
       if (!(time > Date.now())) throw CookieSigner.#option('expiresAt must be a valid future Date')
       return Math.min(Math.ceil(time / 1000), now + CookieSerializer.MAX_AGE)

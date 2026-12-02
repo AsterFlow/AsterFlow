@@ -1,8 +1,0 @@
-{
-  "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreWorkspaces": ["benchmark", "example"],
-  "ignore": ["scripts/**", "test-d/**"],
-  "ignoreFiles": ["packages/cli/templates/**"],
-  "ignoreExportsUsedInFile": true,
-  "include": ["files", "exports", "types"]
-}

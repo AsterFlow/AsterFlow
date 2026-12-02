@@ -1,75 +1,71 @@
 import type { Stats } from 'node:fs'
 import type { AsterResponse } from '@asterflow/response'
 
+/** Policy for hidden files (dotfiles). */
 export type DotfilesPolicy = 'ignore' | 'deny' | 'allow'
+/** Encoding of a precompressed variant. */
 export type PrecompressedEncoding = 'br' | 'gzip'
 
+/**
+ * Opt-in in-memory cache. Lookups (stat, realpath, index/extension and
+ * precompressed-variant probes, misses included) are memoized for `ttl` ms;
+ * small file bodies are kept up to `maxBytes` in total and are revalidated
+ * against the file's stat (inode, device, size, mtime) whenever the lookup
+ * is refreshed. Changes on disk become visible after at most `ttl` ms.
+ */
+export interface StaticCacheOptions {
+  /** Lifetime of a memoized lookup, in ms. Default `1000`. `0` disables lookup memoization. */
+  ttl?: number
+  /** Maximum memoized lookups (oldest evicted first). Default `1024`. */
+  maxEntries?: number
+  /** Total byte budget of cached bodies (least recently used evicted first). Default `4 MiB`. */
+  maxBytes?: number
+  /** Largest file whose body is cached, in bytes. Default `64 KiB`. */
+  maxFileSize?: number
+}
+
+/** Configuration of the static plugin. An option left `undefined` keeps its default. */
 export interface StaticConfig {
-  /** Diretório servido (resolvido com `path.resolve`). Obrigatório. */
+  /** Served directory (resolved with `path.resolve`). Required. */
   root: string
-  /** Prefixo da URL; padrão `/`. */
+  /** URL prefix; default `/`. */
   prefix?: string
-  /** Arquivos de índice para diretórios; `false` desliga. Padrão `['index.html']`. */
+  /** Index files for directories; `false` turns it off. Default `['index.html']`. */
   index?: string[] | false
-  /** Extensões tentadas quando o caminho não tem extensão (ex.: `['html']`). */
+  /** Extensions tried when the path has no extension (e.g. `['html']`). */
   extensions?: string[] | false
-  /** `ignore` (miss), `deny` (403) ou `allow`. Padrão `ignore`. */
+  /** `ignore` (miss), `deny` (403) or `allow`. Default `ignore`. */
   dotfiles?: DotfilesPolicy
-  /** Segue symlinks que saem do root. Padrão `false`. */
+  /** Follows symlinks that leave the root. Default `false`. */
   followSymlinks?: boolean
   /**
-   * `true`/`'weak'`: ETag fraco (tamanho + mtime). `'strong'`: ETag forte
-   * (tamanho + mtime + inode), necessário para `If-Range`/`If-Match` com
-   * entity-tag. `false` desliga. Padrão `true`.
+   * `true`/`'weak'`: weak ETag (size + mtime). `'strong'`: strong ETag
+   * (size + mtime + inode), needed for `If-Range`/`If-Match` with an
+   * entity-tag. `false` turns it off. Default `true`.
    */
   etag?: boolean | 'weak' | 'strong'
-  /** Cabeçalho `Last-Modified`. Padrão `true`. */
+  /** `Last-Modified` header. Default `true`. */
   lastModified?: boolean
-  /** `max-age` em segundos (finito e `>= 0`). Padrão `0`. */
+  /** `max-age` in seconds (finite and `>= 0`). Default `0`. */
   maxAge?: number
-  /** Adiciona `immutable` quando `maxAge > 0`. */
+  /** Adds `immutable` when `maxAge > 0`. */
   immutable?: boolean
-  /** `false` não define `Cache-Control`. Padrão `true`. */
+  /** `false` does not set `Cache-Control`. Default `true`. */
   cacheControl?: boolean
-  /** Suporte a `Range` (`Accept-Ranges: bytes`). Padrão `true`. */
+  /** `Range` support (`Accept-Ranges: bytes`). Default `true`. */
   acceptRanges?: boolean
-  /** Variantes `.br`/`.gz` pré-comprimidas; `true` = `['br', 'gzip']`. */
+  /** Precompressed `.br`/`.gz` variants; `true` = `['br', 'gzip']`. */
   precompressed?: boolean | PrecompressedEncoding[]
-  /** Um miss segue para as rotas/404 (padrão). `false`: o plugin responde 404/405. */
+  /** A miss goes on to the routes/404 (default). `false`: the plugin answers 404/405. */
   fallthrough?: boolean
-  /** Arquivo servido (200) para navegações HTML sem arquivo, ex.: `'index.html'`. */
+  /** File served (200) for HTML navigations without a file, e.g. `'index.html'`. */
   spa?: string | false
-  /** `Cache-Control` do fallback SPA (nunca `immutable`). Padrão `'no-cache'`. */
+  /** `Cache-Control` of the SPA fallback (never `immutable`). Default `'no-cache'`. */
   spaCacheControl?: string
-  /** Chamado antes de enviar cada arquivo. */
+  /** Called before sending each file. */
   setHeaders?: (response: AsterResponse, filePath: string, stat: Stats) => void
-  /** Mapa extra `extensão -> Content-Type`. */
+  /** In-memory lookup/body cache (see `StaticCacheOptions`); `true` = defaults. Default off. */
+  cache?: boolean | StaticCacheOptions
+  /** Extra `extension -> Content-Type` map. */
   mimeTypes?: Record<string, string>
-}
-
-export const DEFAULT_CONFIG: Omit<StaticConfig, 'root'> = {
-  prefix: '/',
-  index: ['index.html'],
-  extensions: false,
-  dotfiles: 'ignore',
-  followSymlinks: false,
-  etag: true,
-  lastModified: true,
-  maxAge: 0,
-  immutable: false,
-  cacheControl: true,
-  acceptRanges: true,
-  precompressed: false,
-  fallthrough: true,
-  spa: false,
-  spaCacheControl: 'no-cache'
-}
-
-export type StaticErrorCode = 'ROOT_REQUIRED' | 'INVALID_MAX_AGE'
-
-export class StaticError extends Error {
-  constructor(message: string, readonly code: StaticErrorCode) {
-    super(message)
-    this.name = 'StaticError'
-  }
 }

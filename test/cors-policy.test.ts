@@ -162,7 +162,7 @@ describe('CorsPolicy: origin matching', () => {
   test('origin normalization: default port, distinct non-default port; unanchored regex is permissive', async () => {
     expect(await policy({ origin: 'https://a.test:443' }).allowOrigin(req({ origin: 'https://a.test' }))).toBe('https://a.test')
     expect(await policy({ origin: 'https://a.test' }).allowOrigin(req({ origin: 'https://a.test:8443' }))).toBeNull()
-    // Por isso o aviso de "not anchored": casa um domínio do atacante.
+    // The reason for the "not anchored" warning: it matches an attacker's domain.
     expect(await policy({ origin: /a\.test/ }).allowOrigin(req({ origin: 'https://a.test.evil.com' }))).toBe('https://a.test.evil.com')
   })
 
@@ -190,7 +190,7 @@ describe('CorsPolicy: origin matching', () => {
       const hung = policy({ origin: () => new Promise<boolean>(() => {}) })
       const logger = { error: mock(() => {}) }
       const pending = hung.allowOrigin(req({ origin: 'https://a.test' }), logger)
-      // O matcher é chamado de forma síncrona; o timer da corrida já está agendado.
+      // The matcher is called synchronously; the timer of the race is already scheduled.
       expect(jest.getTimerCount()).toBe(1)
       jest.advanceTimersByTime(4999)
       expect(logger.error).not.toHaveBeenCalled()
@@ -219,7 +219,7 @@ describe('CorsPolicy: origin matching', () => {
   })
 
   test('matcher: a non-native thenable is awaited (and raced)', async () => {
-    // Objeto que não é `Promise` nativa (como o de outro realm ou de um ORM), só com `then`.
+    // Not a native `Promise` (from another realm or an ORM), only an object with `then`.
     class Thenable implements PromiseLike<boolean> {
       constructor(readonly value: boolean) {}
       then<A = boolean, B = never>(onFulfilled?: ((value: boolean) => A | PromiseLike<A>) | null, onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
@@ -230,7 +230,7 @@ describe('CorsPolicy: origin matching', () => {
     expect(thenable(true)).not.toBeInstanceOf(Promise)
     expect(await policy({ origin: () => thenable(true) }).allowOrigin(req({ origin: 'https://a.test' }))).toBe('https://a.test')
     expect(await policy({ origin: () => thenable(false) }).allowOrigin(req({ origin: 'https://a.test' }))).toBeNull()
-    // `then` que não é função não é thenable: valor síncrono não-`true`, recusa.
+    // A `then` that is not a function is not a thenable: a synchronous value other than `true` is a refusal.
     expect(await policy({ origin: (() => ({ then: true })) as never }).allowOrigin(req({ origin: 'https://a.test' }))).toBeNull()
   })
 
@@ -244,7 +244,7 @@ describe('CorsPolicy: origin matching', () => {
       }
       expect(logger.error).toHaveBeenCalledTimes(1)
       expect(logger.error).toHaveBeenCalledWith('CORS origin matcher failed; origin denied', expect.any(Error), { Origin: 'https://a.test' })
-      // Sem logger não conta como suprimida.
+      // Without a logger it does not count as suppressed.
       expect(await failing.allowOrigin(req({ origin: 'https://d.test' }))).toBeNull()
       now.mockReturnValue(1_060_000)
       expect(await failing.allowOrigin(req({ origin: 'https://e.test' }), logger)).toBeNull()
@@ -252,7 +252,7 @@ describe('CorsPolicy: origin matching', () => {
       expect(logger.error).toHaveBeenLastCalledWith('CORS origin matcher failed; origin denied', expect.any(Error), { Origin: 'https://e.test', Suppressed: 2 })
       expect(await failing.allowOrigin(req({ origin: 'https://f.test' }), logger)).toBeNull()
       expect(logger.error).toHaveBeenCalledTimes(2)
-      // Outra política tem o próprio contador.
+      // Another policy has its own counter.
       const other = policy({ origin: () => { throw new Error('x') } })
       expect(await other.allowOrigin(req({ origin: 'https://a.test' }), logger)).toBeNull()
       expect(logger.error).toHaveBeenCalledTimes(3)

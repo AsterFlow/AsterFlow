@@ -1,0 +1,24 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "paths": {
+      "asterflow": ["../core/src/index.ts"],
+      "@asterflow/adapter": ["../packages/adapter/src/index.ts"],
+      "@asterflow/request": ["../packages/request/src/index.ts"],
+      "@asterflow/response": ["../packages/response/src/index.ts"],
+      "@asterflow/router": ["../packages/router/src/index.ts"],
+      "@asterflow/plugin": ["../packages/plugin/src/index.ts"],
+      "@asterflow/cli": ["../packages/cli/src/index.ts"],
+      "@asterflow/*": ["../packages/*/src/index.ts", "../plugins/*/src/index.ts"]
+    },
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": ["apps/**/*.ts", "micro/**/*.ts", "shared/**/*.ts", "http/**/*.ts", "compare.ts", "../core/src/**/*", "../packages/*/src/**/*"]
+}

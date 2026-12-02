@@ -1,4 +1,4 @@
-import { Method } from '@asterflow/router'
+import { Method, RouteInspector } from '@asterflow/router'
 import { AsterResponse, type ErrorDetails } from '@asterflow/response'
 import {
   DEFAULT_CONFIG,
@@ -7,6 +7,7 @@ import {
   MultipartParser,
   parseMultipart,
   resolveConfig,
+  type ResolvedMultipartConfig,
   type InferMultipartRequestFragment,
   type ErrorCode,
   type KnownMimeType,
@@ -20,8 +21,7 @@ import {
   type MultipartFields,
   type MultipartFile,
   type MultipartRequestLike,
-  type MultipartResult,
-  type ResolvedMultipartConfig
+  type MultipartResult
 } from '@asterflow/multipart'
 import { describe, expect, test } from 'tstyche'
 
@@ -31,9 +31,9 @@ declare const config: MultipartConfig
 describe('multipart types', () => {
   test('config and parser return the resolved types', () => {
     expect(DEFAULT_CONFIG).type.toBeAssignableTo<MultipartConfig>()
-    expect(resolveConfig(config, '/tmp')).type.toBe<ResolvedMultipartConfig>()
     expect(new MultipartParser(config).parse(request)).type.toBe<Promise<MultipartResult>>()
     expect(parseMultipart(request, config)).type.toBe<Promise<MultipartResult>>()
+    expect(resolveConfig(config, '/tmp')).type.toBe<ResolvedMultipartConfig>()
   })
 
   test('errors carry code and details', () => {
@@ -44,7 +44,8 @@ describe('multipart types', () => {
   })
 
   test('multipart chain narrows the request extension', () => {
-    new Method({ path: '/upload' })
+    new Method()
+      .type(Method.POST)
       .multipart({
         avatar: { mimeTypes: ['image/png'], required: true },
         docs: { multiple: true }
@@ -71,7 +72,7 @@ describe('multipart types', () => {
 
 describe('ambient request extension', () => {
   test('files and body are optional', () => {
-    new Method({ path: '/upload' })
+    new Method().type(Method.POST)
       .multipart({ avatar: { required: true } })
       .handler(({ request, response }) => {
         expect(request.files).type.toBe<MultipartFile[] | undefined>()
@@ -114,9 +115,14 @@ describe('multipart config and events', () => {
 
 describe('route extensions', () => {
   test('multipart augments RouteExtensions with its schema type', () => {
-    const route = new Method({ path: '/upload' }).multipart({ avatar: { required: true } })
+    const route = new Method().type(Method.POST).multipart({ avatar: { required: true } })
 
-    expect(route.extensions.multipart).type.toBe<MultipartFields | undefined>()
+    expect(RouteInspector.inspect(route).extensions.multipart).type.toBe<MultipartFields | undefined>()
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('getSchema')
+    expect(route).type.toHaveProperty('handler')
+    expect(route).type.toHaveProperty('multipart')
   })
 })
 

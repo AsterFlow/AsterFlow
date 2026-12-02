@@ -15,91 +15,169 @@
 ## 📦 Installation
 
 ```bash
-bun install @asterflow/plugin
+bun add asterflow@next @asterflow/plugin@next
 ```
 
 ### ✨ Features
 
-- **Fluent builder:** chain `.config()`, `.decorate()`, `.derive()`, `.extends()` and `.on()` off a single `Plugin.create({ name })` call.
-- **Typed config with defaults:** `.config()` sets the plugin's default config and infers its shape.
-- **Static and derived context:** `.decorate()` injects a fixed value; `.derive()` computes a value from the config and context already built, lazily, when the plugin is registered.
-- **Instance extensions:** `.extends()` adds new properties/methods to the AsterFlow instance, computed from the app and the plugin's context.
-- **Lifecycle hooks:** `.on()` registers handlers for `beforeInitialize`, `afterInitialize`, `onRequest`, `onResponse`, `onSend`, `beforeClose` and `onClose`.
-- **Type inference end-to-end:** every chained call narrows a single `Props` type, so config, context and extensions stay typed without manual generics.
+- **Builder:** chain `.config()`, `.decorate()`, `.derive()`, `.state()`, `.extends()`, `.mixin()` and `.on()` from `Plugin.create({ name })`. Each step returns a new plugin.
+- **Typed from end to end:** config, context, state and extension are inferred in the hooks without manual generics.
+- **Hooks:** `beforeInitialize`, `afterInitialize`, `onRequest`, `onResponse`, `onSend`, `onFinal`, `beforeClose` and `onClose`.
+- **Mixins:** rewrite framework classes for one app only.
 
 ## ❓ How to Use
 
-Build a plugin with `Plugin.create`, then chain the pieces it needs. This one adds a config option and exposes a method on the AsterFlow instance:
+```ts
+import { AsterFlow } from 'asterflow'
+import { Plugin } from '@asterflow/plugin'
+
+export const greeter = Plugin.create({ name: 'greeter' })
+  .config({ greeting: 'Hello' })
+  .decorate('mark', '!')
+  .derive('suffix', (context) => ` from AsterFlow${context.mark}`)
+  .extends(({ context }) => ({
+    greet(name: string) { return `${context.greeting}, ${name}` }
+  }))
+  .on('afterInitialize', ({ instance, context, logger }) => {
+    logger.info(instance.greet('world') + context.suffix)
+  })
+
+const app = new AsterFlow().use(greeter, { greeting: 'Hi' })
+app.greet('Ana') // 'Hi, Ana'
+```
+
+- `.config(defaults)`: options of `app.use(plugin, options)`. An option set to `undefined` keeps the default.
+- `.requires<{ secret: string }>()`: options without a default; `app.use(plugin)` without them does not compile.
+- `.decorate(key, value)` adds a fixed value to the context. `.derive(key, fn)` computes one on every `listen()`, always from the original config. It may be async.
+- `.extends(fn)` adds members to the app. A name the app already has (`listen`, `use`, a member of another plugin) throws `PluginConfigError`.
+
+### Plugins are immutable
+
+Every step returns a new plugin, so an exported plugin can be specialized without changing the original. A step whose result is ignored does nothing:
 
 ```ts
 import { Plugin } from '@asterflow/plugin'
 
-export const fsRoutingPlugin = Plugin.create({ name: 'fs-routing' })
-  .config({ routes: [] as unknown[] })
-  .extends((instance, context) => ({
-    registerRoutes() {
-      for (const route of context.routes) instance.controller(route)
-    }
-  }))
-  .on('beforeInitialize', (instance, context) => instance.registerRoutes())
+const base = Plugin.create({ name: 'audit' }).config({ level: 'info' })
+const verbose = base.on('onRequest', ({ request, logger }) => { logger.info(request.getPathname()) })
+// `base` has no hook; `verbose` has one.
 ```
 
-`.decorate()` and `.derive()` build up the plugin's context the same way - `decorate` for a static value, `derive` for one computed from config/context:
+### Registration rules
 
-```ts
-const withGreeting = Plugin.create({ name: 'greeting' })
-  .decorate('appName', 'My App')
-  .derive('greeting', (context) => `Hello, ${context.appName}!`)
-  .on('afterInitialize', (_app, context) => console.log(context.greeting))
-```
-
-The finished plugin is registered on an app with `app.use(fsRoutingPlugin, { routes: [...] })`.
+- Call `use()` before `listen()`. Later it throws `MixinPhaseError`: the context and the hooks of a plugin are prepared by `listen()`.
+- `on()` throws a `TypeError` for an unknown hook name and for a handler that is not a function.
+- Two different plugins cannot have the same name. The same plugin can be used twice with different options.
+- `Plugin.create({ name, flatten: false })` or `.flatten(false)` keeps the context out of the `plugins` object of the handlers. When two flattened plugins use a key with different values, `listen()` logs a warning and the last one wins.
 
 ## 🪝 Hooks
 
-| Hook | Arguments | When |
-| --- | --- | --- |
-| `beforeInitialize` | `(app, context, logger)` | `listen()`, before the server starts (register upgrade/WebSocket handlers here) |
-| `afterInitialize` | `(app, context, logger)` | `listen()`, after the server started |
-| `onRequest` | `{ instance, router?, request, response, plugin, context, logger }` | every request, before routing; returning an `AsterResponse` short-circuits it |
-| `onResponse` | same | after a matched route handler ran (not for 404, short-circuits or errors) |
-| `onSend` | same | **every** response right before it is sent: routes, 404, short-circuits, 422, thrown errors and adapter errors. `router` is `undefined` when no route matched. Returning an `AsterResponse` replaces the outgoing one for the next hooks; a hook that throws is logged and the response becomes the standard 500, which still goes through the remaining `onSend` hooks (so helmet/CORS/compression registered later still handle it; headers set on the replaced response by earlier hooks are gone) |
-| `beforeClose` | `(app, context, logger)` | `app.close()`, before the server stops (close WebSockets/SSE here) |
-| `onClose` | `(app, context, logger)` | `app.close()`, after the server stopped |
+Every hook receives **one** args object with `{ instance, plugin, context, logger, state }` (`instance` is the app with the plugin extension). Request hooks add the request fields.
 
-`onSend` is the place for headers that must be on every response (helmet, CORS) and for body rewrites (compression):
+| Hook | Adds | When |
+| --- | --- | --- |
+| `beforeInitialize` | - | `listen()`, before the server starts |
+| `afterInitialize` | - | `listen()`, after the server started |
+| `onRequest` | `request, response, router?, match?` | Every request, before the route handler. Returning an `AsterResponse` stops it there. |
+| `onResponse` | same | After a route handler ran (not for 404, refused requests or errors) |
+| `onSend` | `request, response, router?` | Every response, right before it is sent. Returning an `AsterResponse` replaces it. |
+| `onFinal` | `request, response, router?, error?` | After the response was sent, once per request. Observe only. |
+| `beforeClose` | - | `app.close()`, before the server stops |
+| `onClose` | - | `app.close()`, after the server stopped |
+
+What happens when a hook throws:
+
+| Hook | Result |
+| --- | --- |
+| `beforeInitialize`, `afterInitialize` | The next hooks do not run and `listen()` rejects. |
+| `onRequest`, `onResponse` | The next hooks do not run and the request is answered as an error. |
+| `onSend` | Logged. The response becomes the standard 500 and goes through the remaining hooks. Headers set on the replaced response are gone. |
+| `onFinal` | Logged. The next hooks run. |
+| `beforeClose`, `onClose` | Every other hook still runs. Then `close()` rejects with the error, or with an `AggregateError` when there are several. |
+
+`onSend` is the place for headers that must be on every response:
 
 ```ts
-Plugin.create({ name: 'powered-by' }).on('onSend', ({ response }) => {
-  response.setHeader('X-Powered-By', 'AsterFlow')
-})
+import { Plugin } from '@asterflow/plugin'
+
+export const poweredBy = Plugin.create({ name: 'powered-by' })
+  .on('onSend', ({ response }) => { response.setHeader('X-Powered-By', 'AsterFlow') }, { final: true })
 ```
 
-`beforeClose`/`onClose` also run when `app.close()` is called before `listen()`.
+Order: `order` (`'first'`, unset, `'last'`), then `priority` (higher first), then registration order. `final: true` (only for `onSend`) moves the hook after every other one, so it also sees the 500 that replaced a failed response.
+
+To type a handler written outside the chain, use `PluginHookArgs<typeof plugin, 'onSend'>` or `HookArgs<Props, E>`. `instance.plugin(other)` reads the context of another plugin.
+
+## 🗄️ State
+
+Each `app.use(plugin)` has its own `PluginState`, shared by the hooks of that plugin in that app:
+
+```ts
+import { Plugin } from '@asterflow/plugin'
+
+export const counter = Plugin.create({ name: 'counter' })
+  .state<{ hits: number }>()
+  .on('beforeInitialize', ({ state }) => { state.set('hits', 0) })
+  .on('onRequest', ({ state }) => { state.set('hits', (state.get('hits') ?? 0) + 1) })
+```
+
+`state.get('hits')` is `number | undefined`, and a key or a value outside the schema does not compile. Without `.state<S>()`, `get` returns `unknown`. The other methods are `ensure(key, init)`, `has(key)` and `delete(key)`.
+
+## Add a method to the route chain
+
+A plugin can add a step such as `.cache(60)` to every route. It needs the type, the method and a hook that reads the value:
+
+```ts
+import { Plugin } from '@asterflow/plugin'
+import { Method, type MethodProps, RouteInspector } from '@asterflow/router'
+
+declare module '@asterflow/router' {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the parameter must match the class
+  interface MethodClass<Props extends MethodProps> {
+    cache(seconds: number): this
+  }
+  interface RouteExtensions {
+    cache?: number
+  }
+}
+
+RouteInspector.addMethod('cache', function (seconds: number) {
+  return RouteInspector.extend(this, { cache: seconds, requiredPlugins: ['cache'] })
+})
+
+export const cachePlugin = Plugin.create({ name: 'cache' })
+  .on('onSend', ({ router, response }) => {
+    const seconds = router?.definition.extensions.cache
+    if (seconds) response.setHeader('Cache-Control', `max-age=${seconds}`)
+  })
+
+export default new Method({ path: '/news' })
+  .cache(60)
+  .handler(({ response }) => response.success([]))
+```
+
+`requiredPlugins` makes `listen()` reject when the app did not register the plugin. Without it the option is ignored there, which for a guard means a public route.
+
+`extend()` returns a new route: return it. `addMethod()` throws when the name belongs to the builder or to another plugin.
+
+A plugin that answers the request itself, so that its routes have no `.handler()`, declares it with `RouteInspector.extend(this, { servedBy: '<plugin name>' })`.
 
 ## 🧬 Mixins
 
-Plugins can rewrite framework classes (`AsterResponse`, `Request`, `Adapter`, `AsterFlowInstance`, `Logger`, or another plugin's classes such as `MultipartParser`), inspired by Sponge Mixin / Horizon. Mixins are **per app**: they only apply to the app that calls `app.use(plugin)`, and are compiled once on `listen()` into a subclass, so the original class stays untouched and apps without mixins pay nothing.
+A mixin rewrites a framework class (`AsterResponse`, `AsterRequest`, `Adapter`, `AsterFlowInstance`, `Logger`) or a class of another plugin. It only applies to the app that uses the plugin. The class is compiled once, on `listen()`, into a subclass: the original does not change.
 
 ```ts
-import { CallbackInfo, Mixin, Plugin } from '@asterflow/plugin'
+import { type CallbackInfo, Mixin, Plugin } from '@asterflow/plugin'
 import { AsterResponse } from '@asterflow/response'
 
-@Mixin.target(AsterResponse, { priority: 1000 })
-class Stamp extends Mixin.of(AsterResponse) {           // `this` is typed as AsterResponse
+@Mixin.target(AsterResponse)
+class Stamp extends Mixin.of(AsterResponse) {
   @Mixin.inject('success', 'before')
   stamp(info: CallbackInfo<[Record<string, unknown>]>) {
-    info.args[0] = { ...info.args[0], stamped: true }  // change args, or info.cancel(value)
+    info.args[0] = { ...info.args[0], stamped: true }
   }
 
-  @Mixin.around('send')
-  timed(proceed: (data: unknown) => AsterResponse, data: unknown) {
-    return proceed(data)
-  }
-
-  @Mixin.overwrite('status') replaceStatus(code: number) { return this }
-  @Mixin.accessor('context') accessor ctx: unknown       // read/write a private field
-  hello() { return 'new method' }                        // undecorated => added
+  hello() { return 'new method' } // no decorator: added to the class
 }
 
 export const stampPlugin = Plugin.create({ name: 'stamp' }).mixin(Stamp)
@@ -108,111 +186,65 @@ export const stampPlugin = Plugin.create({ name: 'stamp' }).mixin(Stamp)
 The same without decorators:
 
 ```ts
-Plugin.create({ name: 'stamp' }).mixin(
+import { Mixin, Plugin } from '@asterflow/plugin'
+import { AsterResponse } from '@asterflow/response'
+
+export const stampPlugin = Plugin.create({ name: 'stamp' }).mixin(
   Mixin.into(AsterResponse)
-    .inject('success', 'before', (info) => { info.args[0] = { ...info.args[0], stamped: true } })
-    .around('send', function (proceed, data) { return proceed(data) })
+    .around('success', function (proceed, data) { return proceed(data) })
     .add({ hello() { return 'new method' } })
 )
 ```
 
 | Operation | Effect |
 | --- | --- |
-| `overwrite(method, fn)` | Replaces the method. Highest priority wins; equal priorities throw on `listen()`. |
-| `around(method, fn)` | `fn(proceed, ...args)` wraps the call; higher priority is the outer layer. |
-| `inject(method, 'before', fn)` | Runs first; may change `info.args` or `info.cancel(value)`. |
-| `inject(method, 'after', fn)` | Runs after; may replace `info.returnValue`. Async methods are awaited, sync ones stay sync. |
-| `accessor(property, field)` | Exposes a field (TS `private`/`protected` included; not `#private`). |
-| `add(members)` | Adds new members; a name that already exists throws (use `overwrite`). |
+| `overwrite(method, fn)` | Replaces the method. The highest priority wins; equal priorities throw on `listen()`. |
+| `around(method, fn)` | `fn(proceed, ...args)` wraps the call. Higher priority is the outer layer. |
+| `inject(method, 'before', fn)` | Runs first. It may change `info.args` or stop the call with `info.cancel(value)`. |
+| `inject(method, 'after', fn)` | Runs after. It may replace `info.returnValue`. |
+| `accessor(property, field)` | Exposes a field (TypeScript `private` and `protected` included, not `#private`) under another, unused name. |
+| `add(members)` | Adds members. A name that already exists throws (use `overwrite`). |
 
-Notes:
-- Mixins must be registered before `listen()`; `use()` with mixins afterwards throws.
-- Core internals are overridable: `AsterFlowInstance.handleRequest`, `runHandler`, `addEntry`, `runLifecycle`.
-- Types of added members are not inferred: augment them with `declare module` (see `@asterflow/multipart`).
-- Decorators are TC39 stage 3 (TS 5+, no `experimentalDecorators`).
+- An `inject` callback may be async only on a method that returns a promise. It is awaited: a rejection or a `cancel()` after an `await` keeps the original from running. On a synchronous method it throws a `TypeError`; use `around` there.
+- `Mixin.context(this, plugin)` inside a mixin method returns the context of the plugin in the app that owns the object.
+- TypeScript does not see the added members: declare them with `declare module`, as in the chain method above.
+- Decorators are the standard ones (TypeScript 5, without `experimentalDecorators`).
+- A plugin loaded as CommonJS works in an ESM app, and the opposite, for mixins of `AsterRequest` and `AsterResponse`. Mixins of `Adapter`, `AsterFlowInstance` and `Logger` need the plugin and the app in the same module format.
+
+### The same plugin twice
+
+Using a plugin twice registers its mixins twice, which throws `MixinConflictError`. With `once: true` the mixin is applied once per app:
+
+```ts
+import { Mixin } from '@asterflow/plugin'
+import { AsterResponse } from '@asterflow/response'
+
+export const extra = Mixin.into(AsterResponse, { once: true }).add({ extra() { return true } })
+```
+
+## Optional dependency on another plugin
+
+`.optionalDependency(other, { requiresWhenAbsent: ['secrets'] })` makes a key mandatory when `other` is not registered. The check runs on `listen()`, so declare the key as optional:
+
+```ts
+import { Plugin } from '@asterflow/plugin'
+
+export const visits = Plugin.create({ name: 'visits' })
+  .config<{ secrets?: string[] }>({})
+  .optionalDependency('cookie', { requiresWhenAbsent: ['secrets'] })
+// PluginConfigError: Plugin "visits" requires "secrets" when plugin "cookie" is not registered
+```
+
+## Public surface
+
+The exports tagged `@internal` (`HookRunner`, `ClassRegistry`, `MixinPhase`, `ResolvedPlugin`, `mergeDefined`) are for the official packages and may change in any release. Everything else follows SemVer.
 
 ## 🔗 Related Packages
 
-- Depended on by [asterflow](https://www.npmjs.com/package/asterflow) - the core framework consumes plugin instances and their types to power `app.use()`.
-- Depended on by [@asterflow/multipart](https://www.npmjs.com/package/@asterflow/multipart) - built as a plugin with `Plugin.create()`.
-- Depended on by `@asterflow/fs` - built as a plugin with `Plugin.create()`.
+- [asterflow](https://www.npmjs.com/package/asterflow) - the core framework, which registers plugins with `app.use()`.
+- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `RouteInspector`, for plugins that work with routes.
+- [@asterflow/multipart](https://www.npmjs.com/package/@asterflow/multipart) - an official plugin built with mixins.
 
 ## 📄 License
 
 This project is licensed under the [MIT License](../../LICENSE).
-
-## Ordem dos hooks, resposta final e config obrigatória
-
-```ts
-Plugin.create({ name: 'cors' })
-  .on('onSend', addHeaders, { final: true })          // roda por último, inclusive sobre o 500 que substitui um hook que lançou
-  .on('onRequest', check, { order: 'first', priority: 10 })
-  .on('onFinal', ({ response, error }) => metrics(response, error)) // depois do envio, uma vez por pedido (só observar)
-```
-
-- Ordem: `order` (`'first'`, padrão, `'last'`) → `priority` (maior primeiro) → ordem de registro. Vale para `onRequest`, `onResponse`, `onSend`, `onFinal` e os hooks de ciclo de vida. As opções ficam em `Plugin.hookMeta`; o formato de `hooks` não muda.
-- `onFinal` recebe a resposta que realmente saiu (rota, substituta, 500 do core ou o 500 de fallback do adapter). Os cabeçalhos já foram escritos: para alterar, use `onSend` com `{ final: true }`.
-- `.requires<{ secret: string }>()`: chaves sem default; `app.use(plugin)` sem elas é erro de compilação.
-- Tipos: `HookArgs.request` é `AsterRequest<Runtime>`; `HookRoute`, `OnRequestArgs`, `OnSendArgs`, `OnFinalArgs`, `HookOptions` e `Runtime` (só tipo) são exportados.
-- Contexto de outro plugin: `instance.plugin(jwtPlugin)` dentro de um hook.
-- Tipos do request: `HookArgs.request` é `AnyAsterRequest` (`AsterRequest<Runtime>`, exportado por `@asterflow/plugin` e `@asterflow/request`). Migração: troque parâmetros tipados como `AsterRequest` (Node por padrão) por `AnyAsterRequest` e o `request as AsterRequest` deixa de ser necessário.
-
-## Mixin registrado uma vez (`once`)
-
-Usar o mesmo plugin duas vezes (ex.: com dois prefixos) registra os mesmos mixins duas vezes. Por padrão isso continua sendo um `MixinConflictError`. Com `once: true`, a mesma instância de mixin entra uma vez só por app: `Mixin.into(Alvo, { once: true })` ou `@Mixin.target(Alvo, { once: true })`. Um mixin recriado dentro de `build(config)` também é deduplicado quando os dois registros têm `once: true`, o mesmo plugin dono, o mesmo `name` e o mesmo alvo (prefira mesmo assim criar o mixin no escopo do módulo). Mixins diferentes que sobrescrevem o mesmo método continuam conflitando. A opção é opt-in: o plugin precisa marcar seus mixins.
-
-```ts
-import { Mixin, Plugin } from '@asterflow/plugin'
-import { AsterResponse } from '@asterflow/response'
-
-// No escopo do módulo: a mesma instância nos dois registros.
-const StaticResponse = Mixin.into(AsterResponse, { once: true })
-  .inject('send', 'before', (info) => { /* ... */ })
-
-const serveStatic = Plugin.create({ name: 'static' })
-  .config({ root: 'public', prefix: '/' })
-  .mixin(StaticResponse)
-
-app
-  .use(serveStatic, { root: 'public', prefix: '/' })
-  .use(serveStatic, { root: 'assets', prefix: '/assets' }) // o mixin entra uma vez só
-```
-
-## Rodada 3: tipagem, achatamento e contexto em mixins
-
-- `.requires<R>().config<T>(defaults)` aceita defaults `Omit<T, keyof R>`, sem cast.
-- `app.plugin(plugin)` é tipado pelo plugin, e `app.plugin({ name, context })` (o plugin construído dos hooks) pelo `context`. Pelo nome, declare `interface PluginRegistry { nome: Tipo }` por augmentation de `@asterflow/plugin`.
-- `Plugin.create({ name, flatten: false })` ou `.flatten(false)` tira o contexto do objeto `plugins` achatado. Quando dois plugins achatados usam a mesma chave, o `listen()` registra um `logger.warn` com a chave e os dois nomes, e o último plugin vence, como antes.
-- `.optionalDependency(outro, { requiresWhenAbsent: ['secrets'] })`: se `outro` não estiver registrado e a chave faltar, o `listen()` lança `PluginConfigError`. A checagem é só em runtime, porque o tipo de `app.use()` não sabe quais plugins o app terá. Declare essas chaves como opcionais.
-
-  Exemplo do erro e da correção:
-
-  ```ts
-  const session = Plugin.create({ name: 'session' })
-    .config<{ secrets?: string[] }>({})
-    .optionalDependency(cookiePlugin, { requiresWhenAbsent: ['secrets'] })
-
-  app.use(session) // sem cookiePlugin e sem secrets
-  await app.listen({ port: 3000 })
-  // PluginConfigError: Plugin "session" requires "secrets" when plugin "cookie" is not registered
-
-  // Correção: registre o plugin opcional...
-  app.use(cookiePlugin).use(session)
-  // ...ou passe a chave.
-  app.use(session.build({ secrets: ['s3cret'] }))
-  ```
-- `Mixin.context(this, plugin)`, dentro de um método de mixin, devolve o contexto do plugin no app dono da classe compilada (`ClassRegistry.bindContext`, chamado pelo core). Antes do `listen()` só a config existe.
-
-## Estado por app e por plugin (`PluginState`, rodada 4)
-
-Cada `app.use(plugin)` ganha um `PluginState` próprio, compartilhado por todos os hooks do plugin naquele app (dois apps nunca compartilham). Nos hooks por pedido é `args.state`; nos de ciclo de vida é o 4º argumento.
-
-Schema tipado (só tipo): `Plugin.create({ name: 'x' }).state<{ hits: number }>()`. Os hooks recebem `PluginState<{ hits: number }>`, então `state.get('hits')` é `number | undefined`, `state.set('hits', 'a')` não compila e uma chave fora do schema também não. Sem `.state<S>()`, `set`/`ensure` inferem o tipo do valor e `get` devolve `unknown`. Nos handlers de `plugin.on(...)`, o 4º argumento dos hooks de ciclo de vida é obrigatório no tipo (o core sempre o passa), como `args.state`. Ele só é opcional em `plugin.hooks`, para quem chama um hook direto com 3 argumentos.
-
-```ts
-Plugin.create({ name: 'proxy' })
-  .on('beforeInitialize', (app, context, logger, state) => { state.set('agent', createAgent()) })
-  .on('onRequest', ({ state }) => { const agent = state.get<Agent>('agent') })
-```
-
-`get<T>(key)`, `set(key, value)`, `ensure(key, init)`, `has(key)` e `delete(key)`. No tipo dos hooks de ciclo de vida o `state` é opcional só para quem chama o hook direto com 3 argumentos; o core sempre o passa. Para tipar um hook escrito fora de `plugin.on(...)`, use `DefinedPluginHooks` (com `state` obrigatório); `PluginHooks` é o tipo guardado em `plugin.hooks`.

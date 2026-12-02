@@ -51,10 +51,27 @@ describe('cors types', () => {
     expect(new Method({ path: '/x' }).cors).type.not.toBeCallableWith(true)
     expect(new Method({ path: '/x' }).cors).type.not.toBeCallableWith({ origin: 1 })
     expect<RouteExtensions['cors']>().type.toBe<CorsRouteOptions | undefined>()
-    // `.cors()` preserva as Props do método (path, métodos, schema).
+    // `.cors()` preserves the method's Props (path, methods, schema).
     const method = new Method({ path: '/x', methods: ['post'] })
     expect(method.cors({ maxAge: 1 })).type.toBe<typeof method>()
     expect(method.cors(false)).type.toBe<typeof method>()
+  })
+
+  test('new Method().type(...).cors(...) keeps Props and hides internals', () => {
+    const typed = new Method().type(Method.GET)
+    const route = typed.cors({ maxAge: 1 })
+    expect(route).type.toBe<typeof typed>()
+    expect(typed.cors(false)).type.toBe<typeof typed>()
+    route.handler(({ response }) => response.success({ ok: true }))
+    expect(route).type.toHaveProperty('handler')
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('methods')
+    expect(route).type.not.toHaveProperty('getHandler')
+    // @ts-expect-error extensions is not part of the public builder
+    void route.extensions
+    // @ts-expect-error path is not part of the public builder
+    void route.path
   })
 
   test('policy API', () => {
@@ -71,7 +88,7 @@ describe('cors types', () => {
     expect(new CorsPolicy(options).headers(info)).type.toBe<Promise<CorsHeaders>>()
     expect(new CorsPolicy(options).actualHeaders).type.toBeCallableWith(info, new AsterFlow().logger)
     expect(new CorsPolicy(options).preflightHeaders).type.toBeCallableWith(info)
-    // `info` não é mais um terceiro parâmetro: Origin e request vêm sempre do mesmo objeto.
+    // `info` is no longer a third parameter: Origin and request always come from the same object.
     expect(new CorsPolicy(options).headers).type.not.toBeCallableWith(request, undefined, info)
     expect(new CorsPolicy(options).actualHeaders).type.not.toBeCallableWith(request, undefined, info)
     expect(new CorsPolicy(options).preflightHeaders).type.not.toBeCallableWith(request, undefined, info)
@@ -79,7 +96,7 @@ describe('cors types', () => {
     expect(CorsPolicy.applyTo).type.toBeCallableWith(response, {} as CorsHeaders)
     expect(CorsPolicy.applyTo(response, {})).type.toBe<void>()
     expect(CorsPolicy.inspect(request).preflight).type.toBe<boolean>()
-    // `origin` não é mais parâmetro público: vem sempre do próprio request.
+    // `origin` is no longer a public parameter: it always comes from the request itself.
     expect(new CorsPolicy(options).allowOrigin).type.not.toBeCallableWith(request, undefined, 'https://other.test')
   })
 
@@ -93,12 +110,12 @@ describe('cors types', () => {
 
   test('policy and headers are readonly', () => {
     const policy = new CorsPolicy(options)
-    // @ts-expect-error credentials é readonly
+    // @ts-expect-error credentials is readonly
     policy.credentials = true
-    // @ts-expect-error warnings é readonly
+    // @ts-expect-error warnings is readonly
     policy.warnings = []
     const headers: CorsHeaders = { Vary: 'Origin' }
-    // @ts-expect-error CorsHeaders é um record readonly
+    // @ts-expect-error CorsHeaders is a readonly record
     headers.Vary = 'x'
   })
 })

@@ -1,5 +1,5 @@
 import { AsterFlow } from 'asterflow'
-import { Method, type RouteExtensions } from '@asterflow/router'
+import { Method, RouteInspector, type RouteExtensions } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 import {
   AuthChallenge,
@@ -30,7 +30,7 @@ describe('jwt types', () => {
     expect<JWTResolvePayload<{ payload: Claims }>>().type.toBe<Claims>()
     expect<JWTResolvePayload<{}>>().type.toBe<JWTPayload>()
     expect<InferJWTRequestFragment<Claims, { optional: true }>>().type.toBe<{ jwt: Claims | undefined }>()
-    // O que `.jwt()` recebe quando o usuário aumenta `JWTRegister` com `{ payload: Claims }`.
+    // What `.jwt()` receives when the user augments `JWTRegister` with `{ payload: Claims }`.
     expect<InferJWTRequestFragment<JWTResolvePayload<{ payload: Claims }>, {}>>().type.toBe<{ jwt: Claims }>()
     expect<JWTResolvePayload<{ payload: string }>>().type.toBe<JWTPayload>()
   })
@@ -101,7 +101,7 @@ describe('jwt types', () => {
     expect(new Method({ path: '/x' }).jwt<Claims>).type.not.toBeCallableWith({ authorize: (payload: { other: number }) => payload.other > 0 })
     expect(JWTKey).type.not.toBeConstructableWith('HS256', undefined, undefined, undefined)
     expect<JWTDurationInput>().type.not.toBeAssignableFrom('10 years')
-    // `${number}` do TypeScript também aceita '15 m', ' 1h', '1e3s' e '0x10s'; o runtime os recusa (PAYLOAD_INVALID).
+    // TypeScript's `${number}` also accepts '15 m', ' 1h', '1e3s' and '0x10s'; the runtime rejects them (PAYLOAD_INVALID).
     expect<JWTDurationInput>().type.toBeAssignableFrom('1.5h')
     expect(JWTError).type.not.toBeConstructableWith('x', 'NOPE')
   })
@@ -120,6 +120,19 @@ describe('jwt types', () => {
     expect(new JWTError('x', 'TOKEN_EXPIRED').code).type.toBe<JWTErrorCode>()
     expect(new JWTError('x', 'TOKEN_EXPIRED').publicCode).type.toBe<JWTPublicCode>()
     expect<RouteExtensions['jwt']>().type.toBe<JWTRouteOptions<object> | undefined>()
+  })
+
+  test('.jwt() on a pathless builder keeps internals hidden', () => {
+    const route = new Method().type(Method.GET).jwt({ scopes: ['x'] })
+    route.handler(({ request }) => {
+      expect(request.jwt).type.toBe<JWTRegisteredPayload>()
+      return undefined as never
+    })
+    expect(route).type.not.toHaveProperty('extensions')
+    expect(route).type.not.toHaveProperty('path')
+    expect(route).type.not.toHaveProperty('getHandler')
+    expect(route).type.not.toHaveProperty('mount')
+    expect(RouteInspector.inspect(route).extensions.jwt).type.toBe<JWTRouteOptions<object> | undefined>()
   })
 })
 

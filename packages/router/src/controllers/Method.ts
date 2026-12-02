@@ -1,25 +1,31 @@
-// Builder da rota: `Method.type(...).use(...).schema(...).handler(...)`.
-// Cada elo muta e devolve o mesmo objeto (não reaproveite um builder parcial
-// entre rotas). A assinatura pública troca só o campo de `Props` que mudou.
-// Pontos onde o compilador confia na assinatura pública (equivalem a um `as`):
-// implementações que devolvem `unknown`, campos genéricos gravados via
-// `Object.assign` e o construtor genérico de `Method` (`Props` vem do uso).
-import type {
-  DefaultMethodProps,
-  FlattenUse,
-  MethodHandler,
-  MethodKeys,
-  MethodOptions,
-  MethodProps,
-  NormalizeMethods,
-  OptionsProps,
-  RouteExtensions,
-  UseInput
+// Route builder: `new Method({ path }).type(Method.POST).use(...).schema(...).handler(...)`.
+// The state lives under a symbol (invisible to autocomplete); core and plugins read it
+// through `RouteInspector.inspect(route)`. `Props` travels in a phantom symbol key.
+import {
+  METHODS,
+  type DefaultMethodProps,
+  type FlattenUse,
+  type MethodConstructor,
+  type MethodHandler,
+  type MethodKeys,
+  type MethodOptions,
+  type MethodProps,
+  type NormalizeMethods,
+  type UseInput
 } from '../types/method'
+import type { RouteProps } from '../types/inspect'
 import type { AnySchema } from '../types/schema'
 import type { MergeProps } from '../types/utils'
 import { stripRouteGroups } from '../utils/path'
+import { LegacyForm } from './LegacyForm'
+import { MiddlewareList } from './MiddlewareList'
+import { RouteState } from './RouteState'
+import { SchemaValidator } from './SchemaValidator'
 
+/**
+ * Route builder behind `Method`. Immutable: every step returns a new route, so a shared
+ * base can be branched without changing the routes already built from it.
+ */
 export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   static readonly ALL = 'all'
   static readonly GET = 'get'
@@ -30,84 +36,96 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   static readonly HEAD = 'head'
   static readonly PATCH = 'patch'
 
-  /** Entrada estática: `Method.type(Method.POST)`; sem `.type()` o verbo é `GET`. */
+  static {
+    LegacyForm.removedFactories(this, 'Method', ['create'], '`Method.type(\'post\').schema(...).handler(fn)` or `new Method({ path: \'/users\' })`')
+  }
+
+  /** Static entry: `Method.type(Method.POST)`; without `.type()` the verb is `GET`. */
   static type<const K extends MethodKeys | readonly MethodKeys[]>(key: K) {
     return new MethodClass().type(key)
   }
 
-  path!: Props['path']
-  methods!: Props['methods']
-  middlewares!: Props['middlewares']
-  name?: string
-  /** Registros de plugins (`.extend()`), lidos como `route.extensions.multipart`. */
-  readonly extensions: RouteExtensions = {}
-  #schema?: AnySchema
-  #handler?: MethodProps['handler']
-
-  constructor({ path = '', name, methods = ['get'], use = [], schema }: MethodOptions = {}) {
-    // Route groups (`(protected)`) são organizacionais: nunca vão para a URL.
-    Object.assign(this, { path: stripRouteGroups(path), name, methods: [...methods], middlewares: [use].flat() })
-    this.#schema = schema
+  /** `true` for the routes of any copy of this package (an ESM app may load a CommonJS plugin). */
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return this === MethodClass ? RouteState.route(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
   }
 
+  /** Type only: carries `Props` to the core. Does not exist at runtime. */
+  declare readonly [RouteProps]: Props
+
+  /**
+   * @param options - Path, name, verbs, middlewares and schema (all optional).
+   * @throws {TypeError} For the 2.x form `new Method('post', { path, handler })`.
+   */
+  constructor(options?: MethodOptions)
+  constructor(...args: [options?: MethodOptions]) {
+    LegacyForm.checkMethod(args)
+    const options = args[0] ?? {}
+    const { path = '', name, methods = ['get'], schema } = options
+    if (schema !== undefined) SchemaValidator.kind(schema)
+    // Route groups (`(protected)`) are organizational: they never go into the URL.
+    RouteState.setRoute(this, {
+      path: stripRouteGroups(path),
+      name,
+      methods: MethodClass.#verbs(methods),
+      middlewares: MiddlewareList.option('new Method({ use })', options),
+      extensions: {},
+      handler: undefined,
+      schema
+    })
+  }
+
+  /** Sets the HTTP verbs: one or an array. */
   type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): MethodClass<MergeProps<Props, { methods: NormalizeMethods<K> }>>
   type(key: MethodKeys | readonly MethodKeys[]): unknown {
-    return Object.assign(this, { methods: [key].flat() })
+    return RouteState.derive(this, { methods: MethodClass.#verbs(key) })
   }
 
-  /** Acumula middlewares: `.use(mw)`, `.use([a, b])`, `.use(a, b)` e chamadas encadeadas. */
+  /**
+   * Accumulates middlewares: `.use(mw)`, `.use([a, b])`, `.use(a, b)` and chained calls.
+   *
+   * @throws {TypeError} For a value that is not a middleware.
+   */
   use<const M extends readonly UseInput[]>(...middlewares: M): MethodClass<MergeProps<Props, { middlewares: [...Props['middlewares'], ...FlattenUse<M>] }>>
   use(...middlewares: UseInput[]): unknown {
-    return Object.assign(this, { middlewares: [...this.middlewares, ...middlewares.flat()] })
+    return RouteState.derive(this, { middlewares: [...RouteState.route(this)!.middlewares, ...MiddlewareList.of('Method.use(...)', middlewares)] })
   }
 
+  /**
+   * Validates the body: the handler receives the parsed value as `schema`, and an
+   * invalid body is answered with 422 before it runs.
+   *
+   * @param schema - zod 3, zod 4 or kfg (`c`) schema.
+   * @throws {TypeError} When the schema is none of them.
+   */
   schema<const S extends AnySchema>(schema: S): MethodClass<MergeProps<Props, { schema: S }>>
   schema(schema: AnySchema): unknown {
-    this.#schema = schema
-    return this
+    SchemaValidator.kind(schema)
+    return RouteState.derive(this, { schema })
   }
 
-  /** Primitiva dos plugins: `E` tipa o request do handler, `data` vai para `extensions`. */
-  extend<E extends Record<string, unknown> = {}>(data?: RouteExtensions): MethodClass<MergeProps<Props, { requestExt: Props['requestExt'] & E }>>
-  extend(data?: RouteExtensions): unknown {
-    Object.assign(this.extensions, data)
-    return this
-  }
-
-  /** Path derivado do arquivo (`@asterflow/fs`), aplicado só se a rota não declarou um. */
-  mount(path: string): void {
-    if (!this.path) Object.assign(this, { path })
-  }
-
-  getSchema(): Props['schema'] | undefined
-  getSchema(): unknown {
-    return this.#schema
-  }
-
-  getHandler(): Props['handler']
-  getHandler(): unknown {
-    return this.#handler
-  }
-
-  /** Fecha a cadeia: devolve a visão finalizada, sem os builders. */
+  /** Closes the chain: returns the finalized view, without the builders. */
   handler<const H extends MethodHandler<Props>>(fn: H): Method<MergeProps<Props, { handler: H }>>
   handler(fn: (...args: never[]) => unknown): unknown {
-    if (typeof fn !== 'function') throw new TypeError('Method.handler(...) espera uma função.')
-    this.#handler = fn
-    return this
+    if (typeof fn !== 'function') throw new TypeError('Method.handler(...) expects a function.')
+    return RouteState.derive(this, { handler: fn })
+  }
+
+  /** Validated verb list: a misspelled verb would register a route nobody can reach. */
+  static #verbs(key: MethodKeys | readonly MethodKeys[]): MethodKeys[] {
+    const verbs = [key].flat() as MethodKeys[]
+    const invalid = verbs.find((verb) => !METHODS.includes(verb))
+    if (verbs.length === 0 || invalid !== undefined) {
+      throw new TypeError(`Unknown HTTP verb ${JSON.stringify(invalid)}: use ${METHODS.map((verb) => `'${verb}'`).join(', ')}`)
+    }
+    return verbs
   }
 }
 
 /**
- * Visão finalizada da rota (retorno de `.handler()`): esconde os builders
- * para a rota não ser reconfigurada. Em runtime continua sendo `MethodClass`.
+ * Finalized view (return of `.handler()`): no named member; only the
+ * phantom key with the `Props`. Same module as `const Method` (value+type merge).
  */
-export type Method<Props extends MethodProps = DefaultMethodProps> = Pick<
-  MethodClass<Props>,
-  'path' | 'methods' | 'middlewares' | 'name' | 'extensions' | 'mount' | 'getSchema' | 'getHandler'
->
+export type Method<Props extends MethodProps = DefaultMethodProps> = Pick<MethodClass<Props>, typeof RouteProps>
 
-export const Method: Omit<typeof MethodClass, 'prototype'> & {
-  new <const O extends MethodOptions = {}>(options?: O): MethodClass<OptionsProps<O>>
-  readonly prototype: MethodClass
-} = MethodClass
+export const Method: MethodConstructor = MethodClass

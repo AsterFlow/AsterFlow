@@ -1,13 +1,8 @@
-/** Socket que responde a ping (ver `NodeTransport`). */
-export interface HeartbeatTarget {
-  isAlive: boolean
-  ping(): void
-  terminate(): void
-}
+import type { HeartbeatTarget } from '../types/heartbeat'
 
 /**
- * Ping/pong periódico (padrão do README do `ws`): quem não respondeu ao ping
- * anterior é derrubado. O intervalo usa `unref()` e não segura o processo.
+ * Periodic ping/pong (the pattern from the `ws` README): whoever did not answer the previous
+ * ping is dropped. The interval uses `unref()` and does not keep the process alive.
  */
 export class Heartbeat {
   readonly #targets = new Set<HeartbeatTarget>()
@@ -34,7 +29,7 @@ export class Heartbeat {
   }
 
   tick(): void {
-    // Remover o elemento atual durante a iteração de um Set é seguro
+    // Removing the current element while iterating a Set is safe
     for (const target of this.#targets) {
       if (!target.isAlive) {
         this.#targets.delete(target)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Analyze } from '@asterflow/url-parser'
+import { Analyze } from 'url-ast'
 import { RoutePath } from '../plugins/openapi/src/controllers/RoutePath'
 
 const str = { type: 'string' }
@@ -27,10 +27,9 @@ describe('RoutePath', () => {
     }])
   })
 
-  test('optional segments expand into variants', () => {
-    const path = new RoutePath('/u/:id.number/:~x')
-    expect(path.variants.map((variant) => variant.key)).toEqual(['/u/{id}', '/u/{id}/{x}'])
-    expect(path.variants[1]?.parameters.map((parameter) => parameter.name)).toEqual(['id', 'x'])
+  test('an optional parameter keeps its segment: the router does not match the path without it', () => {
+    expect(new RoutePath('/u/:id.number/:~x').variants.map((variant) => variant.key)).toEqual(['/u/{id}/{x}'])
+    expect(new RoutePath('/u/[~x]').variants.map((variant) => variant.key)).toEqual(['/u/{x}'])
   })
 
   test('catch-all and optional catch-all', () => {
@@ -47,10 +46,14 @@ describe('RoutePath', () => {
     expect(new RoutePath('/docs/[...path]').variants[0]?.key).toBe('/docs/{path}')
   })
 
-  test('wildcards get unique names', () => {
-    const path = new RoutePath('/w/*/x/*')
-    expect(path.variants[0]?.key).toBe('/w/{wildcard}/x/{wildcard2}')
-    expect(path.variants[0]?.parameters[0]).toEqual({ name: 'wildcard', in: 'path', required: true, schema: str, 'x-asterflow-wildcard': true })
+  test('a wildcard gets a name that no other parameter has', () => {
+    const path = new RoutePath('/w/*')
+    expect(path.variants).toEqual([{
+      key: '/w/{wildcard}',
+      parameters: [{ name: 'wildcard', in: 'path', required: true, schema: str, 'x-asterflow-wildcard': true }]
+    }])
+    expect(new RoutePath('/:wildcard/*').variants[0]?.key).toBe('/{wildcard}/{wildcard2}')
+    expect(new RoutePath('/[wildcard]/*').variants[0]?.key).toBe('/{wildcard}/{wildcard2}')
   })
 
   test('query template and fragment', () => {
@@ -70,32 +73,15 @@ describe('RoutePath', () => {
 
   test('malformed template does not throw', () => {
     const path = new RoutePath('/m/[~opt.number]')
-    expect(path.variants.map((variant) => variant.key)).toEqual(['/m', '/m/{opt}'])
-    expect(path.variants[1]?.parameters[0]?.schema).toEqual({ type: 'number' })
+    expect(path.variants.map((variant) => variant.key)).toEqual(['/m/{opt}'])
+    expect(path.variants[0]?.parameters[0]?.schema).toEqual({ type: 'number' })
   })
 
-  test('parameter names match url-parser', () => {
+  test('parameter names match url-ast', () => {
     for (const template of ['/users/:id.number', '/p/[slug]', '/u/:~opt', '/b/[[...slug]]', '/d/[...path]', '/a/:b.boolean/:t.array']) {
       const names = [...new Set(new RoutePath(template).variants.flatMap((variant) => variant.parameters.map((parameter) => parameter.name)))]
       expect(names).toEqual(new Analyze(template).getParams() as string[])
     }
-  })
-
-  test('repeated parameter names are made unique', () => {
-    const path = new RoutePath('/a/:id/b/:id2/c/:id/d/[[...id]]')
-    expect(path.variants.map((variant) => variant.key)).toEqual(['/a/{id}/b/{id2}/c/{id3}/d', '/a/{id}/b/{id2}/c/{id3}/d/{id4}'])
-    expect(path.variants[1]?.parameters.map((parameter) => parameter.name)).toEqual(['id', 'id2', 'id3', 'id4'])
-    expect(path.warnings).toEqual(['Repeated path parameter "id" renamed to "id3"', 'Repeated path parameter "id" renamed to "id4"'])
-    expect(new RoutePath('/a/:id').warnings).toEqual([])
-  })
-
-  test('invalid number defaults are omitted', () => {
-    const path = new RoutePath('/s?page.number=abc&size.number=10')
-    expect(path.query).toEqual([
-      { name: 'page', in: 'query', required: false, schema: { type: 'number' } },
-      { name: 'size', in: 'query', required: false, schema: { type: 'number', default: 10 } }
-    ])
-    expect(path.warnings).toEqual(['Query default of "page" is not a number; omitted'])
   })
 
   test('skeleton', () => {

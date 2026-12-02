@@ -1,21 +1,22 @@
 import { isIP } from 'node:net'
-import type { ClientAddressOptions, RateLimitRequest } from '../types/rateLimit'
+import type { ClientAddressOptions } from '../types/clientAddress'
+import type { RateLimitRequest } from '../types/rateLimit'
 
 /**
- * Endereço do cliente usado como chave padrão.
+ * Client address used as the default key.
  *
- * - Header de proxy só com `trustProxy`, e **somente** o configurado em
- *   `proxyHeader` (`x-forwarded-for` por padrão, ou `forwarded`, RFC 7239). O
- *   outro header é ignorado: um proxy que só escreve XFF repassa intacto um
- *   `Forwarded` enviado pelo cliente. `true` pega a entrada mais à esquerda
- *   (falsificável); um número `n` pega a entrada adicionada pelo n-ésimo proxy
- *   contando da direita.
- * - Header ausente ou entrada inválida: endereço do socket (`request.getIp()`,
- *   depois `raw.socket.remoteAddress` e por último `raw.ip`). É lido de forma
- *   preguiçosa pelos adapters: no Node ele some quando o cliente fecha o
- *   socket, por isso o `RateLimiter` resolve a chave antes de qualquer `await`.
+ * - Proxy header only with `trustProxy`, and **only** the one configured in
+ *   `proxyHeader` (`x-forwarded-for` by default, or `forwarded`, RFC 7239). The
+ *   other header is ignored: a proxy that only writes XFF passes a client-sent
+ *   `Forwarded` through untouched. `true` takes the leftmost entry
+ *   (forgeable); a number `n` takes the entry added by the n-th proxy
+ *   counting from the right.
+ * - Missing header or invalid entry: socket address (`request.getIp()`,
+ *   then `raw.socket.remoteAddress` and finally `raw.ip`). It is read lazily
+ *   by the adapters: on Node it disappears when the client closes the
+ *   socket, which is why `RateLimiter` resolves the key before any `await`.
  *
- * Objeto congelado (não classe só-estática): sem construtor implícito que nunca roda.
+ * Frozen object (not a static-only class): no implicit constructor that never runs.
  */
 export const ClientAddress = Object.freeze({
   resolve(request: RateLimitRequest, options: ClientAddressOptions): string | undefined {
@@ -32,10 +33,10 @@ export const ClientAddress = Object.freeze({
   },
 
   /**
-   * Valor `for=` escolhido no header `Forwarded` (sem aspas, colchetes e porta).
-   * Tokenizado respeitando quoted-strings (RFC 7239 §4 / RFC 9110 §5.6.4): um
-   * `,` ou `;` entre aspas (ex.: `proto="a,b"`) não cria um elemento a mais, o
-   * que deslocaria a contagem de hops do `trustProxy: n`.
+   * `for=` value chosen in the `Forwarded` header (without quotes, brackets and port).
+   * Tokenized honoring quoted-strings (RFC 7239 §4 / RFC 9110 §5.6.4): a
+   * `,` or `;` inside quotes (e.g. `proto="a,b"`) does not create an extra element, which
+   * would shift the hop count of `trustProxy: n`.
    */
   fromForwarded(header: string | undefined, trustProxy: boolean | number): string | undefined {
     if (!header) return undefined
@@ -55,7 +56,7 @@ export const ClientAddress = Object.freeze({
     for (let index = 0; index < header.length; index++) {
       const char = header[index] as string
       if (quoted) {
-        // quoted-pair: `\x` vira `x`.
+        // quoted-pair: `\x` becomes `x`.
         if (char === '\\') value += header[++index] ?? ''
         else if (char === '"') quoted = false
         else value += char
@@ -75,23 +76,23 @@ export const ClientAddress = Object.freeze({
     return pick(list, trustProxy)
   },
 
-  /** Entrada escolhida no `X-Forwarded-For` (sem porta). */
+  /** Entry chosen in `X-Forwarded-For` (without the port). */
   fromXForwardedFor(header: string | undefined, trustProxy: boolean | number): string | undefined {
     if (!header) return undefined
     return pick(header.split(',').map((entry) => stripPort(entry.trim())), trustProxy)
   },
 
   /**
-   * Endereço do socket: `request.getIp()` do adapter (inclui o Bun, via
-   * `server.requestIP`), senão o objeto bruto do runtime.
+   * Socket address: the adapter `request.getIp()` (includes Bun, via
+   * `server.requestIP`), otherwise the raw runtime object.
    */
   fromSocket(request: RateLimitRequest): string | undefined {
     return request.getIp() || ClientAddress.fromRaw(request.raw)
   },
 
   /**
-   * O cliente já fechou a conexão? (`destroyed` do objeto bruto ou do socket,
-   * Node/Express/Fastify). Nesse ponto `socket.remoteAddress` já é `undefined`.
+   * Has the client already closed the connection? (`destroyed` of the raw object or of the socket,
+   * Node/Express/Fastify). At that point `socket.remoteAddress` is already `undefined`.
    */
   isClosed(raw: unknown): boolean {
     if (typeof raw !== 'object' || raw === null) return false
@@ -100,8 +101,8 @@ export const ClientAddress = Object.freeze({
   },
 
   /**
-   * Endereço no objeto bruto: `socket.remoteAddress` (Node/Express/Fastify)
-   * antes de `ip`, que no Express/Fastify segue o `trust proxy` do próprio framework.
+   * Address on the raw object: `socket.remoteAddress` (Node/Express/Fastify)
+   * before `ip`, which on Express/Fastify follows the framework's own `trust proxy`.
    */
   fromRaw(raw: unknown): string | undefined {
     if (typeof raw !== 'object' || raw === null) return undefined
@@ -112,10 +113,10 @@ export const ClientAddress = Object.freeze({
   },
 
   /**
-   * Valida e canoniza: `::ffff:a.b.c.d` (IPv4 mapeado) e `64:ff9b::a.b.c.d`
-   * (NAT64, prefixo bem conhecido da RFC 6052) viram o IPv4 embutido, a zona
-   * (`%eth0`) é removida e IPv6 é reduzido ao prefixo `/<ipv6Subnet>` (`false`
-   * mantém o endereço inteiro). Retorna `undefined` para valores que não são IP.
+   * Validates and canonicalizes: `::ffff:a.b.c.d` (mapped IPv4) and `64:ff9b::a.b.c.d`
+   * (NAT64, RFC 6052 well-known prefix) become the embedded IPv4, the zone
+   * (`%eth0`) is removed and IPv6 is reduced to the `/<ipv6Subnet>` prefix (`false`
+   * keeps the whole address). Returns `undefined` for values that are not IPs.
    */
   normalize(ip: string | undefined, ipv6Subnet: number | false): string | undefined {
     if (!ip) return undefined
@@ -125,7 +126,7 @@ export const ClientAddress = Object.freeze({
     if (version !== 6) return undefined
 
     const groups = expand(address)
-    // IPv4 mapeado (::ffff:0:0/96) ou NAT64 (64:ff9b::/96): um cliente IPv4 por chave, não um /56 por gateway.
+    // Mapped IPv4 (::ffff:0:0/96) or NAT64 (64:ff9b::/96): one IPv4 client per key, not a /56 per gateway.
     const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff
     const nat64 = groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((group) => group === 0)
     if (mapped || nat64) {
@@ -141,14 +142,14 @@ export const ClientAddress = Object.freeze({
   }
 })
 
-// Auxiliares internos (não exportados).
-/** `true` pega a primeira entrada; `n` pega `list[len - n]` (ou a primeira se a lista for menor). */
+// Internal helpers (not exported).
+/** `true` takes the first entry; `n` takes `list[len - n]` (or the first if the list is shorter). */
 function pick(list: (string | undefined)[], trustProxy: boolean | number): string | undefined {
   const index = trustProxy === true ? 0 : Math.max(0, list.length - Number(trustProxy))
   return list[index]
 }
 
-/** `[v6]:porta` → `v6`; `v4:porta` → `v4`; demais valores passam intactos. */
+/** `[v6]:port` → `v6`; `v4:port` → `v4`; any other value is returned as is. */
 function stripPort(value: string): string {
   if (value.startsWith('[')) {
     const end = value.indexOf(']')
@@ -158,10 +159,10 @@ function stripPort(value: string): string {
   return colon !== -1 && colon === value.lastIndexOf(':') ? value.slice(0, colon) : value
 }
 
-/** IPv6 válido (já checado por `isIP`) → 8 grupos de 16 bits. */
+/** Valid IPv6 (already checked by `isIP`) → 8 groups of 16 bits. */
 function expand(address: string): number[] {
   let text = address.toLowerCase()
-  // Sufixo IPv4 embutido (`::1.2.3.4`) vira dois grupos hex.
+  // Embedded IPv4 suffix (`::1.2.3.4`) becomes two hex groups.
   const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
   if (dotted) {
     const [a, b, c, d] = dotted.slice(1).map(Number) as [number, number, number, number]
@@ -174,7 +175,7 @@ function expand(address: string): number[] {
   return [...left, ...middle, ...right].map((group) => parseInt(group, 16))
 }
 
-/** 8 grupos → texto RFC 5952 (minúsculo, maior sequência de zeros vira `::`). */
+/** 8 groups → RFC 5952 text (lowercase, the longest run of zeros becomes `::`). */
 function compress(groups: number[]): string {
   let bestStart = -1
   let bestLength = 1

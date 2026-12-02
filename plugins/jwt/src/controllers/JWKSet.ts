@@ -1,54 +1,37 @@
 import type { JsonWebKey } from '../types/webcrypto'
-import { JWTErrorCodes, type JWTAlgorithmName, type JWTHeaderParameters } from '../types/jwt'
+import type { JWTAlgorithmName, JWTHeaderParameters } from '../types/jwt'
 import { JWTAlgorithm } from './JWTAlgorithm'
 import { JWTError } from './JWTError'
 import { JWTKey } from './JWTKey'
+import type { JWKEntry, RemoteJWKSetOptions } from '../types/jwks'
+import { JWTErrorCodes } from './JWTErrorCodes'
 
 const C = JWTErrorCodes
 
-type JWKEntry = JsonWebKey & { kid?: string, use?: string }
-
-/** Membros privados (RFC 7518 §6): um JWKS publicado nunca pode trazê-los. */
+/** Private members (RFC 7518 §6): a published JWKS can never carry them. */
 const PRIVATE_MEMBERS = ['d', 'k', 'p', 'q', 'dp', 'dq', 'qi', 'oth'] as const
 
-export interface RemoteJWKSetOptions {
-  /** `fetch` injetável (testes, proxies). */
-  fetch?: typeof fetch
-  /** Validade do cache em ms (padrão 600 000 = 10 min). */
-  cacheMaxAge?: number
-  /** Intervalo mínimo entre buscas (`kid` desconhecido ou busca que falhou) em ms (padrão 30 000). */
-  cooldown?: number
-  /**
-   * Por quanto tempo, além de `cacheMaxAge`, as chaves antigas continuam valendo
-   * enquanto as atualizações falham, em ms (padrão 86 400 000 = 24 h). Depois
-   * disso a falha é propagada: uma chave removida pelo IdP não fica confiável
-   * para sempre só porque o endpoint ficou inacessível.
-   */
-  maxStale?: number
-  /** Timeout da busca (inclui o corpo) em ms (padrão 5 000). */
-  timeout?: number
-  /** Tamanho máximo do corpo em bytes (padrão 524 288 = 512 KiB). */
-  maxBytes?: number
-  /** Número máximo de chaves no conjunto (padrão 100). */
-  maxKeys?: number
-  /** Headers extras da requisição. */
-  headers?: Record<string, string>
-  /** Relógio injetável em ms (testes). */
-  now?: () => number
-}
-
-/** Conjunto de chaves públicas (RFC 7517) resolvidas pelo cabeçalho do token. */
+/** Set of public keys (RFC 7517) resolved by the token header. */
 export abstract class JWKSet {
-  /** Máximo de chaves tentadas para um token sem `kid` (evita varrer o conjunto inteiro). */
+  /** Maximum number of keys tried for a token without `kid` (avoids scanning the whole set). */
   static readonly MAX_CANDIDATES = 5
 
-  /** Chaves importadas por JWK e `alg` (o objeto do JWK é a chave do cache). */
+  /** Keys imported per JWK and `alg` (the JWK object is the cache key). */
   readonly #imported = new WeakMap<object, Map<string, Promise<JWTKey>>>()
 
-  /** Candidatas para o token: a do `kid`, ou até `MAX_CANDIDATES` compatíveis quando não há `kid`. */
+  /** Candidates for the token: the `kid` one, or up to `MAX_CANDIDATES` compatible ones when there is no `kid`. */
   abstract getKeys(header: JWTHeaderParameters): Promise<readonly JWTKey[]>
 
-  /** Uma única chave; mais de uma candidata lança `JWKS_MULTIPLE_KEYS`. */
+  /**
+   * Identity of the current set of keys; it changes whenever the set does. `verify.cache`
+   * only serves a token while the revision that verified it is current, so a subclass
+   * that does not override it (`undefined`) is never cached.
+   */
+  get revision(): object | undefined {
+    return undefined
+  }
+
+  /** A single key; more than one candidate throws `JWKS_MULTIPLE_KEYS`. */
   async getKey(header: JWTHeaderParameters): Promise<JWTKey> {
     const keys = await this.getKeys(header)
     if (keys.length > 1) throw new JWTError('Multiple matching keys in the JWKS', C.JWKS_MULTIPLE_KEYS)
@@ -56,13 +39,13 @@ export abstract class JWKSet {
   }
 
   /**
-   * Seleção estilo jose: só chaves de assinatura PÚBLICAS compatíveis com o
-   * `alg` (kty/crv/`alg`/`use`/`key_ops`); por `kid` quando o token traz um.
-   * `oct` e qualquer membro privado são recusados: um segredo HMAC num JWKS
-   * publicado deixaria qualquer um forjar tokens (RFC 8725 §3.1/§3.5).
-   * A guarda principal é `JWT.#verifySignature`, que nunca consulta o JWKS para
-   * a família HMAC; o filtro de `oct` aqui é só defesa em profundidade.
-   * Uma chave ruim é ignorada, nunca derruba o conjunto.
+   * jose-style selection: only PUBLIC signing keys compatible with the
+   * `alg` (kty/crv/`alg`/`use`/`key_ops`); by `kid` when the token carries one.
+   * `oct` and any private member are refused: an HMAC secret in a published
+   * JWKS would let anyone forge tokens (RFC 8725 §3.1/§3.5).
+   * The main guard is `JWT.#verifySignature`, which never queries the JWKS for
+   * the HMAC family; the `oct` filter here is only defense in depth.
+   * A bad key is ignored, it never brings the set down.
    */
   protected async resolve(keys: readonly unknown[], header: JWTHeaderParameters): Promise<readonly JWTKey[]> {
     const spec = JWTAlgorithm.get(header.alg)
@@ -99,13 +82,13 @@ export abstract class JWKSet {
     return key
   }
 
-  /** `{ keys: [...] }` válido. */
+  /** Valid `{ keys: [...] }`. */
   protected static isSet(value: unknown): value is { keys: unknown[] } {
     return typeof value === 'object' && value !== null && Array.isArray((value as { keys?: unknown }).keys)
   }
 }
 
-/** JWKS em memória. */
+/** In-memory JWKS. */
 export class LocalJWKSet extends JWKSet {
   readonly #keys: readonly unknown[]
 
@@ -115,17 +98,21 @@ export class LocalJWKSet extends JWKSet {
     this.#keys = [...jwks.keys]
   }
 
+  override get revision(): object {
+    return this.#keys
+  }
+
   getKeys(header: JWTHeaderParameters): Promise<readonly JWTKey[]> {
     return this.resolve(this.#keys, header)
   }
 }
 
 /**
- * JWKS remoto com cache (`cacheMaxAge`), uma busca em voo compartilhada,
- * `cooldown` para `kid` desconhecido e para buscas que falharam, `timeout`,
- * limites de tamanho (`maxBytes`/`maxKeys`) e redirecionamentos recusados. Uma
- * atualização que falha mantém o cache anterior por até `maxStale`. Os headers
- * `jku`/`x5u` do token nunca são seguidos.
+ * Remote JWKS with a cache (`cacheMaxAge`), one shared in-flight fetch,
+ * `cooldown` for an unknown `kid` and for failed fetches, `timeout`,
+ * size limits (`maxBytes`/`maxKeys`) and refused redirects. An
+ * update that fails keeps the previous cache for up to `maxStale`. The token
+ * `jku`/`x5u` headers are never followed.
  */
 export class RemoteJWKSet extends JWKSet {
   readonly url: URL
@@ -158,9 +145,14 @@ export class RemoteJWKSet extends JWKSet {
     this.#now = options.now ?? Date.now
   }
 
-  /** Cache presente e dentro de `cacheMaxAge`. */
+  /** Cache present and within `cacheMaxAge`. */
   get fresh(): boolean {
     return this.#keys !== undefined && this.#now() - this.#fetchedAt < this.#cacheMaxAge
+  }
+
+  /** Last downloaded set while it is fresh; `undefined` forces a new check once it has to be refreshed. */
+  override get revision(): object | undefined {
+    return this.fresh ? this.#keys : undefined
   }
 
   async getKeys(header: JWTHeaderParameters): Promise<readonly JWTKey[]> {
@@ -169,14 +161,14 @@ export class RemoteJWKSet extends JWKSet {
     try {
       return await this.resolve(this.#keys!, header)
     } catch (error) {
-      // `kid` desconhecido pode ser rotação: busca de novo, no máximo uma vez por `cooldown`.
+      // An unknown `kid` may be a rotation: fetch again, at most once per `cooldown`.
       if (!(error instanceof JWTError) || error.code !== C.KEY_NOT_FOUND || this.#now() - this.#attemptedAt < this.#cooldown) throw error
       await this.reload()
       return this.resolve(this.#keys!, header)
     }
   }
 
-  /** Busca o JWKS agora (chamadas simultâneas compartilham a mesma busca), ignorando o `cooldown`. */
+  /** Fetches the JWKS now (simultaneous calls share the same fetch), ignoring the `cooldown`. */
   reload(): Promise<void> {
     this.#pending ??= this.load().finally(() => {
       this.#pending = undefined
@@ -185,10 +177,10 @@ export class RemoteJWKSet extends JWKSet {
   }
 
   /**
-   * Atualiza um cache vencido. Uma falha recente (dentro do `cooldown`) não
-   * dispara outra busca: durante uma queda do IdP cada requisição não vira um
-   * `fetch`. Sem cache, ou com ele velho demais (`cacheMaxAge + maxStale`), a
-   * falha é propagada.
+   * Refreshes an expired cache. A recent failure (within the `cooldown`) does not
+   * trigger another fetch: during an IdP outage each request does not become a
+   * `fetch`. Without a cache, or with one that is too old (`cacheMaxAge + maxStale`), the
+   * failure is propagated.
    */
   private async refresh(): Promise<void> {
     if (this.#failure === undefined || this.#now() - this.#attemptedAt >= this.#cooldown) {
@@ -196,7 +188,7 @@ export class RemoteJWKSet extends JWKSet {
         await this.reload()
         return
       } catch {
-        // Tratado abaixo com `#failure`.
+        // Handled below with `#failure`.
       }
     }
     if (this.#keys === undefined || this.#now() - this.#fetchedAt > this.#cacheMaxAge + this.#maxStale) throw this.#failure
@@ -231,7 +223,7 @@ export class RemoteJWKSet extends JWKSet {
       redirect: 'error'
     })
     if (!response.ok) {
-      // Libera o socket keep-alive em vez de esperar o GC.
+      // Releases the keep-alive socket instead of waiting for the GC.
       void response.body?.cancel().catch(() => {})
       throw new JWTError(`JWKS request failed with status ${response.status}`, C.JWKS_UNAVAILABLE)
     }
@@ -252,7 +244,7 @@ export class RemoteJWKSet extends JWKSet {
     return body.keys
   }
 
-  /** Lê o corpo em pedaços e para em `maxBytes`, sem bufferizar uma resposta gigante. */
+  /** Reads the body in pieces and stops at `maxBytes`, without buffering a huge response. */
   private async readBody(response: Response): Promise<string> {
     const reader = response.body?.getReader()
     const chunks: Uint8Array[] = []

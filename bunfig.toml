@@ -1,4 +1,6 @@
 [test]
+# Removes the folders of tempDir() once, after the last file.
+preload = ["./test/helpers/temp-dir.ts"]
 coverageSkipTestFiles = true
 coverageReporter = ["text"]
 coveragePathIgnorePatterns = [
@@ -10,14 +12,12 @@ coveragePathIgnorePatterns = [
   "example/**",
   "packages/cli/templates/**",
   "scripts/**",
-  "packages/cli/src/index.ts",
   "publish/**",
   "**/dist/**",
   "**/asterflow-fs-*/**",
   "**/asterflow-multipart-*/**",
   "build.ts",
   "publish.ts",
-  "update.ts",
   "core/src/types/**",
   "packages/router/src/types/**",
   "packages/plugin/src/types/**",

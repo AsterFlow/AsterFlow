@@ -1,17 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
-import { t } from '@caeljs/tsh'
+import { c } from 'kfg'
 import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
+import { z as z4 } from 'zod4'
 import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { AsterRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { Method, type AnyRouter } from '../packages/router/src/index'
+import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
 import {
   CookieError,
-  CookieRequest,
-  CookieResponse,
   CookieSigner,
   CookieState,
   cookiePlugin,
@@ -19,6 +18,8 @@ import {
 } from '../plugins/cookie/src/index'
 import defaultExport from '../plugins/cookie/src/index'
 import * as cookieModule from '../plugins/cookie/src/index'
+import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
+import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
 import { CookieStore } from '../plugins/cookie/src/controllers/CookieStore'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'
@@ -75,15 +76,15 @@ describe('plugin shape', () => {
   test('default export, decorations and route extension runtime', () => {
     expect(defaultExport).toBe(cookiePlugin)
     expect(cookiePlugin.name).toBe('cookie')
-    // Fonte única do nome: `CookieState.for` depende dele.
+    // Single source of the name: `CookieState.for` depends on it.
     expect(cookiePlugin.name).toBe(CookieState.PLUGIN_NAME)
     expect(cookiePlugin.mixins).toEqual([CookieRequest, CookieResponse])
 
     const schema = z.object({ a: z.string() })
     const plain = new Method({ path: '/x' }).cookies(schema)
-    expect(plain.extensions.cookies).toEqual({ schema, signed: [] })
+    expect(RouteInspector.inspect(plain).extensions.cookies).toEqual({ schema, signed: [] })
     const signed = new Method({ path: '/y' }).cookies(schema, { signed: ['a'] })
-    expect(signed.extensions.cookies?.signed).toEqual(['a'])
+    expect(RouteInspector.inspect(signed).extensions.cookies?.signed).toEqual(['a'])
   })
 })
 
@@ -94,13 +95,15 @@ describe('lifecycle', () => {
     await expect(listen(makeApp({ secrets: [] }))).rejects.toMatchObject({ code: 'SECRET_MISSING' })
   })
 
-  test('short secrets log a warning, long ones do not', async () => {
+  test('short secrets reject listen(); allowWeakSecrets accepts them with a warning', async () => {
     logs.warn.mockClear()
     await listen(makeApp({ secrets: [SECRET] }))
     expect(logs.warn).not.toHaveBeenCalled()
-    await listen(makeApp({ secrets: [SECRET, 'short'] }))
+    await expect(listen(makeApp({ secrets: [SECRET, 'short'] }))).rejects.toMatchObject({ code: 'SECRET_TOO_SHORT' })
+    expect(logs.warn).not.toHaveBeenCalled()
+    await listen(makeApp({ secrets: [SECRET, 'short'], allowWeakSecrets: true }))
     expect(logs.warn).toHaveBeenCalledTimes(1)
-    expect(String(logs.warn.mock.calls[0]?.[0])).toContain('shorter')
+    expect(String(logs.warn.mock.calls[0]?.[0])).toContain('allowWeakSecrets')
   })
 
   test('state is bound to the app classes and merges defaults', async () => {
@@ -123,7 +126,7 @@ describe('lifecycle', () => {
     expect(state.defaults).toEqual({ path: '/', httpOnly: true, sameSite: 'lax', secure: true })
     expect(CookieState.of(new A())).toBe(state)
     expect(CookieState.of(new B())).toBe(state)
-    // Subclasses herdam o estado: a busca percorre toda a cadeia de protótipos.
+    // Subclasses inherit the state: the lookup walks the whole prototype chain.
     class C extends A {}
     class D extends C {}
     expect(CookieState.of(new C())).toBe(state)
@@ -132,7 +135,7 @@ describe('lifecycle', () => {
   })
 
   test('the writable state is internal: not exported and never rebound', async () => {
-    // O pacote só expõe a leitura; `install` vive no CookieStore interno.
+    // The package only exposes reading; `install` lives in the internal CookieStore.
     expect('install' in CookieState).toBe(false)
     expect('CookieStore' in cookieModule).toBe(false)
     const app = makeApp({ secrets: SECRET })
@@ -215,7 +218,7 @@ describe('request mixin', () => {
   test('Node-style headers: joined duplicates, missing and array values', async () => {
     const app = makeApp()
     await listen(app)
-    // O Node junta headers `Cookie` duplicados com `; `.
+    // Node joins duplicate `Cookie` headers with `; `.
     expect({ ...makeRequest(app, '/', undefined, () => ({ cookie: 'a=1; b=2' })).cookies }).toEqual({ a: '1', b: '2' })
     expect({ ...makeRequest(app, '/', undefined, () => ({})).cookies }).toEqual({})
     expect({ ...makeRequest(app, '/', undefined, () => ({ cookie: ['a=1', 'b=2'] as never })).cookies }).toEqual({ a: '1', b: '2' })
@@ -232,7 +235,7 @@ describe('request mixin', () => {
     expect(request.isCookieRotated!('b')).toBe(true)
     expect(request.isCookieRotated!('missing')).toBe(false)
     expect(request.unsignCookie!('b')).toBe(request.unsignCookie!('b'))
-    // Resultado em cache congelado: mutá-lo não muda o que getSignedCookie/isCookieRotated veem.
+    // Frozen cached result: mutating it does not change what getSignedCookie/isCookieRotated see.
     const cached = request.unsignCookie!('b')!
     expect(Object.isFrozen(cached)).toBe(true)
     expect(() => {
@@ -253,7 +256,7 @@ describe('request mixin', () => {
     const noSecrets = makeApp()
     await listen(noSecrets)
     expect(() => makeRequest(noSecrets, '/', 's=1').getSignedCookie!('s')).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
-    // O signer é resolvido antes de ler o header: app mal configurado falha mesmo sem o cookie.
+    // The signer is resolved before reading the header: a misconfigured app fails even without the cookie.
     expect(() => makeRequest(noSecrets, '/').getSignedCookie!('s')).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
     expect(() => makeRequest(noSecrets, '/').isCookieRotated!('s')).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
     expect(() => makeRequest(noSecrets, '/').unsignCookie!('s')).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
@@ -317,7 +320,7 @@ describe('response mixin', () => {
     const response = await call(app, '/mix')
     expect(response.toResponse().headers.getSetCookie()).toEqual(['core=1; Path=/', 'a=2; Path=/; HttpOnly; SameSite=Lax', 'raw=x; Path=/p'])
     expect(response.getSetCookies!()).toEqual(['a=2; Path=/; HttpOnly; SameSite=Lax', 'raw=x; Path=/p'])
-    // Uma linha removida por `removeHeader` some de `getSetCookies` e não volta numa nova escrita do mesmo escopo.
+    // A line removed by `removeHeader` disappears from `getSetCookies` and does not come back on a new write of the same scope.
     response.removeHeader('Set-Cookie')
     expect(response.getSetCookies!()).toEqual([])
     response.setCookieLine!('raw', 'raw=y; Path=/p', { path: '/p' })
@@ -353,9 +356,9 @@ describe('response mixin', () => {
     const plain = new AsterFlow({ driver })
     expect(CookieState.for(plain)).toBeUndefined()
     let early: ReturnType<typeof CookieState.for>
-    // Plugin registrado antes do cookie: resolve o estado antes do hook dele, que reusa o mesmo.
-    const reader = Plugin.create({ name: 'reader' }).on('beforeInitialize', (app) => {
-      early = CookieState.for(app)
+    // Plugin registered before cookie: resolves the state before cookie's hook, which reuses the same one.
+    const reader = Plugin.create({ name: 'reader' }).on('beforeInitialize', ({ instance }) => {
+      early = CookieState.for(instance)
     })
     const app = new AsterFlow({ driver }).use(reader).use(cookiePlugin, { secrets: SECRET, defaults: { secure: true } })
     await listen(app)
@@ -373,7 +376,7 @@ describe('response mixin', () => {
   })
 
   test('core headerLines keeps the [name, value] tuple shape setCookieLine relies on', async () => {
-    // Acoplamento ao campo protected do core: falha alto se o formato mudar.
+    // Coupled to the core's protected field: fails loudly if the format changes.
     let lines: unknown
     const app = makeApp({}, route('/h', ({ response }) => {
       response.cookie!('a', '1')
@@ -484,7 +487,7 @@ describe('response mixin', () => {
     expect(() => response.resignCookie('a', live)).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
   })
 
-  test('signedCookie embeds a maxAge from the plugin defaults; maxAge 0 signs without expiry', async () => {
+  test('signedCookie embeds a maxAge from the plugin defaults; a lifetime that is over clears the cookie', async () => {
     setSystemTime(new Date(NOW))
     const app = makeApp({ secrets: SECRET, defaults: { maxAge: 60 } }, route('/d', ({ response }) => response
       .signedCookie!('s', 'v')
@@ -497,10 +500,33 @@ describe('response mixin', () => {
     const signer = new CookieSigner(SECRET)
     expect(s).toContain('Max-Age=60')
     expect(signer.unsign('s', value(s))).toEqual({ value: 'v', rotated: false, expiresAt: new Date(NOW + 60_000) })
-    expect(z).toContain('Max-Age=0')
-    expect(signer.unsign('z', value(z))).toEqual({ value: 'v', rotated: false })
-    expect(n).toContain('Max-Age=0;')
-    expect(signer.unsign('n', value(n))).toEqual({ value: 'v', rotated: false })
+    expect(z).toBe('z=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
+    expect(n).toBe('n=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
+  })
+
+  test('signedCookie with an elapsed expires clears the cookie', async () => {
+    setSystemTime(new Date(NOW))
+    const expires = new Date(NOW - 1)
+    const app = makeApp({ secrets: SECRET }, route('/e', ({ response }) => response.signedCookie!('e', 'v', { expires }).success({})))
+    await listen(app)
+    expect((await call(app, '/e')).toResponse().headers.getSetCookie()).toEqual([`e=; Path=/; Expires=${expires.toUTCString()}; HttpOnly; SameSite=Lax`])
+  })
+
+  test('signedCookie never signs without an expiry when expires passes during the call', async () => {
+    const app = makeApp({ secrets: SECRET }, route('/e', ({ response }) => {
+      let now = NOW - 1
+      const clock = spyOn(Date, 'now').mockImplementation(() => now++)
+      try {
+        return response.signedCookie!('e', 'v', { expires: new Date(NOW) }).success({})
+      } finally {
+        clock.mockRestore()
+      }
+    }))
+    await listen(app)
+    const [line] = (await call(app, '/e')).toResponse().headers.getSetCookie()
+    const signed = decodeURIComponent(/^e=([^;]*)/.exec(line!)![1]!)
+    setSystemTime(new Date(NOW + 60_000))
+    expect(new CookieSigner(SECRET).unsign('e', signed)).toBeUndefined()
   })
 
   test('resignCookie keeps the original expiry after rotation', async () => {
@@ -512,7 +538,7 @@ describe('response mixin', () => {
       return response.success({})
     }))
     await listen(app)
-    // 10,5 s depois: a validade restante (49,5 s) é mantida, não reiniciada nem perdida.
+    // 10.5 s later: the remaining validity (49.5 s) is kept, neither reset nor lost.
     setSystemTime(new Date(NOW + 10_500))
     const [line] = (await call(app, '/rotate', `session=${encodeURIComponent(old)}`)).toResponse().headers.getSetCookie()
     const reissued = decodeURIComponent(line!.split(';')[0]!.slice('session='.length))
@@ -566,7 +592,7 @@ describe('route extension .cookies(schema)', () => {
       const response = await call(app, '/me', cookie)
       expect(response.getStatus()).toBe(422)
       expect(response.body).toMatchObject({ error: 'VALIDATION_ERROR', code: 'COOKIE_VALIDATION_FAILED', message: 'Invalid cookies' })
-      // O cookie assinado inválido é removido antes do schema: a issue é "ausente", não o valor bruto.
+      // The invalid signed cookie is removed before the schema: the issue is "missing", not the raw value.
       expect(response.body).toMatchObject({ details: { issues: [{ path: ['session'], code: 'invalid_type' }] } })
     }
     expect(seen).toEqual([])
@@ -700,30 +726,29 @@ describe('route extension .cookies(schema)', () => {
     expect((await call(app, '/plain', 'a=1')).body).toEqual({ own: false })
   })
 
-  test('unknown schema errors and tsh-style results', async () => {
-    const failing = { safeParse: () => ({ success: false, error: 'not json' }) }
-    const custom = { safeParse: (input: Record<string, string>) => ({ success: true, value: { upper: input.a?.toUpperCase() } }) }
-    const empty = { safeParse: () => ({ success: false }) }
-    const app = makeApp({},
-      new Method({ path: '/fail' }).cookies(failing as never).handler(({ response }) => response.success({})),
-      new Method({ path: '/empty' }).cookies(empty as never).handler(({ response }) => response.success({})),
-      new Method({ path: '/custom' }).cookies(custom as never).handler(({ request, response }) => response.success(request.cookies as never))
-    )
-    await listen(app)
-    expect((await call(app, '/fail')).body).toMatchObject({ details: { issues: [{ path: [], code: 'invalid' }] } })
-    expect((await call(app, '/empty')).body).toMatchObject({ details: { issues: [{ path: [], code: 'invalid' }] } })
-    expect((await call(app, '/custom', 'a=b')).body).toEqual({ upper: 'B' })
+  test('anything else than a zod or kfg schema is refused when the route is defined', () => {
+    for (const schema of [{ safeParse: () => ({ success: true }) }, {}, null, 'x']) {
+      expect(() => new Method({ path: '/bad' }).cookies(schema as never)).toThrow(TypeError)
+    }
   })
 
-  test('real tsh schemas validate and type the cookies', async () => {
-    const app = makeApp({}, new Method({ path: '/tsh' })
-      .cookies(t.object({ a: t.string() }))
-      .handler(({ request, response }) => response.success({ a: request.cookies.a })))
+  test('kfg, zod 3 and zod 4 schemas validate and type the cookies', async () => {
+    const app = makeApp({},
+      new Method({ path: '/kfg' }).cookies(c.object({ a: c.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a })),
+      new Method({ path: '/zod3' }).cookies(z.object({ a: z.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a })),
+      new Method({ path: '/zod4' }).cookies(z4.object({ a: z4.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a }))
+    )
     await listen(app)
-    expect((await call(app, '/tsh', 'a=b; other=1')).body).toEqual({ a: 'b' })
-    const failed = await call(app, '/tsh', 'other=SECRETVALUE')
-    expect(failed.getStatus()).toBe(422)
-    expect(JSON.stringify(failed.body)).not.toContain('SECRETVALUE')
-    expect((failed.body as { details: { issues: { code: string }[] } }).details.issues[0]?.code).toBeString()
+    for (const path of ['/kfg', '/zod3', '/zod4']) {
+      expect((await call(app, path, 'a=b; other=1')).body).toEqual({ a: 'b' })
+      const failed = await call(app, path, 'other=SECRETVALUE')
+      expect(failed.getStatus()).toBe(422)
+      expect(JSON.stringify(failed.body)).not.toContain('SECRETVALUE')
+      const { issues } = (failed.body as { details: { issues: { path: string[], code: string }[] } }).details
+      expect(issues).toHaveLength(1)
+      expect(Object.keys(issues[0]!).sort()).toEqual(['code', 'path'])
+      expect(issues[0]!.path).toEqual(['a'])
+      expect(issues[0]!.code).toBeString()
+    }
   })
 })

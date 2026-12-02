@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/auth",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "Authentication for AsterFlow: bearer JWT, API-key and custom strategies with typed request.user and route guards.",
   "keywords": [
     "asterflow",
@@ -37,18 +37,17 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/cookie": "workspace:../cookie",
-    "@asterflow/jwt": "workspace:../jwt",
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/request": "workspace:../../packages/request",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/cookie": "workspace:*",
+    "@asterflow/jwt": "workspace:*",
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
   },
   "peerDependencies": {
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "@asterflow/adapter": "workspace:../../packages/adapter",
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

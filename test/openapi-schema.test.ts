@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { t } from '@caeljs/tsh'
+import { c } from 'kfg'
 import { z } from 'zod'
-import { z as z4 } from 'zod/v4'
+import { z as bundled4 } from 'zod/v4'
+import { z as z4 } from 'zod4'
 import { SchemaConverter } from '../plugins/openapi/src/controllers/SchemaConverter'
 import type { JsonSchema } from '../plugins/openapi/src/types/openapi'
 
@@ -32,7 +33,7 @@ describe('SchemaConverter: zod v3 primitives', () => {
       type: 'string',
       allOf: [{ pattern: '^a\\.b' }, { pattern: '\\(x\\)$' }, { pattern: '\\[y\\]' }]
     })
-    // Checks sem equivalente em JSON Schema são ignorados.
+    // Checks without an equivalent in JSON Schema are ignored.
     for (const schema of [z.string().cuid(), z.string().cuid2(), z.string().ulid(), z.string().emoji(), z.string().nanoid()]) {
       expect(convert(schema)).toEqual({ type: 'string' })
     }
@@ -46,7 +47,6 @@ describe('SchemaConverter: zod v3 primitives', () => {
         const regex = new RegExp(pattern, 'u')
         expect(regex.test(`${literal}${literal}`)).toBe(true)
       }
-      expect(new RegExp(convert(Object.assign(t.string(), { _contains: literal })).pattern as string, 'u').test(literal)).toBe(true)
     }
     expect(SchemaConverter.escapeRegex('a-b/c')).toBe('a-b/c')
   })
@@ -95,7 +95,6 @@ describe('SchemaConverter: zod v3 primitives', () => {
   test('empty enums accept nothing and warn', () => {
     const converter = new SchemaConverter()
     expect(converter.convert(z.nativeEnum({}))).toEqual({ not: {} })
-    expect(converter.convert(Object.assign(t.enum(['a']), { _values: [] }))).toEqual({ not: {} })
     expect(converter.warnings).toEqual(['Empty enum documented as `{ not: {} }` (accepts no value)'])
     expect(SchemaConverter.enumSchema([])).toEqual({ not: {} })
   })
@@ -196,44 +195,180 @@ describe('SchemaConverter: zod v3 composites', () => {
   })
 })
 
-describe('SchemaConverter: tsh', () => {
+describe.each([['zod 4', z4], ['zod/v4 of zod 3.25', bundled4 as unknown as typeof z4]])('SchemaConverter: %s', (_name, v4) => {
   test('strings', () => {
-    expect(convert(t.string().min(1).max(5).email())).toEqual({ type: 'string', minLength: 1, maxLength: 5, format: 'email' })
-    expect(convert(t.string().url())).toEqual({ type: 'string', format: 'uri' })
-    expect(convert(t.string().uuid())).toEqual({ type: 'string', format: 'uuid' })
-    expect(convert(Object.assign(t.string(), { _isoDate: true }))).toEqual({ type: 'string', format: 'date-time' })
-    expect(convert(Object.assign(t.string(), { _ipAddress: true }))).toEqual({ type: 'string', anyOf: [{ format: 'ipv4' }, { format: 'ipv6' }] })
-    expect(convert(Object.assign(t.string(), { _startsWith: 'a.', _endsWith: '$', _contains: 'x' }))).toEqual({
-      type: 'string', allOf: [{ pattern: '^a\\.' }, { pattern: '\\$$' }, { pattern: 'x' }]
+    expect(convert(v4.email())).toEqual({ type: 'string', format: 'email' })
+    expect(convert(v4.string().email().min(3))).toEqual({ type: 'string', format: 'email', minLength: 3 })
+    expect(convert(v4.url())).toEqual({ type: 'string', format: 'uri' })
+    expect(convert(v4.uuid())).toEqual({ type: 'string', format: 'uuid' })
+    expect(convert(v4.guid())).toEqual({ type: 'string', format: 'uuid' })
+    expect(convert(v4.iso.datetime())).toEqual({ type: 'string', format: 'date-time' })
+    expect(convert(v4.iso.date())).toEqual({ type: 'string', format: 'date' })
+    expect(convert(v4.ipv4())).toEqual({ type: 'string', format: 'ipv4' })
+    expect(convert(v4.ipv6())).toEqual({ type: 'string', format: 'ipv6' })
+    expect(convert(v4.base64())).toEqual({ type: 'string', contentEncoding: 'base64' })
+    expect(convert(v4.string().length(3))).toEqual({ type: 'string', minLength: 3, maxLength: 3 })
+    expect(convert(v4.string().min(1).max(5).regex(/^a+$/))).toEqual({ type: 'string', minLength: 1, maxLength: 5, pattern: '^a+$' })
+    expect(convert(v4.string().startsWith('a.b').endsWith('(x)').includes('[y]'))).toEqual({
+      type: 'string', allOf: [{ pattern: '^a\\.b' }, { pattern: '\\(x\\)$' }, { pattern: '\\[y\\]' }]
     })
+    expect(convert(v4.string().trim())).toEqual({ type: 'string' })
+    expect(convert(v4.cuid2())).toEqual({ type: 'string' })
+    expect(convert(v4.templateLiteral(['v', v4.number().int()])).type).toBe('string')
+    expect(convert(v4.file())).toEqual({ type: 'string', contentMediaType: 'application/octet-stream' })
   })
 
-  test('numbers, booleans and enums', () => {
-    expect(convert(t.number().int().min(1).max(9))).toEqual({ type: 'integer', minimum: 1, maximum: 9 })
-    expect(convert(Object.assign(t.number(), { _multipleOf: 3 }))).toEqual({ type: 'number', multipleOf: 3 })
-    expect(convert(t.boolean())).toEqual({ type: 'boolean' })
-    expect(convert(t.enum(['a', 'b']))).toEqual({ type: 'string', enum: ['a', 'b'] })
-    expect(convert(t.any())).toEqual({})
+  test('numbers and scalars', () => {
+    expect(convert(v4.number().gt(0).lte(10).multipleOf(2))).toEqual({ type: 'number', exclusiveMinimum: 0, maximum: 10, multipleOf: 2 })
+    expect(convert(v4.int().min(1))).toEqual({ type: 'integer', minimum: 1 })
+    expect(convert(v4.number().int())).toEqual({ type: 'integer' })
+    expect(convert(v4.float32())).toEqual({ type: 'number' })
+    expect(convert(v4.bigint())).toEqual({ type: 'integer', format: 'int64' })
+    expect(convert(v4.boolean())).toEqual({ type: 'boolean' })
+    expect(convert(v4.date())).toEqual({ type: 'string', format: 'date-time' })
+    expect(convert(v4.null())).toEqual({ type: 'null' })
+    expect(convert(v4.undefined())).toEqual({ not: {} })
+    expect(convert(v4.never())).toEqual({ not: {} })
+    for (const schema of [v4.any(), v4.unknown(), v4.void()]) expect(convert(schema)).toEqual({})
   })
 
-  test('arrays', () => {
-    expect(convert(t.array(t.string()).min(1).max(3))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3 })
-    expect(convert(Object.assign(t.array(t.string()), { _nonEmpty: true }))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 1 })
-    expect(convert(Object.assign(t.array(t.string()), { _exactLength: 2 }))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 })
+  test('literals and enums', () => {
+    expect(convert(v4.literal('a'))).toEqual({ type: 'string', const: 'a' })
+    expect(convert(v4.literal(['a', 2]))).toEqual({ type: ['string', 'number'], enum: ['a', 2] })
+    expect(convert(v4.literal(['a', null]))).toEqual({ anyOf: [{ type: 'string', const: 'a' }, { type: 'null' }] })
+    expect(convert(v4.literal(undefined))).toEqual({ not: {} })
+    expect(convert(v4.enum(['a', 'b']))).toEqual({ type: 'string', enum: ['a', 'b'] })
+    expect(convert(v4.enum(Numeric))).toEqual({ type: 'number', enum: [1, 2] })
   })
 
-  test('objects, records, unions and wrappers', () => {
-    expect(convert(t.object({ a: t.string(), b: t.number().optional(), c: t.string().default('x') }))).toEqual({
+  test('objects, records and collections', () => {
+    expect(convert(v4.object({ a: v4.string(), b: v4.number().optional(), c: v4.string().default('x') }))).toEqual({
       type: 'object',
       properties: { a: { type: 'string' }, b: { type: 'number' }, c: { type: 'string', default: 'x' } },
       required: ['a']
     })
-    expect(convert(t.object({ a: t.string() }).partial())).toEqual({ type: 'object', properties: { a: { type: 'string' } } })
-    expect(convert(t.record(t.string(), t.number()))).toEqual({ type: 'object', additionalProperties: { type: 'number' } })
-    expect(convert(t.union([t.string(), t.number()]))).toEqual({ anyOf: [{ type: 'string' }, { type: 'number' }] })
-    expect(convert(t.string().nullable())).toEqual({ type: ['string', 'null'] })
-    expect(convert(t.enum(['a']).nullable())).toEqual({ anyOf: [{ type: 'string', enum: ['a'] }, { type: 'null' }] })
-    expect(convert(t.object({}).nullable())).toEqual({ type: ['object', 'null'], properties: {} })
+    expect(convert(v4.strictObject({ a: v4.string() }))).toEqual({ type: 'object', properties: { a: { type: 'string' } }, required: ['a'], additionalProperties: false })
+    expect(convert(v4.looseObject({}))).toEqual({ type: 'object', properties: {}, additionalProperties: {} })
+    expect(convert(v4.object({}).catchall(v4.number()))).toEqual({ type: 'object', properties: {}, additionalProperties: { type: 'number' } })
+    expect(convert(v4.record(v4.string(), v4.number()))).toEqual({ type: 'object', additionalProperties: { type: 'number' } })
+    expect(convert(v4.record(v4.enum(['a', 'b']), v4.number()))).toEqual({ type: 'object', additionalProperties: { type: 'number' }, propertyNames: { type: 'string', enum: ['a', 'b'] } })
+    expect(convert(v4.array(v4.string()).min(1).max(3))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3 })
+    expect(convert(v4.array(v4.string()).length(2))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 })
+    for (const [schema, minItems] of [
+      [v4.tuple([v4.string(), v4.number().optional()]), 1],
+      [v4.tuple([v4.string().optional(), v4.number()]), 2],
+      [v4.tuple([v4.string(), v4.number().default(1)], v4.string()), 1],
+      [v4.tuple([v4.string().optional()]), 0]
+    ] as const) {
+      expect(convert(schema).minItems).toBe(minItems)
+      // zod/v4 of zod 3.25 refuses `[]` even when every item is optional.
+      if (minItems > 0 || v4 === z4) expect(schema.safeParse(['a', 1].slice(0, minItems)).success).toBe(true)
+    }
+    // zod 3 refuses `['a']` here.
+    expect(convert(z.tuple([z.string(), z.number().optional()])).minItems).toBe(2)
+    expect(convert(v4.tuple([v4.string()], v4.number()))).toEqual({ type: 'array', prefixItems: [{ type: 'string' }], items: { type: 'number' }, minItems: 1 })
+    expect(convert(v4.set(v4.string()).size(2))).toEqual({ type: 'array', uniqueItems: true, items: { type: 'string' }, minItems: 2, maxItems: 2 })
+    expect(convert(v4.map(v4.string(), v4.number())).type).toBe('array')
+  })
+
+  test('unions, wrappers, transforms and descriptions', () => {
+    expect(convert(v4.union([v4.string(), v4.number()]))).toEqual({ anyOf: [{ type: 'string' }, { type: 'number' }] })
+    expect(convert(v4.discriminatedUnion('k', [v4.object({ k: v4.literal('a') }), v4.object({ k: v4.literal('b') })])).oneOf).toHaveLength(2)
+    expect(convert(v4.intersection(v4.object({}), v4.object({})))).toEqual({ allOf: [{ type: 'object', properties: {} }, { type: 'object', properties: {} }] })
+    expect(convert(v4.string().nullable())).toEqual({ type: ['string', 'null'] })
+    for (const schema of [v4.string().optional(), v4.string().readonly(), v4.string().catch('x'), v4.string().brand('Id'), v4.nonoptional(v4.string().optional()), v4.promise(v4.string())]) {
+      expect(convert(schema)).toEqual({ type: 'string' })
+    }
+    expect(convert(v4.string().refine((value) => value.length > 0))).toEqual({ type: 'string' })
+    expect(convert(v4.string().transform((value) => value.length))).toEqual({ type: 'string' })
+    expect(convert(v4.preprocess((value) => value, v4.number()))).toEqual({ type: 'number' })
+    expect(convert(v4.transform((value) => value))).toEqual({})
+    expect(convert(v4.prefault(v4.string(), 'x'))).toEqual({ type: 'string', default: 'x' })
+    expect(convert(v4.string().describe('Name'))).toEqual({ type: 'string', description: 'Name' })
+  })
+
+  test('recursive objects (getters, without z.lazy) become a component', () => {
+    const Node = v4.object({ name: v4.string(), get children() { return v4.array(Node) } })
+    const components: Record<string, JsonSchema> = {}
+    const converter = new SchemaConverter({ components })
+    expect(converter.convert(Node)).toEqual({ $ref: '#/components/schemas/Lazy1' })
+    expect(converter.convert(Node)).toEqual({ $ref: '#/components/schemas/Lazy1' })
+    expect(components).toEqual({
+      Lazy1: {
+        type: 'object',
+        properties: { name: { type: 'string' }, children: { type: 'array', items: { $ref: '#/components/schemas/Lazy1' } } },
+        required: ['name', 'children']
+      }
+    })
+    expect(convert(v4.lazy(() => v4.string()))).toEqual({ type: 'string' })
+  })
+
+  test('isRequired, including schemas that throw on undefined', () => {
+    const converter = new SchemaConverter()
+    const trim = (value: unknown) => (value as string).trim()
+    expect(converter.isRequired(v4.string())).toBe(true)
+    expect(converter.isRequired(v4.string().optional())).toBe(false)
+    expect(converter.isRequired(v4.string().default('x'))).toBe(false)
+    expect(converter.isRequired(v4.string().optional().transform(async (value) => value))).toBe(false)
+    expect(converter.isRequired(v4.preprocess(trim, v4.string().optional()))).toBe(false)
+  })
+
+  test('types without a JSON form are reported', () => {
+    const converter = new SchemaConverter()
+    expect(converter.convert(v4.symbol())).toEqual({})
+    expect(converter.convert(v4.custom())).toEqual({})
+    expect(converter.warnings).toEqual(['Unsupported zod type: ZodSymbol', 'Unsupported zod type: ZodCustom'])
+  })
+})
+
+describe('SchemaConverter: c (kfg)', () => {
+  test('keeps the JSON Schema keywords and drops the kfg metadata', () => {
+    expect(convert(c.string({ minLength: 1, maxLength: 5, description: 'Name', refines: [() => true], custom_error: 'no', important: true, prop: 'NAME' }))).toEqual({ type: 'string', minLength: 1, maxLength: 5, description: 'Name' })
+    expect(convert(c.email())).toEqual({ type: 'string', format: 'email' })
+    expect(convert(c.date())).toEqual({ type: 'string', format: 'date-time' })
+    expect(convert(c.number({ minimum: 1, multipleOf: 2 }))).toEqual({ type: 'number', minimum: 1, multipleOf: 2 })
+    expect(convert(c.random({ max: 5 }))).toEqual({ type: 'number' })
+    expect(convert(c.createms())).toEqual({ type: 'number' })
+    expect(convert(c.boolean())).toEqual({ type: 'boolean' })
+    expect(convert(c.any())).toEqual({})
+  })
+
+  test('objects: optional and defaulted properties are not required', () => {
+    expect(convert(c.object({ a: c.string(), b: c.optional(c.number()), port: c.port({ default: 80 }) }, { additionalProperties: false }))).toEqual({
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'number' }, port: { type: 'number', minimum: 0, maximum: 65535, default: 80 } },
+      required: ['a'],
+      additionalProperties: false
+    })
+    expect(convert(c.object({ b: c.optional(c.number()) }))).toEqual({ type: 'object', properties: { b: { type: 'number' } } })
+  })
+
+  test('enums, arrays and records', () => {
+    expect(convert(c.enum(['a', 'b']))).toEqual({ type: 'string', enum: ['a', 'b'] })
+    expect(convert(c.array(c.string(), { minItems: 1 }))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 1 })
+    expect(convert(c.record(c.string(), c.number()))).toEqual({ type: 'object', additionalProperties: { type: 'number' } })
+    expect(convert(c.record(c.string({ pattern: '^x-' }), c.number()))).toEqual({ type: 'object', patternProperties: { '^x-': { type: 'number' } } })
+  })
+
+  test('TypeBox schemas nested in a c schema', () => {
+    const kind = Symbol.for('TypeBox.Kind')
+    const nested = (schema: Record<string, unknown>) => convert({ [kind]: 'Any', ...schema })
+    expect(nested({ type: 'Date' })).toEqual({ type: 'string', format: 'date-time' })
+    expect(nested({ type: 'bigint' })).toEqual({ type: 'integer', format: 'int64' })
+    expect(nested({ type: 'array', items: [{ type: 'string' }] })).toEqual({ type: 'array', prefixItems: [{ type: 'string' }], items: false })
+    expect(nested({ anyOf: [{ type: 'string' }, { type: 'null' }] })).toEqual({ anyOf: [{ type: 'string' }, { type: 'null' }] })
+    expect(nested({ allOf: [{ type: 'string' }], not: { const: 'x' } })).toEqual({ allOf: [{ type: 'string' }], not: { const: 'x' } })
+    expect(nested({ type: 'object', additionalProperties: { type: 'string' } })).toEqual({ type: 'object', additionalProperties: { type: 'string' } })
+  })
+
+  test('does not change the schema and isRequired follows its default', () => {
+    const schema = c.object({ a: c.string({ default: 'x' }) })
+    const before = JSON.stringify(schema)
+    convert(schema)
+    expect(JSON.stringify(schema)).toBe(before)
+    const converter = new SchemaConverter()
+    expect(converter.isRequired(c.string())).toBe(true)
+    expect(converter.isRequired(c.string({ default: 'x' }))).toBe(false)
   })
 })
 
@@ -243,18 +378,14 @@ describe('SchemaConverter: misc', () => {
     expect(converter.convert(z.function())).toEqual({})
     expect(converter.convert(z.symbol())).toEqual({})
     expect(converter.convert(z.literal(Symbol.for('x')))).toEqual({})
-    expect(converter.convert(z4.string())).toEqual({})
     expect(converter.convert({})).toEqual({})
     expect(converter.convert(null)).toEqual({})
-    expect(converter.convert(Object.assign(t.string(), { _type: 'custom' }))).toEqual({})
     expect(converter.convert({})).toEqual({})
     expect(converter.warnings).toEqual([
       'Unsupported zod type: ZodFunction',
       'Unsupported zod type: ZodSymbol',
       'Unsupported literal type: symbol',
-      'zod v4 schemas are not supported natively; pass `convertSchema` (e.g. z.toJSONSchema)',
-      'Unknown schema type',
-      'Unsupported tsh type: custom'
+      'Unknown schema type; pass `convertSchema` to document it'
     ])
   })
 
@@ -272,9 +403,6 @@ describe('SchemaConverter: misc', () => {
     expect(converter.isRequired(z.string())).toBe(true)
     expect(converter.isRequired(z.string().optional())).toBe(false)
     expect(converter.isRequired(z.string().default('x'))).toBe(false)
-    expect(converter.isRequired(t.string())).toBe(true)
-    expect(converter.isRequired(t.string().optional())).toBe(false)
-    expect(converter.isRequired(t.string().default('x'))).toBe(false)
     expect(converter.isRequired({})).toBe(true)
     expect(converter.isRequired(null)).toBe(true)
     expect(converter.warnings).toEqual([])
@@ -284,7 +412,7 @@ describe('SchemaConverter: misc', () => {
     const converter = new SchemaConverter()
     const trim = (value: unknown) => (value as string).trim()
     const asyncRefine = z.string().refine(async () => true)
-    // Lança sincronamente em `safeParse(undefined)`: cai na análise estrutural.
+    // Throws synchronously in `safeParse(undefined)`: the shape decides.
     expect(() => z.preprocess(trim, z.string()).safeParse(undefined)).toThrow()
     expect(() => asyncRefine.safeParse('x')).toThrow('Async')
 
@@ -295,9 +423,7 @@ describe('SchemaConverter: misc', () => {
     expect(converter.isRequired(z.string().optional().transform(async (value) => value))).toBe(false)
     expect(converter.isRequired(z.string().default('x').pipe(z.string().refine(async () => true)))).toBe(false)
     expect(converter.isRequired(z.string().catch('x').refine(async () => true))).toBe(false)
-    expect(converter.isRequired(Object.assign(t.string().optional(), { safeParse: () => { throw new Error('x') } }))).toBe(false)
-    expect(converter.isRequired(Object.assign(t.string(), { safeParse: () => { throw new Error('x') } }))).toBe(true)
-    expect(converter.isRequired({ safeParse: () => { throw new Error('x') } })).toBe(true)
+    expect(converter.isRequired(z.preprocess(trim, z.string()))).toBe(true)
     expect(converter.warnings).toEqual(['Could not determine whether a schema is optional (it threw on `undefined`); assumed required'])
 
     const object = z.object({ a: z.preprocess(trim, z.string()), b: z.string().refine(async () => true).optional() })
@@ -311,12 +437,12 @@ describe('SchemaConverter: misc', () => {
     })
   })
 
-  test('isSchemaLike and helpers', () => {
-    expect(SchemaConverter.isSchemaLike(z.string())).toBe(true)
-    expect(SchemaConverter.isSchemaLike(z4.string())).toBe(true)
-    expect(SchemaConverter.isSchemaLike(t.string())).toBe(true)
-    expect(SchemaConverter.isSchemaLike({ type: 'string' })).toBe(false)
-    expect(SchemaConverter.isSchemaLike('x')).toBe(false)
+  test('isSchema and helpers', () => {
+    expect(SchemaConverter.isSchema(z.string())).toBe(true)
+    expect(SchemaConverter.isSchema(z4.string())).toBe(true)
+    expect(SchemaConverter.isSchema(c.string())).toBe(true)
+    expect(SchemaConverter.isSchema({ type: 'string' })).toBe(false)
+    expect(SchemaConverter.isSchema('x')).toBe(false)
     expect(SchemaConverter.escapeRegex('a.b*c/')).toBe('a\\.b\\*c/')
     expect(SchemaConverter.enumSchema([1, 'a'])).toEqual({ type: ['number', 'string'], enum: [1, 'a'] })
   })
@@ -335,20 +461,19 @@ describe('SchemaConverter: defaults and user callbacks', () => {
     expect(SchemaConverter.jsonDefault(new Set([1, 2n]))).toEqual({ value: [1, 2] })
     expect(SchemaConverter.jsonDefault(new Map([['k', new Date(0)]]))).toEqual({ value: [['k', '1970-01-01T00:00:00.000Z']] })
     expect(SchemaConverter.jsonDefault({ a: [1, 'x', true, null], b: Object.create(null) as object })).toEqual({ value: { a: [1, 'x', true, null], b: {} } })
-    // O mesmo objeto em dois lugares não é ciclo.
+    // The same object in two places is not a cycle.
     expect(SchemaConverter.jsonDefault([shared, shared])).toEqual({ value: [{ a: 1 }, { a: 1 }] })
     for (const value of [() => 1, Symbol('s'), undefined, Number.NaN, Infinity, new Point(), cycle, { f: () => 1 }]) {
       expect(SchemaConverter.jsonDefault(value)).toBeUndefined()
     }
   })
 
-  test('bigint, Date and unserializable defaults (zod and tsh)', () => {
+  test('bigint, Date and unserializable defaults', () => {
     const converter = new SchemaConverter()
     expect(converter.convert(z.bigint().default(1n))).toEqual({ type: 'integer', format: 'int64', default: 1 })
     expect(converter.convert(z.date().default(new Date(0)))).toEqual({ type: 'string', format: 'date-time', default: '1970-01-01T00:00:00.000Z' })
     expect(converter.convert(z.any().default(() => () => 1))).toEqual({})
-    expect(converter.convert(Object.assign(t.number(), { _default: 5n }))).toEqual({ type: 'number', default: 5 })
-    expect(converter.convert(Object.assign(t.string(), { _default: Symbol('x') }))).toEqual({ type: 'string' })
+    expect(converter.convert(c.object({ a: c.string() }, { default: { a: 'x' } }))).toMatchObject({ default: { a: 'x' } })
     expect(converter.warnings).toEqual([
       'A default value has no JSON representation (function, symbol, class instance, NaN or cycle); `default` was omitted'
     ])

@@ -1,31 +1,15 @@
 import type { AsterRequest } from '@asterflow/request'
-import { AuthErrorCodes, type AuthUser } from '../types/auth'
-import { AuthResult, type AuthOutcome } from './AuthResult'
+import { AuthErrorCodes } from './authErrorCodes'
+import type { AuthUser } from '../types/auth'
+import { AuthError } from './AuthError'
+import { AuthResult } from './AuthResult'
+import type { AuthOutcome } from '../types/result'
+import type { ApiKeyStrategyOptions } from '../types/strategy'
 import { AuthSecret } from './AuthSecret'
 import { AuthStrategy } from './AuthStrategy'
 import { AuthTokenSource } from './AuthTokenSource'
 
-export interface ApiKeyStrategyOptions<User> {
-  /** Nome da estratégia (padrão `'apiKey'`). */
-  name?: string
-  /** Esquema anunciado no `WWW-Authenticate` (padrão `'ApiKey'`). */
-  scheme?: string
-  /** Header lido (padrão `'x-api-key'`; `false` desliga). */
-  header?: string | false
-  /** Parâmetro de query (padrão `false`: desligado, a chave não deve ir na URL). */
-  query?: string | false
-  /** Fontes explícitas; quando informadas, `header`/`query` são ignorados. */
-  sources?: readonly AuthTokenSource[]
-  /** Chaves estáticas → usuário, comparadas em tempo constante (sem saída antecipada). */
-  keys?: Readonly<Record<string, User>>
-  /**
-   * Validação dinâmica (banco, cache): `undefined`/`false` rejeita (401).
-   * Exceção é falha de infraestrutura: 503 com `Retry-After` e log de erro.
-   */
-  validate?(key: string, request: AsterRequest): User | undefined | false | Promise<User | undefined | false>
-}
-
-/** API key por header (ou query, se habilitado). */
+/** API key by header (or query, if enabled). */
 export class ApiKeyStrategy<User = AuthUser> extends AuthStrategy<User> {
   readonly name: string
   readonly scheme: string
@@ -50,14 +34,14 @@ export class ApiKeyStrategy<User = AuthUser> extends AuthStrategy<User> {
     if (typeof key !== 'string') return key
 
     const index = this.#secrets.indexOf(key)
-    if (index !== -1) return AuthResult.success(this.#users[index]!)
+    if (index !== -1) return AuthResult.fromUser<User>(this.#users[index])
     if (!this.#validate) return AuthResult.fail(AuthErrorCodes.TOKEN_INVALID)
 
     try {
-      const user = await this.#validate(key, request)
-      return user === undefined || user === false ? AuthResult.fail(AuthErrorCodes.TOKEN_INVALID) : AuthResult.success(user)
+      return AuthResult.fromUser<User>(await this.#validate(key, request))
     } catch (error) {
-      return AuthResult.fail(AuthErrorCodes.UNAVAILABLE, error)
+      // An `AuthError` is a deliberate answer; anything else is the infrastructure behind `validate()`.
+      return error instanceof AuthError ? AuthResult.fromError(error) : AuthResult.fail(AuthErrorCodes.UNAVAILABLE, error)
     }
   }
 

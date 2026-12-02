@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/http-proxy",
-  "version": "2.2.0",
+  "version": "3.0.0-beta.0",
   "description": "HTTP reverse proxy for AsterFlow: forward routes to upstream servers with streaming, header rewriting and timeouts.",
   "keywords": [
     "asterflow",
@@ -37,13 +37,16 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/adapter": "workspace:../../packages/adapter",
-    "@asterflow/plugin": "workspace:../../packages/plugin",
-    "@asterflow/request": "workspace:../../packages/request",
-    "@asterflow/response": "workspace:../../packages/response",
-    "@asterflow/router": "workspace:../../packages/router"
+    "@asterflow/adapter": "workspace:*",
+    "@asterflow/plugin": "workspace:*",
+    "@asterflow/request": "workspace:*",
+    "@asterflow/response": "workspace:*",
+    "@asterflow/router": "workspace:*"
+  },
+  "peerDependencies": {
+    "asterflow": "workspace:*"
   },
   "devDependencies": {
-    "asterflow": "workspace:../../core"
+    "asterflow": "workspace:*"
   }
 }

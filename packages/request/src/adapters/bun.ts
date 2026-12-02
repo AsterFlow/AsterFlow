@@ -1,119 +1,98 @@
-import type { Runtime } from '@asterflow/adapter'
-import type { Server } from 'bun'
+import type { Runtime } from '../types/runtime'
+import { BodyAbortedError, BodyReadError, BodyTooLargeError } from '../controllers/BodyReadError'
 import { Request as AsterRequest } from '../controllers/Request'
-import type { BaseBodyOptions, RequestAbstract } from '../types/request'
-import { BodyLimit, BodyTooLargeError } from '../utils/BodyLimit'
+import type { BaseBodyOptions, BunServerAddress, RequestAbstract } from '../types/request'
+import { BodyLimit, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
+import { BodyParser } from '../utils/BodyParser'
+import { startBodyTimeout } from '../utils/BodyTimeout'
+import { HeaderMap } from '../utils/headers'
 import { IncomingBody } from '../utils/IncomingBody'
-
-function parseText(text: string): unknown {
-  if (!text) return {}
-  try {
-    return JSON.parse(text)
-  } catch {
-    return text
-  }
-}
+import { requestTarget } from '../utils/RequestTarget'
 
 /**
- * Creates an AsterFlow request adapter for Bun runtime
- * @param request - Native Bun Request object
- * @returns AsterRequest instance adapted for Bun
- * @throws Error if request is null or undefined
+ * `AsterRequest` over a Fetch `Request` (Bun).
+ *
+ * @param request - Native request.
+ * @param Ctor - Request class of the app (with mixins); default `Request`.
+ * @param server - The `Bun.Server` that received the request; without it `getIp()` is `undefined`.
  */
-/**
- * `Ctor`: classe efetiva de `Request` no app (mixins); padrão `Request`.
- * `server`: o `Bun.Server` que recebeu o pedido; sem ele `getIp()` devolve `undefined`.
- */
-export function createBunRequest(request: Request, Ctor: typeof AsterRequest = AsterRequest, server?: Server<unknown>): AsterRequest<Runtime.Bun> {
-  if (!request) {
-    throw new Error('[BunAdapter] Request object is required')
-  }
+export function createBunRequest(request: Request, Ctor: typeof AsterRequest = AsterRequest, server?: BunServerAddress): AsterRequest<Runtime.Bun> {
+  if (!request) throw new Error('[BunAdapter] Request object is required')
 
-  let cachedBody: unknown = undefined
-  let bodyRead = false
-  // Com `maxBodyBytes`, o corpo original é lido direto (sem `clone()`, que
-  // deixaria o outro ramo bufferizando o upload inteiro) e os bytes ficam
-  // aqui para `getBodyStream()` reentregar.
   let bytes: Promise<Uint8Array> | undefined
   let size: number | undefined
+  let claimed = false
 
-  const fail = (error: unknown): never => {
-    if (BodyTooLargeError.is(error)) throw error
-    throw new Error(`[BunAdapter] Failed to read request body: ${error instanceof Error ? error.message : String(error)}`)
-  }
-
-  const readLimited = (limit: number): Promise<string> => {
-    bytes ??= (async () => {
-      if (!request.body) return new Uint8Array()
-      if (request.bodyUsed) throw new Error('Body already used')
-      return BodyLimit.bytes(request.body, limit, instance.getDrainOptions())
-    })()
-    return bytes.then((value) => {
+  const readBytes = async (limit: number): Promise<Uint8Array> => {
+    const declared = instance.getHeader('content-length')
+    BodyLimit.checkDeclared(declared, limit)
+    let stopTimeout!: () => void
+    const expired = new Promise<never>((_, reject) => { stopTimeout = startBodyTimeout(instance.bodyTimeoutMs, reject) })
+    try {
+      // `request.body` materializes a `ReadableStream`, which is slow: it is only needed to
+      // count the bytes of a body whose length was not declared.
+      const read = declared !== undefined || limit === Infinity
+        ? request.arrayBuffer().then((buffer) => new Uint8Array(buffer))
+        : request.body ? BodyLimit.bytes(request.body, limit, instance.getDrainOptions()) : Promise.resolve(new Uint8Array())
+      const value = await Promise.race([read, expired])
+      // Only a hand-made `Request` can carry more than it declares.
+      if (value.byteLength > limit) throw new BodyTooLargeError(limit)
       size = value.byteLength
-      return new TextDecoder().decode(value)
-    }, fail)
+      return value
+    } catch (err) {
+      throw BodyReadError.is(err) ? err : new BodyAbortedError(err)
+    } finally {
+      stopTimeout()
+    }
   }
 
   const functions: RequestAbstract = {
     async getBody(options?: BaseBodyOptions): Promise<unknown> {
-      if (bodyRead) return cachedBody
-
-      // Sem limite: lê um clone (o original segue legível) como texto, uma
-      // vez só. Um corpo não-JSON resolve como texto, e o vazio vira `{}`.
-      const limit = options?.limit ?? instance.maxBodyBytes
-      BodyLimit.checkDeclared(request.headers.get('content-length') ?? undefined, limit)
-      let text: string
-      if (limit !== undefined) {
-        text = await readLimited(limit)
-      } else {
-        try {
-          text = await request.clone().text().catch(() => '')
-        } catch (error) {
-          // `clone()` lança quando o corpo original já foi consumido.
-          return fail(error)
-        }
+      const method = request.method
+      // Fetch forbids a body on GET/HEAD: nothing to read.
+      if (method === 'GET' || method === 'HEAD' || instance.getHeader('content-length') === '0') {
+        size = 0
+        return {}
       }
-
-      size ??= Buffer.byteLength(text)
-      cachedBody = parseText(text)
-      bodyRead = true
-      return cachedBody
+      if (claimed) throw new Error('The request body was already taken by getBodyStream(); call getBody() before it')
+      if (!bytes && request.bodyUsed) return {}
+      bytes ??= readBytes(options?.limit ?? instance.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
+      return BodyParser.parse(await bytes, instance.getHeader('content-type'))
     },
 
     getBodySize: () => size,
 
-    // Sem limite, `getBody()` lê um clone: o corpo original segue disponível.
-    getBodyStream: () => bytes ? IncomingBody.fromBuffer(bytes) : request.bodyUsed ? null : request.body,
+    getBodyStream() {
+      if (bytes) return IncomingBody.fromBuffer(bytes)
+      if (claimed || request.bodyUsed || !request.body) return null
+      claimed = true
+      return request.body
+    },
 
     getIp: () => server?.requestIP(request)?.address,
 
     getProtocol: () => request.url.startsWith('https:') ? 'https' : 'http',
 
-    // Nativo do Bun: aborta quando o cliente desconecta.
+    // Native to Bun: aborts when the client disconnects.
     getSignal: () => request.signal,
 
+    // `toJSON()` (native, already lowercase) returns `set-cookie` as an array: joined with `', '`
+    // like `HeaderMap.flatten` does on Node. It is a Bun extension: the standard `Headers` of
+    // other runtimes goes through `HeaderMap.fromFetch`.
     getHeaders(): Record<string, string> {
-      const headers: Record<string, string> = {}
-
-      request.headers.forEach((value, key) => {
-        headers[key.toLowerCase()] = value
-      })
-
+      if (typeof request.headers.toJSON !== 'function') return HeaderMap.fromFetch(request.headers)
+      const json = request.headers.toJSON()
+      const cookies = json['set-cookie']
+      if (cookies === undefined) return json
+      const headers: Record<string, string> = json
+      headers['set-cookie'] = cookies.join(', ')
       return headers
     },
 
-    getPathname(): string {
-      try {
-        const url = new URL(request.url)
-        return url.pathname + url.search
-      } catch {
-        return request.url || '/'
-      }
-    },
+    getPathname: () => requestTarget(request.url),
 
-    getMethod(): string {
-      return (request.method || 'GET').toUpperCase()
-    }
+    // The Fetch `Request` already normalizes the method to uppercase.
+    getMethod: () => request.method || 'GET'
   }
 
   const instance = new Ctor<Runtime.Bun>(request, functions)

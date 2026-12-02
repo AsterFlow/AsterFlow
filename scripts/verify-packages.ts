@@ -1,52 +1,43 @@
-// Valida os pacotes publicados em `publish/` com publint e Are The Types Wrong.
-// Uso: bun run scripts/verify-packages.ts (rode `bun run build` antes).
-
+/**
+ * Checks the built packages in `publish/` the way npm users will load them:
+ * publint for all of them and Are The Types Wrong for the libraries. The commands
+ * need their dependencies installed, so `smoke-packages.ts` runs them.
+ *
+ * Usage: `bun run build && bun run scripts/verify-packages.ts`
+ */
 import { execFileSync } from 'child_process'
-import { existsSync, readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
-import { publishDir, readPublishedPackages, repoRoot } from './utils'
+import { isCommandOnly, readPublishedPackages, repoRoot, type PublishedPackage } from './utils'
 
-if (!existsSync(publishDir)) {
-  console.error('publish/ não encontrado. Rode `bun run build` antes.')
+const packages = readPublishedPackages().sort((a, b) => a.manifest.name.localeCompare(b.manifest.name))
+if (packages.length === 0) {
+  console.error('publish/ has no packages. Run "bun run build" first.')
   process.exit(1)
 }
 
-const packages = readPublishedPackages().sort((a, b) => a.manifest.name.localeCompare(b.manifest.name))
-
-// O bundle CJS do esbuild anota `module.exports = {...}` para tree-shaking;
-// o attw interpreta isso como `export =` e reporta um falso positivo em todo
-// pacote de `plugins/`, porque todos exportam o plugin como `default`.
-const FALSE_EXPORT_DEFAULT_PACKAGES = new Set(
-  readdirSync(join(repoRoot, 'plugins'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(repoRoot, 'plugins', entry.name, 'package.json')))
-    .map((entry) => (JSON.parse(readFileSync(join(repoRoot, 'plugins', entry.name, 'package.json'), 'utf-8')) as { name: string }).name)
-)
-
 const failures: string[] = []
-
-for (const { path, manifest: { name } } of packages) {
-  console.log(`\n# ${name}`)
-
-  const ignoreRules = FALSE_EXPORT_DEFAULT_PACKAGES.has(name)
-    ? ['--ignore-rules', 'false-export-default']
-    : []
-
+for (const entry of packages) {
+  console.log(`\n# ${entry.manifest.name}`)
   try {
-    run('publint', [path, '--strict'])
-    run('attw', ['--pack', path, '--profile', 'node16', ...ignoreRules])
+    run('publint', [entry.path, '--strict'])
+    if (!isCommandOnly(entry.manifest)) verifyTypes(entry)
   } catch {
-    failures.push(name)
+    failures.push(entry.manifest.name)
   }
 }
 
 if (failures.length > 0) {
-  console.error(`\nPacotes com falha: ${failures.join(', ')}`)
+  console.error(`\nPackages with problems: ${failures.join(', ')}`)
   process.exit(1)
 }
+console.log(`\n${packages.length} packages checked.`)
 
-console.log(`\n${packages.length} pacotes validados.`)
+function verifyTypes({ path }: PublishedPackage): void {
+  // esbuild annotates the CJS bundle with `module.exports = {...}` so that Node finds the
+  // names. attw reads it as `export =` and reports every package with a default export.
+  run('attw', ['--pack', path, '--profile', 'node16', '--ignore-rules', 'false-export-default'])
+}
 
 function run(command: string, args: string[]): void {
-  const executable = process.platform === 'win32' ? `${command}.cmd` : command
-  execFileSync(executable, args, { cwd: repoRoot, stdio: 'inherit' })
+  execFileSync(join(repoRoot, 'node_modules/.bin', command), args, { cwd: repoRoot, stdio: 'inherit' })
 }

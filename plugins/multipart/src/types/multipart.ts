@@ -1,4 +1,3 @@
-import { errorBody, type AsterResponse, type ErrorDetails } from '@asterflow/response'
 import type { MimeType } from './mime'
 
 /** Per-field upload criteria declared on a route's `multipart` option. */
@@ -7,32 +6,37 @@ export interface MultipartFieldCriteria {
   mimeTypes?: readonly MimeType[]
   /** Allowed file extensions, e.g. ['.png', '.jpg']. */
   extensions?: readonly string[]
-  /** Maximum file size in bytes. */
+  /** Maximum file size in bytes; `limits.fileSize` still applies. */
   maxSize?: number
-  /** Whether this field must be present. Defaults to false. */
+  /** Whether a file must be sent in this field. Defaults to false. */
   required?: boolean
   /** Whether this field accepts more than one file. Defaults to false. */
   multiple?: boolean
 }
 
-/** A route's full multipart schema: field name -> criteria. */
+/** A route's full multipart schema: field name -> criteria. With at least one field, files in any other are refused. */
 export type MultipartFields = Record<string, MultipartFieldCriteria>
 
 /**
  * Limits enforced by busboy while parsing a multipart request.
  */
 export interface MultipartLimits {
+  /**
+   * Maximum size of the whole body in bytes (default: 50MB; `Infinity` turns it off).
+   * Independent of the app's `maxBodyBytes`, which does not apply to multipart bodies.
+   */
+  bodyBytes?: number
   /** Maximum field name size in bytes (default: 100) */
   fieldNameSize?: number
   /** Maximum field value size in bytes (default: 1MB) */
   fieldSize?: number
-  /** Maximum number of non-file fields (default: Infinity) */
+  /** Maximum number of non-file fields (default: 1000) */
   fields?: number
   /** Maximum file size in bytes (default: 10MB) */
   fileSize?: number
   /** Maximum number of files (default: 10) */
   files?: number
-  /** Maximum number of parts, fields + files (default: Infinity) */
+  /** Maximum number of parts, fields + files (default: 1000) */
   parts?: number
 }
 
@@ -58,54 +62,22 @@ export interface MultipartValidation {
   validator?: (file: MultipartFileInfo) => boolean | Promise<boolean>
 }
 
+/** Configuration of the multipart plugin (limits, files and validation). */
 export interface MultipartConfig {
+  /** Limits applied by busboy during the parse. */
   limits?: MultipartLimits
+  /** Where the file content is stored. */
   fileHandling?: MultipartFileHandling
+  /** Validation rules applied to each file. */
   validation?: MultipartValidation
 }
 
+/** `MultipartConfig` with every default applied (see `resolveConfig`). */
 export type ResolvedMultipartConfig = Required<{
   limits: Required<MultipartLimits>
   fileHandling: Required<MultipartFileHandling>
   validation: MultipartValidation
 }>
-
-export const DEFAULT_CONFIG: MultipartConfig = {
-  limits: {
-    fieldNameSize: 100,
-    fieldSize: 1024 * 1024, // 1MB
-    fields: Infinity,
-    fileSize: 10 * 1024 * 1024, // 10MB
-    files: 10,
-    parts: Infinity
-  },
-  fileHandling: {
-    keepInMemory: true
-    // tempDir defaults to os.tmpdir(), resolved lazily in resolveConfig
-  },
-  validation: {
-    allowedMimeTypes: [],
-    allowedExtensions: []
-  }
-}
-
-export function resolveConfig(config: MultipartConfig, tempDir: string): ResolvedMultipartConfig {
-  return {
-    limits: {
-      ...DEFAULT_CONFIG.limits,
-      ...config.limits
-    } as Required<MultipartLimits>,
-    fileHandling: {
-      keepInMemory: true,
-      tempDir,
-      ...config.fileHandling
-    } as Required<MultipartFileHandling>,
-    validation: {
-      ...DEFAULT_CONFIG.validation,
-      ...config.validation
-    }
-  }
-}
 
 /**
  * Metadata about a file part, known before its contents have been read.
@@ -120,6 +92,21 @@ export interface MultipartFileInfo {
   encoding: string
   /** MIME type of the part */
   mimeType: string
+}
+
+/** Options of `MultipartFile.save()`. */
+export interface SaveOptions {
+  /** `false` rejects with `EEXIST` when `path` already exists. Default `true`. */
+  overwrite?: boolean
+}
+
+/** Options of `request.saveAll()`. */
+export interface SaveAllOptions {
+  /**
+   * Name to save each file under, instead of the name the client sent. Only its
+   * base name is used, and a name already taken still gets a random suffix.
+   */
+  rename?: (file: MultipartFile, index: number) => string | Promise<string>
 }
 
 /**
@@ -146,16 +133,18 @@ export interface MultipartFile {
   /** Reads the full file contents into memory, regardless of storage mode. */
   toBuffer(): Promise<Buffer>
   /** Copies the file to `path`, creating parent directories as needed. */
-  save(path: string): Promise<void>
+  save(path: string, options?: SaveOptions): Promise<void>
   /** Returns a fresh readable stream over the file contents. */
   stream(): NodeJS.ReadableStream
 }
 
+/** Result of a multipart parse: fields, files and metadata. */
 export interface MultipartResult {
   /** Text fields from the form. Repeated field names become string arrays. */
   fields: Record<string, string | string[]>
   /** Processed files */
   files: MultipartFile[]
+  /** Parse metadata. */
   metadata: {
     /** Total processing time in ms */
     processingTime: number
@@ -173,61 +162,19 @@ export interface MultipartResult {
  * when driving `MultipartParser` directly.
  */
 export interface ParserEvents {
+  /** Called for each received text field. */
   onField?: (fieldName: string, value: string) => void
+  /** Called when a file starts being received. */
   onFileStart?: (file: MultipartFileInfo) => void
+  /** Called for each chunk of a file. */
   onFileData?: (file: MultipartFileInfo, chunk: Buffer) => void
+  /** Called when a file finished being processed. */
   onFileEnd?: (file: MultipartFile) => void
+  /** Called with the total bytes received so far. */
   onProgress?: (bytesReceived: number) => void
+  /** Called when the parse fails. */
   onError?: (error: Error) => void
 }
 
-export const ErrorCodes = {
-  LIMIT_FILE_SIZE: 'LIMIT_FILE_SIZE',
-  LIMIT_FILE_COUNT: 'LIMIT_FILE_COUNT',
-  LIMIT_FIELD_SIZE: 'LIMIT_FIELD_SIZE',
-  LIMIT_FIELD_COUNT: 'LIMIT_FIELD_COUNT',
-  LIMIT_PARTS: 'LIMIT_PARTS',
-  INVALID_MIME_TYPE: 'INVALID_MIME_TYPE',
-  INVALID_EXTENSION: 'INVALID_EXTENSION',
-  VALIDATION_FAILED: 'VALIDATION_FAILED',
-  FIELD_REQUIRED: 'FIELD_REQUIRED',
-  FIELD_TOO_MANY_FILES: 'FIELD_TOO_MANY_FILES',
-  PARSE_ERROR: 'PARSE_ERROR'
-} as const
-
-export type ErrorCode = typeof ErrorCodes[keyof typeof ErrorCodes]
-
-export class MultipartError extends Error {
-  /** Status HTTP de cada código de erro do multipart. */
-  static readonly STATUS: Record<ErrorCode, number> = {
-    LIMIT_FILE_SIZE: 413,
-    LIMIT_FILE_COUNT: 413,
-    LIMIT_FIELD_SIZE: 413,
-    LIMIT_FIELD_COUNT: 413,
-    LIMIT_PARTS: 413,
-    INVALID_MIME_TYPE: 415,
-    INVALID_EXTENSION: 415,
-    VALIDATION_FAILED: 422,
-    FIELD_REQUIRED: 422,
-    FIELD_TOO_MANY_FILES: 422,
-    PARSE_ERROR: 400
-  }
-
-  override readonly name = 'MultipartError'
-
-  constructor(message: string, readonly code: ErrorCode, readonly details?: ErrorDetails) {
-    super(message)
-  }
-
-  get status(): number {
-    return MultipartError.STATUS[this.code]
-  }
-
-  /**
-   * Resposta padronizada `{ error, code, message, details? }`: `error` é o rótulo
-   * canônico do status (415 → `UNSUPPORTED_MEDIA_TYPE`) e `code` o código do multipart.
-   */
-  toResponse(response: AsterResponse): AsterResponse {
-    return response.status(this.status).json(errorBody(this.status, this.code, this.message, this.details))
-  }
-}
+/** Multipart error code (values of `ErrorCodes`). */
+export type { ErrorCode } from '../controllers/MultipartError'

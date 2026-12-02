@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
-import { AsterResponse, errorBody } from '../packages/response/src/index'
+import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import {
-  Base64Url,
   BearerToken,
   JWT,
-  JWTClaims,
-  JWTDuration,
   JWTError,
   JWTErrorCodes,
-  JWTHeader,
   JWTKey,
   JWTScope,
   type JWTErrorCode,
   type JWTPayload
 } from '../plugins/jwt/src/index'
+import { Base64Url } from '../plugins/jwt/src/controllers/Base64Url'
+import { JWTClaims } from '../plugins/jwt/src/controllers/JWTClaims'
+import { JWTDuration } from '../plugins/jwt/src/controllers/JWTDuration'
+import { JWTHeader } from '../plugins/jwt/src/controllers/JWTHeader'
 
 const SECRET = 'a-very-long-hmac-secret-with-32+bytes!'
 const NOW = 1_900_000_000
@@ -32,7 +32,7 @@ const code = async (run: Promise<unknown> | (() => unknown)) => {
   throw new Error('expected a JWTError')
 }
 
-/** Token HS256 com cabeçalho/payload arbitrários (assinado de verdade). */
+/** HS256 token with an arbitrary header and payload (really signed). */
 async function forge(header: Record<string, unknown>, payload: unknown, secret: string | Uint8Array = SECRET) {
   const key = await JWTKey.fromSecret(secret, 'HS256')
   const input = `${Base64Url.encodeJSON(header)}.${Base64Url.encodeJSON(payload)}`
@@ -53,8 +53,9 @@ describe('JWT sign/verify', () => {
     expect(header).toEqual({ alg: 'HS256', typ: 'JWT' })
     expect(payload).toEqual({ sub: 'u1', iat: NOW, exp: NOW + 900 })
 
-    expect(await code(jwt.verify(await jwt.sign({ sub: 'u1' })))).toBe('CLAIM_MISSING')
-    expect((await jwt.verify(await jwt.sign({}), { requiredClaims: [] })).payload.iat).toBe(NOW)
+    const eternal = new JWT({ secret: SECRET, verify: { requiredClaims: [] } })
+    expect(await code(jwt.verify(await eternal.sign({ sub: 'u1' })))).toBe('CLAIM_MISSING')
+    expect((await jwt.verify(await eternal.sign({}), { requiredClaims: [] })).payload.iat).toBe(NOW)
   })
 
   test('sign options and defaults', async () => {
@@ -107,7 +108,7 @@ describe('JWT sign/verify', () => {
     expect(await code(jwt.verify(`${Base64Url.encodeJSON({ alg: 'XS256' })}.${payload}.AA`))).toBe('ALG_UNSUPPORTED')
     expect(await code(jwt.verify(`${Base64Url.encodeJSON({ typ: 'JWT' })}.${payload}.AA`))).toBe('ALG_UNSUPPORTED')
 
-    // RS256 configurado; token HS256 assinado com o PEM público como segredo.
+    // RS256 configured; HS256 token signed with the public PEM as the secret.
     const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['sign', 'verify'])
     const pem = `-----BEGIN PUBLIC KEY-----\n${Buffer.from(await crypto.subtle.exportKey('spki', pair.publicKey)).toString('base64')}\n-----END PUBLIC KEY-----`
     const rsa = new JWT({ publicKey: pem, algorithm: 'RS256' })
@@ -156,7 +157,7 @@ describe('JWT sign/verify', () => {
   })
 
   test('duplicate header members: JSON.parse keeps the last one, so only that value counts', async () => {
-    // RFC 7515 §5.2 deixa rejeitar OU usar o último membro; aqui vale o último (comportamento do JSON.parse),
+    // RFC 7515 §5.2 allows rejecting OR using the last member; here the last one wins (JSON.parse behaviour),
     // e ele passa pela allowlist como qualquer outro `alg`: `none` no fim continua recusado.
     const jwt = new JWT({ secret: SECRET, verify: { currentDate: at(NOW - 10) } })
     const key = await JWTKey.fromSecret(SECRET, 'HS256')
@@ -222,7 +223,7 @@ describe('JWT sign/verify', () => {
     expect((await verifier.verify(token)).header.kid).toBe('k2')
     expect(await code(verifier.verify(await new JWT({ keys: [await JWTKey.fromSecret('3'.repeat(32), 'HS256', { kid: 'k3' })] }).sign({ exp: NOW + 5 })))).toBe('KEY_NOT_FOUND')
 
-    // Sem `kid`: tenta cada chave estática compatível (rotação de segredo).
+    // Without `kid`: tries each compatible static key (secret rotation).
     const old = new JWT({ secret: '1'.repeat(32) })
     const rotated = new JWT({ keys: [await JWTKey.fromSecret('2'.repeat(32)), await JWTKey.fromSecret('1'.repeat(32))] })
     expect((await rotated.verify(await old.sign({ exp: NOW + 5 }))).payload.exp).toBe(NOW + 5)
@@ -250,16 +251,16 @@ describe('JWT sign/verify', () => {
   })
 
   test('a wrong `algorithm` fails instead of silently picking another key', async () => {
-    // Segredo + alg assimétrico sem par de chaves: antes virava HS256 em silêncio.
+    // A secret with an asymmetric algorithm and no key pair.
     expect(await code(new JWT({ secret: SECRET, algorithm: 'RS256' }).ready())).toBe('KEY_ALG_MISMATCH')
     expect(await code(new JWT({ secret: SECRET, algorithm: 'RS256' }).sign({}))).toBe('KEY_ALG_MISMATCH')
-    // Nenhuma chave de assinatura ligada ao `algorithm`: antes caía em `signers[0]`.
+    // No signing key is bound to `algorithm`.
     expect(await code(new JWT({ keys: [await JWTKey.fromSecret(SECRET)], algorithm: 'HS512' }).ready())).toBe('KEY_ALG_MISMATCH')
-    // Só verificação com `algorithm`: sem assinante, sem erro no boot.
+    // Verification only, with `algorithm`: no signer, no error at boot.
     const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
     expect(await new JWT({ publicKey: pair.publicKey, algorithm: 'EdDSA' }).canVerify()).toBe(true)
     const hs384 = new JWT({ secret: 'x'.repeat(48), algorithm: 'HS384' })
-    expect(JWT.decode(await hs384.sign({})).header.alg).toBe('HS384')
+    expect(JWT.decode(await hs384.sign({}, { expiresIn: 60 })).header.alg).toBe('HS384')
   })
 
   test('verify options are merged once per options object', async () => {
@@ -280,12 +281,12 @@ describe('JWT sign/verify', () => {
     expect(await new JWT({ secret: SECRET }).canVerify()).toBe(true)
     expect(await new JWT({ jwks: { keys: [] } }).canVerify()).toBe(true)
     const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']) as CryptoKeyPair
-    // Privada não extraível: assina, mas não tem a pública para verificar.
+    // Non-extractable private key: signs, but has no public key to verify with.
     expect(await new JWT({ privateKey: pair.privateKey, algorithm: 'EdDSA' }).canVerify()).toBe(false)
     const signOnly = await JWTKey.fromCryptoKey(pair.privateKey, 'EdDSA')
     expect(await new JWT({ keys: [signOnly] }).canVerify()).toBe(false)
     expect(await new JWT({ keys: [signOnly] }).algorithms()).toEqual([])
-    // Uma chave que verifica entre as que não verificam basta.
+    // One key that verifies among the ones that do not is enough.
     expect(await new JWT({ keys: [signOnly, await JWTKey.fromSecret(SECRET)] }).canVerify()).toBe(true)
   })
 })
@@ -333,7 +334,7 @@ describe('JWTClaims', () => {
     expect(await validate({ aud: [] }, { audience: 'x' })).toBe('CLAIM_INVALID')
     expect(await validate({ aud: 'y' }, { audience: ['x'] })).toBe('CLAIM_INVALID')
     expect(await validate({}, { audience: 'x' })).toBe('CLAIM_MISSING')
-    // Sem `audience` configurado, um `aud` presente é de outro serviço (RFC 7519 §4.1.3).
+    // Without a configured `audience`, an `aud` belongs to another service (RFC 7519 §4.1.3).
     expect(await validate({ aud: 'other-service' })).toBe('CLAIM_INVALID')
     expect(await validate({ aud: [] })).toBe('CLAIM_INVALID')
     ok({ aud: 'other-service' }, { strictAudience: false })
@@ -401,7 +402,7 @@ describe('JWTError', () => {
     const missing = respond('TOKEN_MISSING')
     expect(missing.getStatus()).toBe(401)
     expect(missing.context.header['WWW-Authenticate']).toBe('Bearer realm="api"')
-    expect(missing.body).toEqual(errorBody(401, 'TOKEN_MISSING', 'Authentication required'))
+    expect(missing.body).toEqual(HttpErrorBody.create(401, 'TOKEN_MISSING', 'Authentication required'))
 
     const expired = respond('TOKEN_EXPIRED')
     expect(expired.context.header['WWW-Authenticate']).toBe('Bearer realm="api", error="invalid_token", error_description="The access token expired"')
@@ -423,7 +424,7 @@ describe('JWTError', () => {
     const unavailable = respond('JWKS_UNAVAILABLE')
     expect(unavailable.getStatus()).toBe(503)
     expect(unavailable.context.header['WWW-Authenticate']).toBeUndefined()
-    expect(unavailable.body).toEqual(errorBody(503, 'JWKS_UNAVAILABLE', 'Authentication service unavailable'))
+    expect(unavailable.body).toEqual(HttpErrorBody.create(503, 'JWKS_UNAVAILABLE', 'Authentication service unavailable'))
     expect(unavailable.context.header['Retry-After']).toBe(String(JWTError.RETRY_AFTER))
     const custom = new JWTError('x', 'JWKS_UNAVAILABLE').toResponse(new AsterResponse(), { realm: 'api', retryAfter: 120 })
     expect(custom.context.header['Retry-After']).toBe('120')
@@ -431,7 +432,7 @@ describe('JWTError', () => {
 
     const internal = respond('KEY_INVALID')
     expect(internal.getStatus()).toBe(500)
-    expect(internal.body).toEqual(errorBody(500, 'INTERNAL', 'Internal server error'))
+    expect(internal.body).toEqual(HttpErrorBody.create(500, 'INTERNAL', 'Internal server error'))
   })
 })
 
@@ -442,7 +443,7 @@ describe('BearerToken', () => {
     expect(BearerToken.fromHeaders({ authorization: 'Basic dXNlcg==' })).toBeUndefined()
     expect(BearerToken.fromHeaders({ authorization: 'Bearerx' })).toBeUndefined()
     expect(BearerToken.fromHeaders({})).toBeUndefined()
-    // `"Bearer" 1*SP b64token` (RFC 6750 §2.1): um ou mais espaços.
+    // `"Bearer" 1*SP b64token` (RFC 6750 §2.1): one or more spaces.
     expect(BearerToken.fromHeaders({ authorization: 'Bearer  x' })?.token).toBe('x')
     expect(BearerToken.fromHeaders({ authorization: 'BEARER   y=' })?.token).toBe('y=')
     for (const authorization of ['Bearer', 'Bearer ', 'Bearer  ', 'Bearer\tx', 'Bearer x ', 'Bearer a b', 'Bearer a, Bearer b', 'Bearer a"b']) {
@@ -459,12 +460,12 @@ describe('BearerToken', () => {
     expect(BearerToken.fromHeaders({}, 'access_token')).toBeUndefined()
   })
 
-  test('readCookie edge cases', () => {
-    expect(BearerToken.readCookie('a=%E0%A4%A; b=1', 'a')).toBe('%E0%A4%A')
-    expect(BearerToken.readCookie('flag; a = 2 ', 'a')).toBe('2')
-    expect(BearerToken.readCookie('"', 'a')).toBeUndefined()
-    expect(BearerToken.readCookie('a="', 'a')).toBe('"')
-    expect(BearerToken.readCookie(undefined, 'a')).toBeUndefined()
+  test('cookies are read with the parser of @asterflow/cookie', () => {
+    const read = (cookie: string) => BearerToken.fromHeaders({ cookie }, 'a')?.token
+    expect(read('a=%E0%A4%A; b=1')).toBe('%E0%A4%A')
+    expect(read('flag; a = 2 ')).toBe('2')
+    expect(read('"')).toBeUndefined()
+    expect(read('a="')).toBe('"')
   })
 
   test('challenge escaping', () => {

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "include": ["files", "exports", "types", "dependencies", "unlisted"],
+  "exclude": ["optionalPeerDependencies"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreFiles": ["packages/cli/templates/**"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts", "scripts/smoke/*", "test/**/*.test.ts", "test/fixtures/**/*.ts", "test-d/**/*.test-d.ts"],
+      // Run as commands by scripts/verify-packages.ts and by the projects that the CLI tests generate,
+      // a peer of kfg, and dependencies of the workspaces that the tests also import.
+      "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "tsdown", "@sinclair/typebox", "reminist", "url-ast", "ws"]
+    },
+    "packages/*": { "entry": "src/index.ts" },
+    "plugins/*": { "entry": ["src/index.ts", "bench/*.ts"], "ignoreDependencies": ["mitata"] },
+    "benchmark": {
+      "entry": ["http/{run,server}.ts", "micro/{index,*.bench}.ts", "scripts/*.ts", "apps/kitchen-sink/routes/**/*.ts"]
+    }
+  }
+}
