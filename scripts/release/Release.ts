@@ -210,8 +210,12 @@ export class Release {
   private async npmPublish(folder: string, tag: string): Promise<void> {
     const args = ['publish', '--access', 'public', '--tag', tag, '--registry', this.context.registry.url]
     if (this.options.dryRun) args.push('--dry-run')
-    // Provenance needs the OIDC token of GitHub Actions.
-    else if (process.env.GITHUB_ACTIONS === 'true') args.push('--provenance')
+    // Provenance needs the OIDC token of GitHub Actions and the public npm registry.
+    else if (
+      process.env.GITHUB_ACTIONS === 'true' &&
+      Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL) &&
+      new URL(this.context.registry.url).hostname === 'registry.npmjs.org'
+    ) args.push('--provenance')
     await execFileAsync('npm', args, { cwd: this.output(folder), env: { ...process.env, ...this.context.env } })
   }
 
