@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/csrf",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "CSRF protection for AsterFlow: double-submit/synchronizer tokens and Origin/Fetch-Metadata checks for unsafe methods.",
   "keywords": [
     "asterflow",

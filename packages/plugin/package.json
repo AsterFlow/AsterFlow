@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/plugin",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "The plugin-authoring system used to build AsterFlow plugins - a typed builder for context, config and lifecycle hooks.",
   "keywords": [
     "asterflow",

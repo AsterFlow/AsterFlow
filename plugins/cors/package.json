@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/cors",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Spec-compliant CORS for AsterFlow: origin allowlist, credentials, preflight handling and Vary on every response.",
   "keywords": [
     "asterflow",

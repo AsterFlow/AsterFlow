@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/auth",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Authentication for AsterFlow: bearer JWT, API-key and custom strategies with typed request.user and route guards.",
   "keywords": [
     "asterflow",

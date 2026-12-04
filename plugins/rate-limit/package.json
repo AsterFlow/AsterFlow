@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/rate-limit",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Rate limiting for AsterFlow: fixed/sliding windows by IP or key, pluggable stores and standard RateLimit headers.",
   "keywords": [
     "asterflow",

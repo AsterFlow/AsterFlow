@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/static",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Static file serving for AsterFlow: ETag/Last-Modified, Range requests, precompressed assets, cache control and SPA fallback.",
   "keywords": [
     "asterflow",

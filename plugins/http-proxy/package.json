@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/http-proxy",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "HTTP reverse proxy for AsterFlow: forward routes to upstream servers with streaming, header rewriting and timeouts.",
   "keywords": [
     "asterflow",
