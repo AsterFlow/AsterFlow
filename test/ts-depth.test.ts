@@ -25,7 +25,7 @@ function writeFixture (dir: string, mode: Mode, n: number) {
       chain.push(`.use(p${i})`)
     }
     if (mode !== 'use') {
-      lines.push(`const r${i} = new Method({ path: '/r${i}', method: 'get' }).handler(({ response }) => response.success({ i: ${i} }))`)
+      lines.push(`const r${i} = new Method({ path: '/r${i}', type: 'get' }).handler(({ response }) => response.success({ i: ${i} }))`)
       chain.push(`.controller(r${i})`)
     }
   }
@@ -67,7 +67,7 @@ function writeResponsesFixture (dir: string, n: number) {
   if (request.url) return response.forbidden({ f${i}: 1 })
   return next({ u${i}: ${i} })
 } })`)
-    lines.push(`const r${i} = new Method({ path: '/r${i}', method: 'get', use: [m${i}] }).handler(({ response, u${i} }) => u${i} ? response.success([{ id: u${i} }]) : response.notFound({ n${i}: true }))`)
+    lines.push(`const r${i} = new Method({ path: '/r${i}', type: 'get', use: [m${i}] }).handler(({ response, u${i} }) => u${i} ? response.success([{ id: u${i} }]) : response.notFound({ n${i}: true }))`)
     lines.push(`export const t${i}: 200 | 401 | 403 | 404 = null! as RouteResponses<typeof r${i}>['status']`)
     chain.push(`.controller(r${i})`)
   }

@@ -78,7 +78,7 @@ function fakeMessage(headers: Record<string, string> = {}): IncomingMessage {
   return message
 }
 
-const schemaRoute = () => new Method({ path: '/echo', methods: ['post'] })
+const schemaRoute = () => new Method({ path: '/echo', type: ['post'] })
   .schema(z.object({ a: z.string() }))
   .handler(({ response, schema }) => response.success(schema))
 
@@ -205,7 +205,7 @@ describe('Bun getBody() with maxBodyBytes', () => {
   })
 
   test('getBodyStream is limited on Bun (raw body route)', async () => {
-    const route = RouteInspector.extend(new Method({ path: '/raw', methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+    const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
       try {
         return response.success(await new Response(request.getBodyStream()).text())
       } catch (err) {

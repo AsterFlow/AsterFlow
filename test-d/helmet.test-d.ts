@@ -42,7 +42,7 @@ describe('helmet types', () => {
     expect(new Method({ path: '/x' }).helmet).type.not.toBeCallableWith({ hsts: {} })
     expect<RouteExtensions['helmet']>().type.toBe<HelmetRouteOptions | undefined>()
     // The route's Props (path, methods, schema) survive `.helmet()`.
-    const method = new Method({ path: '/x', methods: ['post'] })
+    const method = new Method({ path: '/x', type: ['post'] })
     expect(method.helmet(false)).type.toBe<typeof method>()
     expect(method.helmet({ contentSecurityPolicy: { directives: { scriptSrc: [ContentSecurityPolicy.NONCE] } } })).type.toBe<typeof method>()
     // Target style (B): `new Method().type(...)` without path; `.helmet()` preserves the Props.

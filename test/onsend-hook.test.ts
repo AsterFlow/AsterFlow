@@ -59,7 +59,7 @@ function recorder(seen: Seen[]) {
 const routes = () => [
   new Method({ path: '/ok' }).handler(({ response }) => response.success({ ok: true })),
   new Method({ path: '/boom' }).handler(() => { throw new Error('handler failed') }),
-  new Method({ path: '/validate', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true }))
+  new Method({ path: '/validate', type: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true }))
 ]
 
 describe('onSend hook', () => {
@@ -171,7 +171,7 @@ describe('onSend hook', () => {
       .use(Plugin.create({ name: 'seen' })
         .on('onRequest', ({ request, response }) => request.getPath() === '/early' ? response.forbidden('no') : undefined)
         .on('onResponse', ({ request, response }) => { seen.push(`${request.getPath()} ${response.getStatus()}`) }))
-      .controller(new Method({ path: '/body', methods: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response }) => response.success({})))
+      .controller(new Method({ path: '/body', type: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response }) => response.success({})))
       .controller(new Method({ path: '/guarded' })
         .use(new Middleware({ name: 'guard', onRun: ({ response }) => response.unauthorized('no') }))
         .handler(({ response }) => response.success({})))

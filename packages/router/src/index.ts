@@ -16,7 +16,7 @@ export type { AnySchema, InferSchema, SchemaIssue, SchemaKind, SchemaResult } fr
 
 /* Named by the types of `Method` and `Router` chains: an exported route needs them in its declaration file. */
 export type { RouteProps, RouterProps } from './types/inspect'
-export type { DefaultMethodProps, FlattenUse, NormalizeMethods, OptionsProps, Route } from './types/method'
+export type { BuiltMethod, DefaultMethodProps, HandlerArgs, HandlerResult, NoHandler, FlattenUse, NormalizeMethods, OptionsProps, Route } from './types/method'
 export type { JoinRouterPath, NormalizeRouterPrefix, RouterConstructor, RouterPathRoute, RouterTypeRoute, StripRouteGroups } from './types/router'
 export type { RoutesContext } from './types/routes'
 export type { MergeProps } from './types/utils'

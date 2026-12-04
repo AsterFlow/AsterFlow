@@ -655,7 +655,7 @@ describe('plugin over a real Node app', () => {
 
   test('route extension forwards, wins over the prefix map, never runs the handler; defaults apply', async () => {
     let called = false
-    const route = new Method({ path: '/svc', methods: ['post'] })
+    const route = new Method({ path: '/svc', type: ['post'] })
       .proxy({ target: `${upstreamUrl}/base`, rewrite: { '^/svc': '/renamed' } })
       .handler(({ response }) => { called = true; return response.success({}) })
     const plain = new Method({ path: '/plain' }).proxy(upstreamUrl).handler(({ response }) => response.success({}))

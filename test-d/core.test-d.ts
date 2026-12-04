@@ -18,7 +18,7 @@ import { describe, expect, test } from 'tstyche'
 const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const route = new Method({
   path: '/users',
-  methods: ['get', 'post']
+  type: ['get', 'post']
 }).handler(({ response }) => response.success({ ok: true }))
 
 describe('AsterFlow types', () => {

@@ -2,7 +2,7 @@
 
 ## One route
 
-A route is a `Method`: options or chained steps, closed by `.handler()`.
+A route is a `Method`. It can be a chain of steps closed by `.handler()`, or one object with the same names:
 
 ```ts
 import { AsterFlow } from 'asterflow'
@@ -15,13 +15,22 @@ const write = new Method({ path: '/posts/:id.number' })
   .type([Method.PUT, Method.PATCH])
   .handler(({ request, response }) => response.success({ method: request.getMethod() }))
 
-const app = new AsterFlow().controller(read).controller(write)
+const remove = new Method({
+  path: '/posts/:id.number',
+  type: Method.DELETE,
+  handler: ({ response }) => response.noContent()
+})
+
+const app = new AsterFlow().controller(read).controller(write).controller(remove)
 
 console.assert(app.routes.match('GET', '/posts/7')?.params.id === 7)
-console.assert(app.routes.match('DELETE', '/posts/7') === undefined)
+console.assert(app.routes.match('DELETE', '/posts/7') !== undefined)
+console.assert(app.routes.match('POST', '/posts/7') === undefined)
 ```
 
-- Without `.type()` a route answers `GET`. The verbs are `get`, `post`, `put`, `delete`, `options`, `head`, `patch` and `all`.
+- The options are `path`, `name`, `type`, `use`, `params`, `query`, `schema` and `handler`. `type` and `use` take one value or a list. Both forms have the same types, and can be mixed: the steps exist while there is no handler.
+- The steps of plugins, such as `.multipart()`, only exist in the chain.
+- Without `type` a route answers `GET`. The verbs are `get`, `post`, `put`, `delete`, `options`, `head`, `patch` and `all`.
 - `HEAD` uses the `GET` route when there is no `head` route. A route for the exact verb wins over `all`.
 - Every step returns a **new** route and leaves the original unchanged, so a base can be shared. Ignoring the result of a step loses it.
 - A route without a path is refused with a warning, unless [`@asterflow/fs`](../plugins/fs/README.md) takes the path from its file.

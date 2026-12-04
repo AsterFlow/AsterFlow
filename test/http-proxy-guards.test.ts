@@ -70,7 +70,7 @@ class HeaderStrategy extends AuthStrategy<{ id: string }> {
     return id ? AuthResult.success({ id }) : AuthResult.skip()
   }
 }
-const route = (path: string) => new Method({ path, methods: ['get', 'post', 'delete'] })
+const route = (path: string) => new Method({ path, type: ['get', 'post', 'delete'] })
 
 const targets: Array<{ name: string, driver: AnyAdapter, args: () => unknown[] }> = [
   { name: 'node', driver: adapters.node, args: () => [{ port: 0, host: '127.0.0.1' }] },

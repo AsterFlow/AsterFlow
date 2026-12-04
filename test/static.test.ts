@@ -231,7 +231,7 @@ describe('prefix and options', () => {
 
   test('fallthrough:false answers 404, 405, 400', async () => {
     warn.mockClear()
-    const app = await ready({ fallthrough: false }, new Method({ path: '/api', methods: ['post'] }).handler(({ response }) => response.success({ api: true })))
+    const app = await ready({ fallthrough: false }, new Method({ path: '/api', type: ['post'] }).handler(({ response }) => response.success({ api: true })))
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('fallthrough'), expect.anything())
     // A matched route always wins over the plugin's 404/405.

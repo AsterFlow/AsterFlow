@@ -20,7 +20,7 @@ afterAll(() => {
 })
 
 async function bunApp(maxBodyBytes: number): Promise<{ host: string, port: number }> {
-  const route = RouteInspector.extend(new Method({ path: '/raw', methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+  const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
     try {
       return response.success(await new Response(request.getBodyStream()).text())
     } catch (err) {

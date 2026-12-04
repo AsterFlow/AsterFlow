@@ -12,7 +12,7 @@ describe('Method', () => {
   test('single verb is preserved', () => {
     const route = new Method({
       path: '/x',
-      methods: ['get']
+      type: ['get']
     }).handler(({ response }) => response.success({ ok: true }))
 
     expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get']>()
@@ -22,7 +22,7 @@ describe('Method', () => {
   test('put and explicit path are preserved', () => {
     const route = new Method({
       path: '/put',
-      methods: ['put']
+      type: ['put']
     }).handler(({ response }) => response.success({ ok: true }))
 
     expect(RouteInspector.inspect(route).path).type.toBe<'/put'>()
@@ -32,7 +32,7 @@ describe('Method', () => {
   test('array of verbs is preserved', () => {
     const route = new Method({
       path: '/multi',
-      methods: ['get', 'post']
+      type: ['get', 'post']
     }).handler(({ response }) => response.success({ ok: true }))
 
     expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get', 'post']>()
@@ -48,7 +48,7 @@ describe('Method', () => {
 
   test('invalid verb is rejected', () => {
     // @ts-expect-error - 'trace' is not a supported HTTP method
-    new Method({ methods: ['trace'] })
+    new Method({ type: ['trace'] })
   })
 
   test('handler must return a response', () => {
@@ -85,7 +85,7 @@ describe('AsterFlow', () => {
   test('direct controller preserves path and methods', () => {
     const route = new Method({
       path: '/api/users/:id',
-      methods: ['get']
+      type: ['get']
     }).handler(({ response }) => response.success({ ok: true }))
     const app = new AsterFlow().controller(route)
     type Context = ContextOf<typeof app>
@@ -103,7 +103,7 @@ describe('AsterFlow', () => {
     }).handler(({ response }) => response.success({ ok: true }))
     const putRoute = new Method({
       path: '/b',
-      methods: ['put']
+      type: ['put']
     }).handler(({ response }) => response.success({ ok: true }))
     const app = new AsterFlow().group({ basePath: '/v1', controllers: [getRoute, putRoute] })
     type Context = ContextOf<typeof app>
@@ -117,7 +117,7 @@ describe('AsterFlow', () => {
   test('route context preserves handler return type', () => {
     const route = new Method({
       path: '/api/users/:id',
-      methods: ['get']
+      type: ['get']
     }).handler(({ response }) => response.success({ ok: true }))
     const app = new AsterFlow().controller(route)
     type Context = ContextOf<typeof app>
@@ -132,7 +132,7 @@ describe('AsterFlow', () => {
   test('BuildRouteContext keeps methods', () => {
     const route = new Method({
       path: '/multi',
-      methods: ['get', 'put']
+      type: ['get', 'put']
     }).handler(({ response }) => response.success({ ok: true }))
     type Entry = BuildRouteContext<typeof route>['/multi']
 
@@ -172,7 +172,7 @@ describe('Handler typing', () => {
   test('schema is inferred in handler args', () => {
     const route = new Method({
       path: '/schema',
-      methods: ['post'],
+      type: ['post'],
       schema: z.object({ name: z.string() })
     }).handler(({ schema, response }) => response.success({ name: schema.name }))
     type Arg = Parameters<PropsOf<typeof route>['handler']>[0]

@@ -71,7 +71,7 @@ describe('bun websocket: the handler Bun actually uses', () => {
   test('clearBunWebSocket() while listening keeps upgrading without routing the request again', async () => {
     const logger = new MemoryLogger()
     let routed = 0
-    const app = makeApp('bun', logger).controller(new Method({ path: '/socket', methods: ['get'] }).handler(({ response }) => {
+    const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => {
       routed++
       return response.status(426).send('no')
     }))
@@ -133,7 +133,7 @@ describe('routes.match is the single source of params', () => {
   test('match.params deep-equals the params the handler sees; pathname drops the query', async () => {
     const seen: unknown[] = []
     const app = makeApp('node')
-      .controller(new Method({ path: '/users/:id.number/:name', methods: ['get'] }).handler(({ response, url }) => {
+      .controller(new Method({ path: '/users/:id.number/:name', type: ['get'] }).handler(({ response, url }) => {
         seen.push(url.getParams())
         return response.success('ok')
       }))
@@ -147,7 +147,7 @@ describe('routes.match is the single source of params', () => {
   })
 
   test('routes.match().params and url throw ErrorLog for a bad typed value', () => {
-    const app = makeApp('node').controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('x')))
+    const app = makeApp('node').controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('x')))
     expect(() => app.routes.match('GET', '/n/abc')!.params).toThrow(ErrorLog as never)
     let caught: unknown
     try {
@@ -161,7 +161,7 @@ describe('routes.match is the single source of params', () => {
 
   for (const runtime of ['node', 'bun'] as const) {
     test(`${runtime}: a bad typed param answers 400 AST_ERROR`, async () => {
-      const app = makeApp(runtime).controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response, url }) => response.success(url.getParams())))
+      const app = makeApp(runtime).controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response, url }) => response.success(url.getParams())))
       const base = await listen(app, runtime)
       const res = await fetch(`${base}/n/abc`)
       expect(res.status).toBe(400)
@@ -214,10 +214,10 @@ describe('sliced BunFile out of range', () => {
 
   test('node: a slice past the end is a clean 500, an in-range or empty one is sent', async () => {
     const app = makeApp('node')
-      .controller(new Method({ path: '/past', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(20, 30))))
-      .controller(new Method({ path: '/tail', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(5, 50))))
-      .controller(new Method({ path: '/end', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(5, 10))))
-      .controller(new Method({ path: '/empty', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(3, 3))))
+      .controller(new Method({ path: '/past', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(20, 30))))
+      .controller(new Method({ path: '/tail', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(5, 50))))
+      .controller(new Method({ path: '/end', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(5, 10))))
+      .controller(new Method({ path: '/empty', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(3, 3))))
     const base = await listen(app, 'node')
     expect((await fetch(`${base}/past`)).status).toBe(500)
     expect((await fetch(`${base}/tail`)).status).toBe(500)

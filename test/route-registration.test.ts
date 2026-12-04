@@ -13,7 +13,7 @@ class Recorder extends Logger {
   }
 }
 
-const route = (path: string, methods: ('get' | 'post' | 'all')[] = ['get']) => new Method({ path, methods }).handler(({ response }) => response.send(path))
+const route = (path: string, methods: ('get' | 'post' | 'all')[] = ['get']) => new Method({ path, type: methods }).handler(({ response }) => response.send(path))
 
 describe('registering a route', () => {
   test('the same method and path twice is refused, and routes.list() keeps the first one only', () => {
@@ -43,7 +43,7 @@ describe('registering a route', () => {
 
 describe('a route that nobody answers', () => {
   test('without a handler, listen() refuses to start', async () => {
-    const app = new AsterFlow().controller(new Method({ path: '/x', methods: ['get', 'post'] }))
+    const app = new AsterFlow().controller(new Method({ path: '/x', type: ['get', 'post'] }))
     await expect(app.listen({ port: 0 })).rejects.toThrow('Route GET|POST /x has no handler: finish it with .handler(fn)')
     expect(app.driver.server).toBeUndefined()
   })

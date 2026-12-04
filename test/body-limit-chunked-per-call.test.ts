@@ -49,7 +49,7 @@ const classify = (err: unknown) => BodyTooLargeError.is(err) ? (err.perCall ? 'p
 const text = 'hello world, more than five bytes'
 
 async function run(runtime: typeof RUNTIMES[number], maxBodyBytes?: number) {
-  const route = RouteInspector.extend(new Method({ path: '/b', methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+  const route = RouteInspector.extend(new Method({ path: '/b', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
     const limited = await Promise.resolve(request.getBody({ maxBytes: 5 })).then(() => 'ok', classify)
     const plain = await Promise.resolve(request.getBody()).then((v) => v, classify)
     return response.success({ limited, plain })

@@ -64,7 +64,7 @@ describe('Router type helpers', () => {
 
 describe('rawBody route extension', () => {
   test('rawBody is a typed boolean extension', () => {
-    const route = RouteInspector.extend(new Method({ path: '/upload', methods: ['post'] }), { rawBody: true })
+    const route = RouteInspector.extend(new Method({ path: '/upload', type: ['post'] }), { rawBody: true })
     expect(RouteInspector.inspect(route).extensions.rawBody).type.toBe<boolean | undefined>()
     // @ts-expect-error - rawBody is a boolean
     RouteInspector.extend(new Method(), { rawBody: 'yes' })

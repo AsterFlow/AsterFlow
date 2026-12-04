@@ -316,7 +316,7 @@ describe('mixins applied per app', async () => {
     const upload = (app: ReturnType<typeof makeApp>) => call(app, '/upload', {
       method: 'POST', body, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }
     })
-    const route = () => new Method({ path: '/upload', methods: ['post'] }).handler(({ response }) => response.success({ ok: true }))
+    const route = () => new Method({ path: '/upload', type: ['post'] }).handler(({ response }) => response.success({ ok: true }))
     const blocked = makeApp().controller(route()).use(multipartPlugin).use(Plugin.create({ name: 'no-exe' }).mixin(
       Mixin.into(MultipartParser).inject('checkFile', 'after', (info) => {
         const [, extension] = info.args as [unknown, string]
@@ -342,7 +342,7 @@ describe('mixins applied per app', async () => {
     const body = `--${boundary}\r\nContent-Disposition: form-data; name="avatar"; filename="../../evil.png"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--${boundary}--\r\n`
 
     let seen: unknown
-    const app = makeApp().use(multipartPlugin).controller(new Method({ path: '/save', methods: ['post'] })
+    const app = makeApp().use(multipartPlugin).controller(new Method({ path: '/save', type: ['post'] })
       .multipart({ avatar: { required: true } })
       .handler(async ({ request, response }) => {
         seen = {

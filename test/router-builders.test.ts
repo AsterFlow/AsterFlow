@@ -65,7 +65,7 @@ describe('forms of 2.x', () => {
   test.each([
     ['verb and options', () => new js.Method('post', { path: '/users', handler: one }), /2\.x form.*new Method\(\{ path: '\/users' \}\)\.type\('post'\).*\.handler\(fn\).*migration/],
     ['second argument', () => new js.Method({ path: '/users' }, {}), /2\.x form/],
-    ['handler option', () => new js.Method({ path: '/users', handler: one }), /does not accept `handler`.*\.handler\(fn\)/],
+    ['methods option', () => new js.Method({ path: '/users', methods: ['post'] }), /is now new Method\(\{ type \}\)/],
     ['method option', () => new js.Method({ path: '/users', method: 'post' }), /does not accept `method`/],
     ['not an object', () => new js.Method(1), /expects an options object/],
     ['Method.create', () => js.Method.create('post'), /Method\.create\(\.\.\.\) was removed in 3\.0\. Use `Method\.type/],
@@ -82,7 +82,7 @@ describe('forms of 2.x', () => {
     expect(() => js.Method.type([])).toThrow('Unknown HTTP verb')
     expect(() => js.Method.type('post').schema({ name: 'string' })).toThrow('Unsupported schema')
     expect(() => new js.Method({ schema: {} })).toThrow('Unsupported schema')
-    expect(() => js.Method.type('post').handler()).toThrow('expects a function')
+    expect(() => js.Method.type('post').handler()).toThrow('must be a function')
   })
 })
 

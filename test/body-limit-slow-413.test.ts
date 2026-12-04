@@ -73,7 +73,7 @@ describe('413 with an error path slower than the drain timeout', () => {
     })
     const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes: 1024, body: { drainTimeoutMs: 0 } })
       .use(slow)
-      .controller(new Method({ path: '/echo', methods: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response, schema }) => response.success(schema)))
+      .controller(new Method({ path: '/echo', type: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response, schema }) => response.success(schema)))
     const url = await listen(app)
     const big = Buffer.alloc(100 * 1024, 'a')
     expect(await upload(`${url}/echo`, [big, big, big])).toBe(413)

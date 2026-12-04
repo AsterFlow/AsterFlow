@@ -14,8 +14,8 @@ class QuietLogger extends Logger {
 }
 
 const app = () => new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new QuietLogger() })
-  .controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
-  .controller(new Method({ path: '/static', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+  .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
+  .controller(new Method({ path: '/static', type: ['get'] }).handler(({ response }) => response.success('ok')))
 
 describe('Match.params and ErrorLog export', () => {
   test('ok on a valid dynamic route and on a static route', () => {

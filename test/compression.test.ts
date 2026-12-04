@@ -67,7 +67,7 @@ const routes = (): AnyRouter[] => [
   new Method({ path: '/sse' }).handler(({ response }) => response.setHeader('Content-Type', 'text/event-stream').send(TEXT)),
   new Method({ path: '/etag' }).handler(({ response }) => response.setHeader('ETag', '"abc"').success(BIG)),
   // The core does not route HEAD to GET handlers (404); explicit route to exercise the HEAD path.
-  new Method({ path: '/head-etag', methods: ['get', 'head'] }).handler(({ response }) => response.setHeader('ETag', '"abc"').success(BIG)),
+  new Method({ path: '/head-etag', type: ['get', 'head'] }).handler(({ response }) => response.setHeader('ETag', '"abc"').success(BIG)),
   new Method({ path: '/weak' }).handler(({ response }) => response.setHeader('ETag', 'W/"abc"').success(BIG)),
   new Method({ path: '/vary' }).handler(({ response }) => response.setHeader('Vary', 'Origin').success(BIG)),
   new Method({ path: '/vary-dup' }).handler(({ response }) => response.setHeader('Vary', 'accept-encoding').success(BIG)),
@@ -88,7 +88,7 @@ const routes = (): AnyRouter[] => [
   new Method({ path: '/ndjson-forever' }).handler(({ response }) => response.stream(forever(), { contentType: 'application/x-ndjson' })),
   new Method({ path: '/vary-no-transform' }).handler(({ response }) => response.setHeader('Vary', 'Origin').setHeader('Cache-Control', 'no-transform').success(BIG)),
   new Method({ path: '/vary-not-modified' }).handler(({ response }) => response.setHeader('Vary', 'Origin').status(304).send(BIG_JSON)),
-  new Method({ path: '/ranges', methods: ['get', 'head'] }).handler(({ response }) => response.setHeader('Accept-Ranges', 'bytes').setHeader('ETag', '"r"').success(BIG)),
+  new Method({ path: '/ranges', type: ['get', 'head'] }).handler(({ response }) => response.setHeader('Accept-Ranges', 'bytes').setHeader('ETag', '"r"').success(BIG)),
   new Method({ path: '/route-zstd' }).compression({ encodings: ['zstd', 'gzip'] }).handler(({ response }) => response.success(BIG)),
   new Method({ path: '/revalidate' }).handler(({ response }) => response.status(304).setHeader('Content-Type', 'application/json').setHeader('ETag', '"rv"').send(undefined)),
   new Method({ path: '/blob-small' }).handler(({ response }) => response.stream(new Blob(['hi'], { type: 'text/plain' })))

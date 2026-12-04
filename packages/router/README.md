@@ -24,7 +24,7 @@ bun add asterflow@next @asterflow/router@next zod   # or kfg instead of zod
 
 ### ✨ Features
 
-- **`Method`** - `new Method({ path: '/users' }).type('post').use(...).schema(...).handler(...)`. Without `.type()` the verb is `GET`; `.type()` takes one verb or an array.
+- **`Method`** - `new Method({ path: '/users' }).type('post').use(...).schema(...).handler(...)`. Without `.type()` the verb is `GET`; `.type()` takes one verb or an array. The same in one object: `new Method({ path: '/users', type: 'post', use: auth, schema, handler })`.
 - **`Router`** - a group: `new Router({ path: '/users', use: [...] })`. `group.path('/me')` and `group.type('get')` start a route that already has the prefix and the middlewares of the group.
 - **`Middleware`** - `onRun` calls `next(params)` to continue (the parameters join the handler arguments) or returns an `AsterResponse` to stop. It also receives the `context` left by the previous middlewares.
 - **Schema validation** - zod 3, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`) or the `c` builder of [kfg](https://www.npmjs.com/package/kfg). The inferred type is the handler's `schema`.

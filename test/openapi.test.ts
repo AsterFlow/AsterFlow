@@ -484,7 +484,7 @@ describe('openapi plugin: serving', () => {
   })
 
   test('a real route on jsonPath is shadowed for GET/HEAD and omitted from the document', async () => {
-    const real = new Method({ path: '/openapi.json', methods: ['get', 'post'] }).handler(({ response }) => response.success({ real: true }))
+    const real = new Method({ path: '/openapi.json', type: ['get', 'post'] }).handler(({ response }) => response.success({ real: true }))
     const { app, warn } = await makeApp(undefined, [real])
     const doc = await docOf(app)
     expect(doc.openapi).toBe('3.1.1')
@@ -573,7 +573,7 @@ describe('openapi plugin: config and cache', () => {
   })
 
   test('bigint defaults serialize: document(), toJSON() and GET /openapi.json', async () => {
-    const route = new Method({ path: '/n', methods: ['post'], schema: z.object({ n: z.bigint().default(1n) }) }).handler(ok)
+    const route = new Method({ path: '/n', type: ['post'], schema: z.object({ n: z.bigint().default(1n) }) }).handler(ok)
     const { app } = await makeApp(undefined, [route])
     expect(() => JSON.stringify(app.openapi.document())).not.toThrow()
     const response = await fetchApp(app, '/openapi.json')
@@ -670,7 +670,7 @@ describe('openapi plugin: config and cache', () => {
 
 describe('OpenApiBuilder: operations', () => {
   test('route metadata', () => {
-    const route = new Method({ path: '/pets/:id.number', methods: ['put'], name: 'updatePetRoute' })
+    const route = new Method({ path: '/pets/:id.number', type: ['put'], name: 'updatePetRoute' })
       .openapi({
         description: 'Updates a pet',
         tags: ['pets', 'extra'],
@@ -723,7 +723,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('operations never share objects (verbs, path variants, all expansion)', () => {
-    const route = new Method({ path: '/a/[[...x]]', methods: ['get', 'post'], schema: z.object({ a: z.string() }) })
+    const route = new Method({ path: '/a/[[...x]]', type: ['get', 'post'], schema: z.object({ a: z.string() }) })
       .openapi({ security: [{ bearer: ['read'] }] })
       .handler(ok)
     const { doc } = build([entry(route)], { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } })
@@ -768,7 +768,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('responses', () => {
-    const route = new Method({ path: '/r', methods: ['post'] })
+    const route = new Method({ path: '/r', type: ['post'] })
       .openapi({
         responses: {
           200: z.object({ id: z.number() }),
@@ -799,11 +799,11 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('request bodies and validation errors', () => {
-    const required = new Method({ path: '/a', methods: ['post'], schema: z.object({ name: z.string() }) }).handler(ok)
-    const optional = new Method({ path: '/b', methods: ['post'], schema: z.object({ name: z.string() }).optional() })
+    const required = new Method({ path: '/a', type: ['post'], schema: z.object({ name: z.string() }) }).handler(ok)
+    const optional = new Method({ path: '/b', type: ['post'], schema: z.object({ name: z.string() }).optional() })
       .openapi({ requestBody: { description: 'Body', contentType: 'application/x-www-form-urlencoded' } })
       .handler(ok)
-    const forced = new Method({ path: '/c', methods: ['post'], schema: z.string() }).openapi({ requestBody: { required: false }, responses: { 422: { description: 'Custom' } } }).handler(ok)
+    const forced = new Method({ path: '/c', type: ['post'], schema: z.string() }).openapi({ requestBody: { required: false }, responses: { 422: { description: 'Custom' } } }).handler(ok)
     const { doc } = build([entry(required), entry(optional), entry(forced)])
 
     expect(doc.paths['/a']?.post?.requestBody).toEqual({
@@ -829,7 +829,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('the documented 422 matches what the core sends', async () => {
-    const route = new Method({ path: '/v', methods: ['post'], schema: z.object({ name: z.string() }) }).handler(ok)
+    const route = new Method({ path: '/v', type: ['post'], schema: z.object({ name: z.string() }) }).handler(ok)
     const { app } = await makeApp(undefined, [route])
     const response = await fetchApp(app, '/v', 'POST')
     expect(response.status).toBe(422)
@@ -842,8 +842,8 @@ describe('OpenApiBuilder: operations', () => {
 
   test('GET bodies: documented (with a warning) when explicit, skipped for `all` expansion', () => {
     const schema = z.object({ q: z.string() })
-    const explicit = new Method({ path: '/search', methods: ['get'], schema }).handler(ok)
-    const all = new Method({ path: '/any', methods: ['all'], schema }).handler(ok)
+    const explicit = new Method({ path: '/search', type: ['get'], schema }).handler(ok)
+    const all = new Method({ path: '/any', type: ['all'], schema }).handler(ok)
     const { doc, warnings } = build([entry(explicit), entry(all)])
     expect(doc.paths['/search']?.get?.requestBody?.content['application/json']?.schema).toEqual({
       type: 'object', properties: { q: { type: 'string' } }, required: ['q']
@@ -856,11 +856,11 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('multipart routes (extension data shape)', () => {
-    const withSchema = RouteInspector.extend(new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true }, title: { required: true } } })
+    const withSchema = RouteInspector.extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true }, title: { required: true } } })
       .handler(ok)
-    const withoutSchema = RouteInspector.extend(new Method({ path: '/docs-up', methods: ['post'] }), { multipart: { docs: { multiple: true } } })
+    const withoutSchema = RouteInspector.extend(new Method({ path: '/docs-up', type: ['post'] }), { multipart: { docs: { multiple: true } } })
       .handler(ok)
-    const requiredOnly = RouteInspector.extend(new Method({ path: '/req-up', methods: ['post'] }), { multipart: { file: { required: true } } }).handler(ok)
+    const requiredOnly = RouteInspector.extend(new Method({ path: '/req-up', type: ['post'] }), { multipart: { file: { required: true } } }).handler(ok)
     const { doc } = build([entry(withSchema), entry(withoutSchema), entry(requiredOnly)])
     const file = { type: 'string', contentMediaType: 'application/octet-stream' }
     expect(doc.paths['/up']?.post?.requestBody).toEqual({
@@ -875,7 +875,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('multipart routes with the real @asterflow/multipart extension', () => {
-    const route = new Method({ path: '/avatar', methods: ['post'] })
+    const route = new Method({ path: '/avatar', type: ['post'] })
       .multipart({ avatar: { required: true, mimeTypes: ['image/png'], maxSize: 1024 }, extra: { multiple: true } })
       .handler(ok)
     const { doc } = build([entry(route)])
@@ -888,7 +888,7 @@ describe('OpenApiBuilder: operations', () => {
 
   test('a shared object returned by convertSchema is not mutated', () => {
     const shared: JsonSchema = { type: 'object', properties: { title: { type: 'string' } } }
-    const route = RouteInspector.extend(new Method({ path: '/up', methods: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true } } })
+    const route = RouteInspector.extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true } } })
       .handler(ok)
     const { doc } = build([entry(route)], { convertSchema: () => shared })
     expect(shared).toEqual({ type: 'object', properties: { title: { type: 'string' } } })
@@ -941,9 +941,9 @@ describe('OpenApiBuilder: paths and ids', () => {
   })
 
   test('all expansion does not overwrite explicit methods', () => {
-    const explicit = new Method({ path: '/x', methods: ['post'], name: 'explicit' }).handler(ok)
-    const all = new Method({ path: '/x', methods: ['all'], name: 'all' }).handler(ok)
-    const later = new Method({ path: '/x', methods: ['get'], name: 'later' }).handler(ok)
+    const explicit = new Method({ path: '/x', type: ['post'], name: 'explicit' }).handler(ok)
+    const all = new Method({ path: '/x', type: ['all'], name: 'all' }).handler(ok)
+    const later = new Method({ path: '/x', type: ['get'], name: 'later' }).handler(ok)
     const { doc, warnings } = build([entry(explicit), entry(all), entry(later)])
     const item = doc.paths['/x'] ?? {}
     expect(Object.keys(item).sort()).toEqual(['delete', 'get', 'head', 'options', 'patch', 'post', 'put'])
@@ -953,13 +953,13 @@ describe('OpenApiBuilder: paths and ids', () => {
     expect(item.put?.summary).toBe('all')
     expect(warnings).toEqual([])
 
-    const mixed = new Method({ path: '/y', methods: ['get', 'all'] }).handler(ok)
+    const mixed = new Method({ path: '/y', type: ['get', 'all'] }).handler(ok)
     expect(Object.keys(build([entry(mixed)]).doc.paths['/y'] ?? {})).toHaveLength(7)
   })
 
   test('two `all` routes on the same path: the last wins for every verb', () => {
-    const first = new Method({ path: '/z', methods: ['all'], name: 'first' }).handler(ok)
-    const second = new Method({ path: '/z', methods: ['all'], name: 'second' }).handler(ok)
+    const first = new Method({ path: '/z', type: ['all'], name: 'first' }).handler(ok)
+    const second = new Method({ path: '/z', type: ['all'], name: 'second' }).handler(ok)
     const { doc, warnings, details } = build([entry(first), entry(second)])
     const item = doc.paths['/z'] ?? {}
     expect(Object.values(item).map((operation) => operation?.summary)).toEqual(Array(7).fill('second'))
@@ -978,7 +978,7 @@ describe('OpenApiBuilder: paths and ids', () => {
   })
 
   test('reserved paths drop only GET/HEAD', () => {
-    const route = new Method({ path: '/docs', methods: ['all'] }).handler(ok)
+    const route = new Method({ path: '/docs', type: ['all'] }).handler(ok)
     const { doc, warnings } = build([entry(route)], {}, ['/docs'])
     expect(Object.keys(doc.paths['/docs'] ?? {})).toEqual(['put', 'post', 'delete', 'options', 'patch'])
     expect(warnings).toEqual([
@@ -989,7 +989,7 @@ describe('OpenApiBuilder: paths and ids', () => {
 
   test('same skeleton with different names is merged', () => {
     const a = new Method({ path: '/u/:id' }).handler(ok)
-    const b = new Method({ path: '/u/[name]', methods: ['delete'] }).handler(ok)
+    const b = new Method({ path: '/u/[name]', type: ['delete'] }).handler(ok)
     const { doc, warnings } = build([entry(a), entry(b)])
     expect(Object.keys(doc.paths)).toEqual(['/u/{id}'])
     expect(doc.paths['/u/{id}']?.delete?.parameters).toEqual([{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }])
@@ -1024,7 +1024,7 @@ describe('OpenApiBuilder: paths and ids', () => {
     router.path('/health').openapi({ tags: ['ops'] }).handler(ok)
     const { app } = await makeApp({ tags: [{ name: 'ops' }] })
     app.controller(router)
-    app.group({ basePath: '/v1', controllers: [new Method({ path: '/y/:id', methods: ['delete'] }).handler(ok)] })
+    app.group({ basePath: '/v1', controllers: [new Method({ path: '/y/:id', type: ['delete'] }).handler(ok)] })
     const doc = await docOf(app)
     expect(Object.keys(doc.paths)).toEqual(['/api/users/{id}', '/api/health', '/v1/y/{id}'])
     expect(doc.paths['/api/users/{id}']?.get?.parameters).toEqual([{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }])
@@ -1037,8 +1037,8 @@ describe('OpenApiBuilder: paths and ids', () => {
     interface Tree { children: Tree[] }
     const TreeSchema: z.ZodType<Tree> = z.lazy(() => z.object({ children: z.array(TreeSchema) }))
     const { app, warn } = await makeApp(undefined, [
-      new Method({ path: '/tree', methods: ['post'], schema: TreeSchema }).handler(ok),
-      new Method({ path: '/fn', methods: ['post'], schema: z.function() as never }).handler(ok)
+      new Method({ path: '/tree', type: ['post'], schema: TreeSchema }).handler(ok),
+      new Method({ path: '/fn', type: ['post'], schema: z.function() as never }).handler(ok)
     ])
     const doc = await docOf(app)
     expect(doc.components?.schemas?.Lazy1).toEqual({
@@ -1051,7 +1051,7 @@ describe('OpenApiBuilder: paths and ids', () => {
 
   test('a schema that throws on undefined does not break the document', async () => {
     const preprocess = z.object({ name: z.preprocess((value) => (value as string).trim(), z.string()) })
-    const { app, warn } = await makeApp(undefined, [new Method({ path: '/p', methods: ['post'], schema: preprocess }).handler(ok)])
+    const { app, warn } = await makeApp(undefined, [new Method({ path: '/p', type: ['post'], schema: preprocess }).handler(ok)])
     const response = await fetchApp(app, '/openapi.json')
     expect(response.status).toBe(200)
     const doc = await response.json() as OpenAPIObject
@@ -1064,7 +1064,7 @@ describe('OpenApiBuilder: paths and ids', () => {
   })
 
   test('custom convertSchema hook is used', () => {
-    const route = new Method({ path: '/h', methods: ['post'], schema: z.string() }).handler(ok)
+    const route = new Method({ path: '/h', type: ['post'], schema: z.string() }).handler(ok)
     const { doc } = build([entry(route)], { convertSchema: () => ({ type: 'string', title: 'Hooked' }) })
     expect(doc.paths['/h']?.post?.requestBody?.content['application/json']?.schema).toEqual({ type: 'string', title: 'Hooked' })
   })
@@ -1118,9 +1118,9 @@ describe('openapi plugin: every route documented without .openapi()', () => {
   })
 
   test('.openapi() only enriches; hide removes; explicit security wins', () => {
-    const route = new Method({ path: '/a', methods: ['get'] }).jwt().openapi({ summary: 'A', tags: ['x'] }).handler(ok)
-    const open = new Method({ path: '/b', methods: ['get'] }).jwt().openapi({ security: [] }).handler(ok)
-    const hidden = new Method({ path: '/c', methods: ['get'] }).openapi({ hide: true }).handler(ok)
+    const route = new Method({ path: '/a', type: ['get'] }).jwt().openapi({ summary: 'A', tags: ['x'] }).handler(ok)
+    const open = new Method({ path: '/b', type: ['get'] }).jwt().openapi({ security: [] }).handler(ok)
+    const hidden = new Method({ path: '/c', type: ['get'] }).openapi({ hide: true }).handler(ok)
     const { doc } = build([entry(route), entry(open), entry(hidden)])
     expect(doc.paths['/a']?.get).toMatchObject({ summary: 'A', tags: ['x'], security: [{ bearerAuth: [] }] })
     expect(doc.paths['/b']?.get?.security).toEqual([])
@@ -1128,9 +1128,9 @@ describe('openapi plugin: every route documented without .openapi()', () => {
   })
 
   test('auth strategies, optional guards, declared schemes, csrf(false) and autoSecurity: false', () => {
-    const auth = (options: object) => RouteInspector.extend(new Method({ path: '/auth', methods: ['post'] }), { auth: options, csrf: { header: 'X-Token' } }).handler(ok)
+    const auth = (options: object) => RouteInspector.extend(new Method({ path: '/auth', type: ['post'] }), { auth: options, csrf: { header: 'X-Token' } }).handler(ok)
     const schemes = { session: { type: 'apiKey', in: 'cookie', name: 'sid' }, bearerAuth: { type: 'http', scheme: 'bearer' } } as const
-    const both = RouteInspector.extend(new Method({ path: '/both', methods: ['get'] }), { jwt: { optional: true }, auth: {}, csrf: false }).handler(ok)
+    const both = RouteInspector.extend(new Method({ path: '/both', type: ['get'] }), { jwt: { optional: true }, auth: {}, csrf: false }).handler(ok)
     const { doc } = build([entry(auth({ strategies: ['session', 'unknown'], scopes: ['s'] })), entry(both)], { securitySchemes: { ...schemes } })
     expect(doc.paths['/auth']?.post?.security).toEqual([{ session: ['s'] }])
     expect(doc.paths['/auth']?.post?.parameters?.[0]?.name).toBe('X-Token')

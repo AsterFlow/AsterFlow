@@ -82,7 +82,7 @@ describe('bun: clearBunWebSocket() while listening warns once', () => {
 describe('only param parsing errors become 400 AST_ERROR', () => {
   test('a handler error in the url-parser format stays 500', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/fail/:id', methods: ['get'] }).handler(() => {
+      .controller(new Method({ path: '/fail/:id', type: ['get'] }).handler(() => {
         throw new Error('Error [E_CAST_NUMBER] at col 3: from a library')
       }))
     const base = await listenBun(app)
@@ -91,7 +91,7 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
 
   test('a bad typed param is still 400', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+      .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     const res = await fetch(`${base}/n/abc`)
     expect(res.status).toBe(400)
@@ -100,14 +100,14 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
 
   test('the 400 names the parameter that was refused', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/p/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+      .controller(new Method({ path: '/p/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     expect(await (await fetch(`${base}/p/x`)).json()).toMatchObject({ code: 'AST_ERROR', details: { code: 'E_CAST_NUMBER', param: 'id' } })
   })
 
   test('a declared query value is required unless it has ~ or a default', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/search?q&~sort&page.number=1', methods: ['get'] }).handler(({ response, url }) => response.success({ ...url.getSearchParams() })))
+      .controller(new Method({ path: '/search?q&~sort&page.number=1', type: ['get'] }).handler(({ response, url }) => response.success({ ...url.getSearchParams() })))
     const base = await listenBun(app)
     const missing = await fetch(`${base}/search`)
     expect([missing.status, await missing.json()]).toEqual([400, expect.objectContaining({ code: 'AST_ERROR', details: expect.objectContaining({ code: 'E_MISSING_PARAM', param: 'q' }) })])
@@ -116,7 +116,7 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
 
   test('a non-ErrorLog failure while parsing params is 500', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/p/:id', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+      .controller(new Method({ path: '/p/:id', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     const descriptor = Object.getOwnPropertyDescriptor(Match.prototype, 'params')!
     Object.defineProperty(Match.prototype, 'params', { configurable: true, get() { throw new TypeError('boom') } })
@@ -150,7 +150,7 @@ describe('hooks receive the Match', () => {
       .use(Plugin.create({ name: 'peek' })
         .on('onRequest', ({ match }) => { hookParams.push(match?.params) })
         .on('onResponse', ({ match }) => { hookParams.push(match?.params) }))
-      .controller(new Method({ path: '/u/:id.number/:name', methods: ['get'] }).handler(({ response, url }) => {
+      .controller(new Method({ path: '/u/:id.number/:name', type: ['get'] }).handler(({ response, url }) => {
         handlerParams = url.getParams()
         return response.success('ok')
       }))

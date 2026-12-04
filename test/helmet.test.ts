@@ -34,7 +34,7 @@ const ok = new Method({ path: '/hello' }).handler(({ response }) => response.suc
 const routes = () => [
   ok,
   new Method({ path: '/boom' }).handler(() => { throw new Error('boom') }),
-  new Method({ path: '/valid', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
+  new Method({ path: '/valid', type: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
   // Target style: verb via `.type()`; the path stays because the test does not use fs.
   new Method({ path: '/typed' }).type(Method.POST).schema(z.object({ name: z.string() }))
     .helmet({ xFrameOptions: false })
@@ -72,7 +72,7 @@ const routes = () => [
   new Method({ path: '/off-boom' }).helmet(false).handler(() => { throw new Error('boom') }),
   new Method({ path: '/keep-powered' }).helmet({ xPoweredBy: false }).handler(({ response }) => response.setHeader('X-Powered-By', 'PHP/5').success({ ok: true })),
   new Method({ path: '/strip-powered' }).helmet({ xPoweredBy: true }).handler(({ response }) => response.setHeader('X-Powered-By', 'PHP/5').success({ ok: true })),
-  new Method({ path: '/custom', methods: ['get', 'post'] })
+  new Method({ path: '/custom', type: ['get', 'post'] })
     .helmet({ xFrameOptions: false, contentSecurityPolicy: { directives: { frameAncestors: ['\'none\''] } } })
     .schema(z.object({ name: z.string() }).optional())
     .handler(({ response }) => response.success({ ok: true }))

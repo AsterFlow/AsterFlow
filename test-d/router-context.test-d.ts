@@ -78,14 +78,14 @@ describe('routes of a Router in the app', () => {
   })
 
   test('open paths that overlap keep every verb', () => {
-    const put = new Method({ path: '/users/:id', methods: ['put'] }).handler(({ response }) => response.noContent())
+    const put = new Method({ path: '/users/:id', type: ['put'] }).handler(({ response }) => response.noContent())
     const app = new AsterFlow().controller(new Router().controller(item, put))
 
     expect<InferRoutesContext<typeof app.routes>['/users/:id']['methods']>().type.toBe<readonly ['get'] | readonly ['put']>()
   })
 
   test('open paths that cannot overlap stay apart', () => {
-    const put = new Method({ path: '/:id', methods: ['put'] }).handler(({ response }) => response.noContent())
+    const put = new Method({ path: '/:id', type: ['put'] }).handler(({ response }) => response.noContent())
     const users = new Router({ path: '/users' })
     users.path('/me').handler(({ response }) => response.noContent())
     const app = new AsterFlow()
@@ -101,7 +101,7 @@ describe('routes of a Router in the app', () => {
 
   test('a path with only a route group or only a query answers at the group', () => {
     const grouped = new Method({ path: '(admin)' }).handler(({ response }) => response.noContent())
-    const query = new Method({ path: '?page', methods: ['put'] }).handler(({ response }) => response.noContent())
+    const query = new Method({ path: '?page', type: ['put'] }).handler(({ response }) => response.noContent())
     const app = new AsterFlow().controller(new Router({ path: '/a' }).controller(grouped, query))
 
     expect<keyof InferRoutesContext<typeof app.routes>>().type.toBe<'/a'>()

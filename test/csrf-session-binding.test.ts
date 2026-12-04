@@ -47,7 +47,7 @@ async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> 
     .use(sessionPlugin, { secrets: SESSION_SECRET, store: new MemoryStore({ cleanupInterval: 0 }), cookie: { secure: true }, ...session })
     .use(csrfPlugin, { selfOrigin: ORIGIN, secrets: CSRF_SECRET, ...csrf })
   for (const [path, handler] of Object.entries(routes)) app.controller(new Method({ path }).handler(handler))
-  app.controller(new Method({ path: '/submit', methods: ['post'] }).handler(({ response }) => response.success({ ok: true })))
+  app.controller(new Method({ path: '/submit', type: ['post'] }).handler(({ response }) => response.success({ ok: true })))
   await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
 
   /** Browser with its own cookie jar. */
@@ -158,7 +158,7 @@ describe('double-submit mode with @asterflow/session', () => {
         const token = await request.csrfRotate({ sessionId: 'new' })
         return response.success({ token, again: await request.csrfToken() })
       }))
-      .controller(new Method({ path: '/submit', methods: ['post'] }).handler(({ response }) => response.success({ ok: true })))
+      .controller(new Method({ path: '/submit', type: ['post'] }).handler(({ response }) => response.success({ ok: true })))
     await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
     const send = async (method: string, path: string, headers: Record<string, string>) => {
       const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({ host: 'app.test', origin: ORIGIN, ...headers }), getMethod: () => method, getTarget: () => path })

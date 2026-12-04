@@ -5,7 +5,7 @@ export class LegacyForm {
   /**
    * Checks the arguments of `new Method(...)`.
    *
-   * @throws {TypeError} For `new Method('post', { ... })`, a `handler` option and unknown options.
+   * @throws {TypeError} For `new Method('post', { ... })`, `methods` and unknown options.
    */
   static checkMethod(args: readonly unknown[]): void {
     const [options] = args
@@ -14,7 +14,8 @@ export class LegacyForm {
     if (typeof options === 'string' || args.length > 1) {
       throw new TypeError(`new Method('${verb}', { ... }) is the 2.x form. Use ${form}. ${LegacyForm.#guide}`)
     }
-    LegacyForm.#checkOptions('Method', options, ['path', 'name', 'methods', 'use', 'schema', 'query', 'params'], form)
+    if (typeof options === 'object' && options !== null && 'methods' in options) throw new TypeError('new Method({ methods }) is now new Method({ type }): one verb or a list, as in `.type(...)`.')
+    LegacyForm.#checkOptions('Method', options, ['path', 'name', 'type', 'use', 'schema', 'query', 'params', 'handler'], form)
   }
 
   /**

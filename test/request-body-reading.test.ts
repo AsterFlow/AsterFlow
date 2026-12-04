@@ -97,7 +97,7 @@ describe('limits on a served app', () => {
     const over = 'a'.repeat(DEFAULT_MAX_BODY_BYTES + 1)
 
     test(`${name}: maxBodyBytes Infinity opts out of the 1 MiB default`, async () => {
-      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/size', methods: ['post'] })
+      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/size', type: ['post'] })
         .handler(async ({ request, response }) => response.send({ size: (await request.getBody() as string).length }))), { maxBodyBytes: Infinity })
       try {
         const res = await fetch(`${app.url}/size`, { method: 'POST', body: over, headers: { 'content-type': 'text/plain' } })
@@ -108,7 +108,7 @@ describe('limits on a served app', () => {
     })
 
     test(`${name}: getBodyStream({ maxBytes }) raises or lowers the limit of one route`, async () => {
-      const read = (path: string, maxBytes: number) => RouteInspector.extend(new Method({ path, methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+      const read = (path: string, maxBytes: number) => RouteInspector.extend(new Method({ path, type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
         try {
           return response.send({ size: (await new Response(request.getBodyStream({ maxBytes })).arrayBuffer()).byteLength })
         } catch (err) {
@@ -133,8 +133,8 @@ describe('limits on a served app', () => {
       let runs = 0
       let aborted = 0
       const app = await serveApp(name, (app) => app
-        .controller(new Method({ path: '/create', methods: ['post'] }).handler(({ response }) => { runs++; return response.success('created') }))
-        .controller(new Method({ path: '/create-typed', methods: ['post'] }).schema(z.any()).handler(({ response }) => { runs++; return response.success('created') })))
+        .controller(new Method({ path: '/create', type: ['post'] }).handler(({ response }) => { runs++; return response.success('created') }))
+        .controller(new Method({ path: '/create-typed', type: ['post'] }).schema(z.any()).handler(({ response }) => { runs++; return response.success('created') })))
       try {
         for (const path of ['/create', '/create-typed']) {
           await new Promise<void>((resolve) => {
@@ -157,7 +157,7 @@ describe('limits on a served app', () => {
     })
 
     test(`${name}: an absolute-form request target finds its route`, async () => {
-      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/p', methods: ['get'] }).handler(({ response }) => response.success('found'))))
+      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/p', type: ['get'] }).handler(({ response }) => response.success('found'))))
       try {
         const answer = await rawRequest(app.port, `GET http://127.0.0.1:${app.port}/p HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`, /found|Unable/)
         expect(answer).toStartWith('HTTP/1.1 200')

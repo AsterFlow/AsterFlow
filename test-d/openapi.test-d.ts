@@ -37,7 +37,7 @@ describe('openapi types', () => {
   })
 
   test('schema inference survives .openapi()', () => {
-    new Method({ path: '/a', methods: ['post'], schema: z.object({ name: z.string() }) })
+    new Method({ path: '/a', type: ['post'], schema: z.object({ name: z.string() }) })
       .openapi({ summary: 'Create' })
       .handler(({ schema, response }) => {
         expect(schema).type.toBe<{ name: string }>()

@@ -129,11 +129,11 @@ describe('repeated header lines (appendHeader/appendCookie)', () => {
 
 describe('app.routes.match()', () => {
   const app = makeApp('node')
-    .controller(new Method({ path: '/users/:id.number', methods: ['get'] }).handler(({ response }) => response.success('user')))
-    .controller(new Method({ path: '/static', methods: ['get'] }).handler(({ response }) => response.success('static')))
-    .controller(new Method({ path: '/any', methods: ['all'] }).handler(({ response }) => response.success('all')))
-    .controller(new Method({ path: '/both', methods: ['all'] }).handler(({ response }) => response.success('all')))
-    .controller(new Method({ path: '/both', methods: ['post'] }).handler(({ response }) => response.success('post')))
+    .controller(new Method({ path: '/users/:id.number', type: ['get'] }).handler(({ response }) => response.success('user')))
+    .controller(new Method({ path: '/static', type: ['get'] }).handler(({ response }) => response.success('static')))
+    .controller(new Method({ path: '/any', type: ['all'] }).handler(({ response }) => response.success('all')))
+    .controller(new Method({ path: '/both', type: ['all'] }).handler(({ response }) => response.success('all')))
+    .controller(new Method({ path: '/both', type: ['post'] }).handler(({ response }) => response.success('post')))
 
   test('returns entry and parsed params before listen()', () => {
     const match = app.routes.match('GET', '/users/42?x=1')
@@ -160,7 +160,7 @@ describe('app.routes.match()', () => {
     expect(match.entry.path).toBe('/users/:id.number')
     expect(() => match.params).toThrow('Invalid numeric value')
     const base = await listen(makeApp('node')
-      .controller(new Method({ path: '/users/:id.number', methods: ['get'] }).handler(({ response, url }) => response.success(url.getParams()))), 'node')
+      .controller(new Method({ path: '/users/:id.number', type: ['get'] }).handler(({ response, url }) => response.success(url.getParams()))), 'node')
     expect(await (await fetch(`${base}/users/7`)).json()).toEqual({ id: 7 })
     expect((await fetch(`${base}/missing`)).status).toBe(404)
   })
@@ -222,7 +222,7 @@ describe('replaceable Bun websocket handler', () => {
 
   test('cleared before listen(): Bun.serve gets no websocket', async () => {
     const logger = new MemoryLogger()
-    const app = makeApp('bun', logger).controller(new Method({ path: '/socket', methods: ['get'] }).handler(({ response }) => response.status(426).send('no')))
+    const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => response.status(426).send('no')))
     app.driver.onUpgrade(() => true)
     app.driver.upgrades.replaceBunWebSocket({ message() {} })
     app.driver.upgrades.clearBunWebSocket()
@@ -251,8 +251,8 @@ describe('sliced BunFile on the Node adapter', () => {
 
   test('an existing slice streams with its own length; a missing one is a real ENOENT', async () => {
     const app = makeApp('node')
-      .controller(new Method({ path: '/slice', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(2, 7))))
-      .controller(new Method({ path: '/missing', methods: ['get'] }).handler(({ response }) => response.stream(Bun.file(join(dir, 'nope')).slice(0, 2))))
+      .controller(new Method({ path: '/slice', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(file).slice(2, 7))))
+      .controller(new Method({ path: '/missing', type: ['get'] }).handler(({ response }) => response.stream(Bun.file(join(dir, 'nope')).slice(0, 2))))
     const base = await listen(app, 'node')
     const res = await fetch(`${base}/slice`)
     expect(res.status).toBe(200)
@@ -274,9 +274,9 @@ describe('Bun keeps Content-Length for streams of known length', () => {
     const bytes = () => new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode('hello')); controller.close() } })
     async function* chunks() { yield 'hel'; yield 'lo' }
     const app = makeApp('bun')
-      .controller(new Method({ path: '/rs', methods: ['get'] }).handler(({ response }) => response.stream(bytes(), { length: 5 })))
-      .controller(new Method({ path: '/it', methods: ['get'] }).handler(({ response }) => response.stream(chunks(), { length: 5 })))
-      .controller(new Method({ path: '/blob', methods: ['get'] }).handler(({ response }) => response.stream(new Blob(['hello']))))
+      .controller(new Method({ path: '/rs', type: ['get'] }).handler(({ response }) => response.stream(bytes(), { length: 5 })))
+      .controller(new Method({ path: '/it', type: ['get'] }).handler(({ response }) => response.stream(chunks(), { length: 5 })))
+      .controller(new Method({ path: '/blob', type: ['get'] }).handler(({ response }) => response.stream(new Blob(['hello']))))
     const base = await listen(app, 'bun')
     for (const path of ['/rs', '/it', '/blob']) {
       const text = (await raw(base, `GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)).toLowerCase()
@@ -319,7 +319,7 @@ describe('query accessors', () => {
 
   for (const runtime of RUNTIMES) {
     test(`${runtime}: accessors on a real request`, async () => {
-      const app = makeApp(runtime).controller(new Method({ path: '/q', methods: ['get'] }).handler(({ request, response }) =>
+      const app = makeApp(runtime).controller(new Method({ path: '/q', type: ['get'] }).handler(({ request, response }) =>
         response.json({ path: request.getPath(), search: request.getSearch(), a: request.getQuery('a'), all: request.getQueryAll('a') })))
       const base = await listen(app, runtime)
       expect(await (await fetch(`${base}/q?a=1&a=2`)).json()).toEqual({ path: '/q', search: '?a=1&a=2', a: '1', all: ['1', '2'] })
@@ -353,7 +353,7 @@ describe('Mixin once', () => {
     const use = (config: object) => Reflect.apply(app.use, app, [plugin, config])
     use({ prefix: '/a' })
     use({ prefix: '/b' })
-    app.controller(new Method({ path: '/t', methods: ['get'] }).handler(({ response }) => response.send((response as unknown as { tag(): string }).tag())))
+    app.controller(new Method({ path: '/t', type: ['get'] }).handler(({ response }) => response.send((response as unknown as { tag(): string }).tag())))
     const base = await listen(app, 'node')
     expect(await (await fetch(`${base}/t`)).text()).toBe('tagged')
     expect(app.classes.size).toBe(1)
@@ -386,11 +386,11 @@ describe('request.signal', () => {
         }
       }
       const app = makeApp(runtime)
-        .controller(new Method({ path: '/ok', methods: ['get'] }).handler(({ request, response }) => {
+        .controller(new Method({ path: '/ok', type: ['get'] }).handler(({ request, response }) => {
           signals.push(request.signal)
           return response.send('done')
         }))
-        .controller(new Method({ path: '/stream', methods: ['get'] }).handler(({ request, response }) => {
+        .controller(new Method({ path: '/stream', type: ['get'] }).handler(({ request, response }) => {
           signals.push(request.signal)
           return response.stream(forever(request.signal))
         }))
@@ -412,7 +412,7 @@ describe('a FileHandle stream releases its descriptor', () => {
     const file = join(dir, 'f.txt')
     writeFileSync(file, 'abcdef')
     const handle = await open(file)
-    const app = makeApp('node').controller(new Method({ path: '/fd', methods: ['get'] }).handler(({ response }) =>
+    const app = makeApp('node').controller(new Method({ path: '/fd', type: ['get'] }).handler(({ response }) =>
       response.stream(handle.createReadStream({ start: 1, end: 3 }), { length: 3 })))
     const base = await listen(app, 'node')
     const done = closed(handle)

@@ -222,7 +222,7 @@ for (const runtime of ['node', 'bun'] as const) {
       test(`request.limits with ${value} answers 500 instead of turning the limit off`, async () => {
         const url = await serve(runtime, (app) => app
           .use(Plugin.create({ name: 'limit' }).on('onRequest', ({ request }) => { request.limits = { ...request.limits, maxBodyBytes: value as number } }))
-          .controller(new Method({ path: '/', methods: ['post'] }).handler(({ response }) => response.send('ok'))))
+          .controller(new Method({ path: '/', type: ['post'] }).handler(({ response }) => response.send('ok'))))
         const answer = await fetch(url, { method: 'POST', body: '123456789' })
         expect(answer.status).toBe(500)
         expect(await answer.text()).toContain('request.limits.maxBodyBytes must be a number of bytes')
@@ -261,7 +261,7 @@ test('request.limits is checked per field and kept as a frozen copy', () => {
 })
 
 test('bun: a body above 128 MiB reaches an app whose limit allows it', async () => {
-  const route = new Method({ path: '/', methods: ['post'] }).handler(({ request, response }) => response.send(String((request.getHeader('content-length')))))
+  const route = new Method({ path: '/', type: ['post'] }).handler(({ request, response }) => response.send(String((request.getHeader('content-length')))))
   const size = 129 * 1024 * 1024
   const body = new Uint8Array(size)
   for (const [maxBodyBytes, status] of [[Infinity, 200], [size, 200], [size - 1, 413]] as const) {

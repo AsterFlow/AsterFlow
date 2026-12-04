@@ -51,7 +51,7 @@ describe('per-call getBody({ maxBytes }) is not cached and does not poison', () 
   for (const runtime of RUNTIMES) {
     for (const mode of ['content-length', 'chunked'] as const) {
       test(`${runtime} (${mode}): concurrent plain getBody() resolves; later calls resolve`, async () => {
-        const route = new Method({ path: '/b', methods: ['post'] }).handler(async ({ request, response }) => {
+        const route = new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => {
           const [limited, plain] = await Promise.allSettled([request.getBody({ maxBytes: 5 }), request.getBody()])
           const again = await request.getBody()
           const limitedAgain = await Promise.resolve(request.getBody({ maxBytes: 5 })).then(() => 'ok', (err: unknown) => BodyTooLargeError.is(err) && err.perCall ? 'perCall' : 'other')
@@ -80,7 +80,7 @@ describe('per-call getBody({ maxBytes }) is not cached and does not poison', () 
 describe('setCookie: the last call wins per (name, domain, path), with or without options', () => {
   for (const runtime of RUNTIMES) {
     test(`${runtime}`, async () => {
-      const route = new Method({ path: '/c', methods: ['get'] }).handler(({ request, response }) => {
+      const route = new Method({ path: '/c', type: ['get'] }).handler(({ request, response }) => {
         const order = request.getHeaders()['x-order']
         if (order === 'two-then-three') response.setCookie('a', '1').setCookie('a', '2', { httpOnly: true })
         if (order === 'three-then-two') response.setCookie('a', '2', { httpOnly: true }).setCookie('a', '1')
@@ -158,7 +158,7 @@ describe('response.file(FileBody) owns the fd', () => {
   for (const runtime of RUNTIMES) {
     test(`${runtime}: released after finish, with range and Content-Length`, async () => {
       let body: FileBody | undefined
-      const route = new Method({ path: '/f', methods: ['get'] }).handler(async ({ response }) => {
+      const route = new Method({ path: '/f', type: ['get'] }).handler(async ({ response }) => {
         body = await FileBody.open(small, { start: 6, end: 9 })
         return response.file(body, 'text/plain')
       })
@@ -173,7 +173,7 @@ describe('response.file(FileBody) owns the fd', () => {
 
     test(`${runtime}: released when the body is replaced before sending`, async () => {
       let body: FileBody | undefined
-      const route = new Method({ path: '/r', methods: ['get'] }).handler(async ({ response }) => {
+      const route = new Method({ path: '/r', type: ['get'] }).handler(async ({ response }) => {
         body = await FileBody.open(small)
         response.file(body)
         return response.success('replaced')
@@ -188,7 +188,7 @@ describe('response.file(FileBody) owns the fd', () => {
   for (const runtime of RUNTIMES) {
     test(`${runtime}: released when the handler throws after response.file()`, async () => {
       let body: FileBody | undefined
-      const route = new Method({ path: '/t', methods: ['get'] }).handler(async ({ response }) => {
+      const route = new Method({ path: '/t', type: ['get'] }).handler(async ({ response }) => {
         body = await FileBody.open(small)
         response.file(body)
         throw new Error('boom after file')
@@ -204,7 +204,7 @@ describe('response.file(FileBody) owns the fd', () => {
 
     test(`${runtime}: released after a client abort`, async () => {
       let body: FileBody | undefined
-      const route = new Method({ path: '/a', methods: ['get'] }).handler(async ({ response }) => {
+      const route = new Method({ path: '/a', type: ['get'] }).handler(async ({ response }) => {
         body = await FileBody.open(big)
         return response.file(body)
       })
@@ -223,7 +223,7 @@ describe('response.file(FileBody) owns the fd', () => {
 
   test('HEAD releases the fd without reading', async () => {
     let body: FileBody | undefined
-    const route = new Method({ path: '/h', methods: ['get', 'head'] }).handler(async ({ response }) => {
+    const route = new Method({ path: '/h', type: ['get', 'head'] }).handler(async ({ response }) => {
       body = await FileBody.open(small)
       return response.file(body)
     })
@@ -237,7 +237,7 @@ describe('response.file(FileBody) owns the fd', () => {
 
 describe('Bun close() is bounded by default', () => {
   test('a default close() after a 413 from a cancelled body resolves', async () => {
-    const route = new Method({ path: '/s', methods: ['post'] }).handler(async ({ request, response }) => {
+    const route = new Method({ path: '/s', type: ['post'] }).handler(async ({ request, response }) => {
       const stream = request.getBodyStream()
       await new Response(stream).arrayBuffer()
       return response.success('read')
@@ -255,7 +255,7 @@ describe('Bun close() is bounded by default', () => {
   test('node: close({ graceMs }) force-closes a request that never finishes', async () => {
     let entered!: () => void
     const inside = new Promise<void>((resolve) => { entered = resolve })
-    const route = new Method({ path: '/never', methods: ['get'] }).handler(async ({ response }) => {
+    const route = new Method({ path: '/never', type: ['get'] }).handler(async ({ response }) => {
       entered()
       await new Promise(() => {})
       return response.success('never')
@@ -273,7 +273,7 @@ describe('Bun close() is bounded by default', () => {
   test('a handler that never resolves: close({ graceMs }) returns within graceMs + 1000 ms', async () => {
     let entered!: () => void
     const inside = new Promise<void>((resolve) => { entered = resolve })
-    const route = new Method({ path: '/never', methods: ['get'] }).handler(async ({ response }) => {
+    const route = new Method({ path: '/never', type: ['get'] }).handler(async ({ response }) => {
       entered()
       await new Promise(() => {})
       return response.success('never')
@@ -398,7 +398,7 @@ describe('the Bun adapter with response.file(FileBody) (Bun 1.4 limitation, pinn
   }
 
   test.if(BUN_14)('200 and 206 (even a 10-byte range) are chunked: the fd stream needs a second pull for EOF; HEAD keeps Content-Length', async () => {
-    const route = new Method({ path: '/f', methods: ['get', 'head'] }).handler(async ({ request, response }) => {
+    const route = new Method({ path: '/f', type: ['get', 'head'] }).handler(async ({ request, response }) => {
       const partial = request.getHeaders()['x-partial'] === '1'
       const body = await FileBody.open(file, partial ? { start: 10, end: 19 } : {})
       if (partial) response.status(206 as never).setHeader('Content-Range', `bytes 10-19/${256 * 1024}`)

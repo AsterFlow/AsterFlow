@@ -38,7 +38,7 @@ const forwarded = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.ex
 
 for (const runtime of ['node', 'bun'] as const) {
   describe(`${runtime}: AsterFlowOptions.trustProxy`, () => {
-    const route = new Method({ path: '/origin', methods: ['get'] }).handler(({ request, response }) => {
+    const route = new Method({ path: '/origin', type: ['get'] }).handler(({ request, response }) => {
       const override = request.getHeaders()['x-trust'] ?? null
       return response.success(String(override === null ? request.getOrigin() : request.getOrigin({ trustProxy: override === '1' })))
     })
@@ -60,7 +60,7 @@ for (const runtime of ['node', 'bun'] as const) {
     let handled = false
     const url = await serve(runtime, (app) => app
       .use(Plugin.create({ name: 'old-limit' }).on('onRequest', ({ request }) => { Object.assign(request, { maxBodyBytes: 4 }) }))
-      .controller(new Method({ path: '/up', methods: ['post'] }).handler(({ response }) => {
+      .controller(new Method({ path: '/up', type: ['post'] }).handler(({ response }) => {
         handled = true
         return response.send('ok')
       })))
@@ -74,7 +74,7 @@ for (const runtime of ['node', 'bun'] as const) {
     test('two apps pass their own drainCap/drainTimeoutMs to BodyLimit.stream', async () => {
       const spy = spyOn(BodyLimit, 'stream')
       try {
-        const route = new Method({ path: '/up', methods: ['post'] }).handler(async ({ request, response }) => {
+        const route = new Method({ path: '/up', type: ['post'] }).handler(async ({ request, response }) => {
           return response.success(await new Response(request.getBodyStream()).text())
         })
         const a = await serve(runtime, (app) => app.controller(route), { maxBodyBytes: 100, body: { drainCap: 0, drainTimeoutMs: 5 } })
@@ -118,7 +118,7 @@ describe('limits of one app', () => {
       .use(Plugin.create({ name: 'raise' }).on('onRequest', ({ request }) => {
         if (request.getPath() === '/raised') request.limits = { ...request.limits, maxBodyBytes: 100 }
       }))
-    for (const path of ['/raised', '/plain']) app.controller(new Method({ path, methods: ['post'] }).handler(({ response }) => response.send('ok')))
+    for (const path of ['/raised', '/plain']) app.controller(new Method({ path, type: ['post'] }).handler(({ response }) => response.send('ok')))
     const statuses = await Promise.all(['/raised', '/plain', '/raised', '/plain'].map(async (path) => {
       const sent = await app.driver.dispatch(createBunRequest(body(path)), (response) => response)
       return sent?.getStatus()

@@ -102,8 +102,8 @@ describe.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('HEAD routi
       .use(Plugin.create({ name: 'spy' }).on('onSend', ({ router }) => { seen.push(router?.path) }))
       .controller(new Method({ path: '/item' }).handler(({ response }) => response.setHeader('X-Item', '1').success({ ok: true })))
       .controller(new Method({ path: '/explicit' }).handler(({ response }) => response.success('get')))
-      .controller(new Method({ path: '/explicit', methods: ['head'] }).handler(({ response }) => response.setHeader('X-Head', 'yes').success('')))
-      .controller(new Method({ path: '/only-post', methods: ['post'] }).handler(({ response }) => response.success('post')))
+      .controller(new Method({ path: '/explicit', type: ['head'] }).handler(({ response }) => response.setHeader('X-Head', 'yes').success('')))
+      .controller(new Method({ path: '/only-post', type: ['post'] }).handler(({ response }) => response.success('post')))
     const url = await start(app, runtime)
 
     const head = await fetch(`${url}/item`, { method: 'HEAD' })
@@ -131,9 +131,9 @@ describe.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('HEAD routi
 describe('routes.find and all-method routes', () => {
   test('specific verb wins over all; all matches any verb', async () => {
     const app = makeApp(adapters.node)
-      .controller(new Method({ path: '/any', methods: ['all'] }).handler(({ request, response }) => response.success(`all:${request.getMethod()}`)))
+      .controller(new Method({ path: '/any', type: ['all'] }).handler(({ request, response }) => response.success(`all:${request.getMethod()}`)))
       .controller(new Method({ path: '/mixed' }).handler(({ response }) => response.success('get')))
-      .controller(new Method({ path: '/mixed', methods: ['all'] }).handler(({ response }) => response.success('all')))
+      .controller(new Method({ path: '/mixed', type: ['all'] }).handler(({ response }) => response.success('all')))
 
     expect(app.routes.find('get', '/mixed')?.methods).toEqual(['get'])
     expect(app.routes.find('POST', '/mixed')?.methods).toEqual(['all'])
@@ -315,7 +315,7 @@ describe('plugin contexts and locals', () => {
 })
 
 describe('maxBodyBytes', () => {
-  const schemaRoute = () => new Method({ path: '/echo', methods: ['post'] })
+  const schemaRoute = () => new Method({ path: '/echo', type: ['post'] })
     .schema(z.object({ a: z.string() }))
     .handler(({ response, schema }) => response.success(schema))
 
@@ -335,7 +335,7 @@ describe('maxBodyBytes', () => {
   })
 
   test('getBodyStream is limited on every adapter path (raw body route)', async () => {
-    const route = RouteInspector.extend(new Method({ path: '/raw', methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+    const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
       try {
         return response.success(await new Response(request.getBodyStream()).text())
       } catch (err) {
@@ -412,7 +412,7 @@ describe('maxBodyBytes', () => {
 describe('getMethod is upper-case on every adapter', () => {
   test.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('%s', async (runtime) => {
     const app = makeApp(runtimes[runtime].driver)
-      .controller(new Method({ path: '/m', methods: ['patch'] }).handler(({ request, response }) => response.success(request.getMethod())))
+      .controller(new Method({ path: '/m', type: ['patch'] }).handler(({ request, response }) => response.success(request.getMethod())))
     const url = await start(app, runtime)
     expect(await (await fetch(`${url}/m`, { method: 'PATCH' })).text()).toBe('PATCH')
   })

@@ -36,7 +36,7 @@ type App = ReturnType<typeof makeApp>
 
 const ALL = ['get', 'post', 'put', 'patch', 'delete'] as const
 const route = (path: string, fn: Handler = ({ response }) => response.success({ ok: true }), configure?: (m: MethodClass) => MethodClass) => {
-  const method = new Method({ path, methods: [...ALL] as never })
+  const method = new Method({ path, type: [...ALL] as never })
   return (configure ? configure(method as never) : method).handler(fn as never) as unknown as AnyRouter
 }
 

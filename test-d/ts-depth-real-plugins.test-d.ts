@@ -20,14 +20,14 @@ import { describe, expect, test } from 'tstyche'
 
 type ContextOf<App> = App extends { routes: infer Table } ? InferRoutesContext<Table> : never
 
-const a = new Method({ path: '/a', methods: ['get'] }).handler(({ response }) => response.success({ a: 1 }))
-const b = new Method({ path: '/b/:id', methods: ['post'] }).handler(({ response, url }) => response.success({ id: url.getParams().id }))
+const a = new Method({ path: '/a', type: ['get'] }).handler(({ response }) => response.success({ a: 1 }))
+const b = new Method({ path: '/b/:id', type: ['post'] }).handler(({ response, url }) => response.success({ id: url.getParams().id }))
 const c = new Method({ path: '/me' }).jwt().handler(({ request, response }) => {
   expect(request.jwt).type.toBe<JWTPayload>()
   return response.success({ ok: true })
 })
-const d = new Method({ path: '/d', methods: ['get'] }).handler(({ response }) => response.success({ d: 'x' }))
-const e = new Method({ path: '/e', methods: ['get'] }).handler(({ response }) => response.success({ e: 'x' }))
+const d = new Method({ path: '/d', type: ['get'] }).handler(({ response }) => response.success({ d: 'x' }))
+const e = new Method({ path: '/e', type: ['get'] }).handler(({ response }) => response.success({ e: 'x' }))
 
 describe('real plugins in one idiomatic chain', () => {
   test('14 plugins + controllers + middleware compile and keep exact types', () => {

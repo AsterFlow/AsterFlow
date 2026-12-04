@@ -21,7 +21,7 @@ afterEach(async () => {
 })
 
 async function serve(runtime: Runtime): Promise<string> {
-  const route = new Method({ path: '/o', methods: ['get'] }).handler(({ request, response }) => response.success({
+  const route = new Method({ path: '/o', type: ['get'] }).handler(({ request, response }) => response.success({
     plain: request.getOrigin() ?? null,
     https: request.getOrigin({ protocol: 'https' }) ?? null,
     proxied: request.getOrigin({ trustProxy: true }) ?? null
@@ -72,7 +72,7 @@ describe('BodyLimit.drain default path', () => {
 
 describe('Bun close({ graceMs })', () => {
   async function bunApp(hang: boolean) {
-    const route = new Method({ path: '/h', methods: ['get'] }).handler(async ({ response }) => {
+    const route = new Method({ path: '/h', type: ['get'] }).handler(async ({ response }) => {
       if (hang) await new Promise((r) => setTimeout(r, 1500))
       return response.success('ok')
     })

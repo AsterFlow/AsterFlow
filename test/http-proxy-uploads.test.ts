@@ -148,7 +148,7 @@ test('multipart uploads are forwarded untouched when the multipart plugin is reg
   const target = await upstream()
   const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
     .use(multipartPlugin).use(httpProxyPlugin, { routes: { '/api': target } })
-    .controller(new Method({ path: '/route', methods: ['post'] }).proxy(target).handler(({ response }) => response.success({})))
+    .controller(new Method({ path: '/route', type: ['post'] }).proxy(target).handler(({ response }) => response.success({})))
   await app.listen({ port: 0, host: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
   const { port } = (app.driver.server as Server).address() as AddressInfo

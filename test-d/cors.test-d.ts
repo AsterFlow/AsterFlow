@@ -52,7 +52,7 @@ describe('cors types', () => {
     expect(new Method({ path: '/x' }).cors).type.not.toBeCallableWith({ origin: 1 })
     expect<RouteExtensions['cors']>().type.toBe<CorsRouteOptions | undefined>()
     // `.cors()` preserves the method's Props (path, methods, schema).
-    const method = new Method({ path: '/x', methods: ['post'] })
+    const method = new Method({ path: '/x', type: ['post'] })
     expect(method.cors({ maxAge: 1 })).type.toBe<typeof method>()
     expect(method.cors(false)).type.toBe<typeof method>()
   })

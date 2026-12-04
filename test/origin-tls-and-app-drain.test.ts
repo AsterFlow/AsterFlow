@@ -73,7 +73,7 @@ describe('getBody() 413 uses the app drain settings on every adapter', () => {
   test('node: IncomingBody.drain receives the app cap and timeout', async () => {
     const spy = spyOn(IncomingBody, 'drain')
     try {
-      const route = new Method({ path: '/up', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
+      const route = new Method({ path: '/up', type: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
       const a = await serve('node', (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 4096, drainTimeoutMs: 40 } })
       const b = await serve('node', (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 2048, drainTimeoutMs: 30 } })
       for (const url of [a, b]) {
@@ -92,7 +92,7 @@ describe('getBody() 413 uses the app drain settings on every adapter', () => {
   test('bun: BodyLimit.drain receives the app cap after a getBody() 413', async () => {
     const spy = spyOn(BodyLimit, 'drain')
     try {
-      const route = new Method({ path: '/up', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
+      const route = new Method({ path: '/up', type: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
       const url = await serve('bun', (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 4096, drainTimeoutMs: 40 } })
       const res = await fetch(`${url}/up`, { method: 'POST', body: chunked(200_000), duplex: 'half' } as RequestInit)
       expect(res.status).toBe(413)
@@ -143,7 +143,7 @@ describe('getOrigin() uses the socket protocol on a direct TLS server', () => {
   })
 
   test('plain http servers stay http; an explicit protocol option wins', async () => {
-    const route = new Method({ path: '/o', methods: ['get'] }).handler(({ request, response }) => response.success(`${request.getOrigin()} ${request.getOrigin({ protocol: 'https' })}`))
+    const route = new Method({ path: '/o', type: ['get'] }).handler(({ request, response }) => response.success(`${request.getOrigin()} ${request.getOrigin({ protocol: 'https' })}`))
     for (const runtime of ['node', 'bun'] as const) {
       const url = await serve(runtime, (app) => app.controller(route))
       const host = url.slice('http://'.length)

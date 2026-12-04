@@ -4,8 +4,13 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 
 ## Unreleased
 
+### Added
+
+- `new Method({ ..., handler })` declares a finished route in one object, typed as the chain: `path`, `name`, `type`, `use`, `params`, `query`, `schema` and `handler`.
+
 ### Breaking
 
+- The `methods` option of `new Method()` is `type`, as the step of the chain. It takes one verb or a list, and `methods` throws a `TypeError`.
 - The Express and Fastify adapters were removed: `adapters.express`, `adapters.fastify`, `Runtime.Express`, `Runtime.Fastify`, `createExpressRequest` and `createFastifyRequest`. Use `adapters.node` or `adapters.bun`; the [migration guide](docs/migration/2.x-to-3.0.md#the-express-and-fastify-adapters-were-removed) shows how to move an application route by route.
 - `@asterflow/rate-limit` no longer reads the client address from `ip` of the raw request.
 - The route table is `app.routes`, a `Routes` of `@asterflow/router`: `app.routes()` is `app.routes.list()`, `app.findRoute()` is `app.routes.find()` and `app.matchRoute()` is `app.routes.match()`. `app.reminist` was removed.
@@ -26,6 +31,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 
 ### Fixed
 
+- The editor suggests the options of `new Method({ })`. It suggested nothing while the object had no option.
 - The app keeps the types of the routes of a `Router` given to `controller()` or `controllers`: path, verbs, middlewares and responses, also in nested groups. They were lost in `app.controller(router)` and `app.group()`.
 - Two verbs on the same path no longer mix their types: `InferRoutesContext` has the union of both.
 - `new Router({ use: auth })`, with one middleware outside a list, gives its values to the handlers.

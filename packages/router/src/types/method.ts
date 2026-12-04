@@ -7,7 +7,7 @@ import type { AnyMiddleware, MiddlewareOutput } from './middleware'
 import type { StripRouteGroups } from './router'
 import type { AnySchema, InferSchema } from './schema'
 import type { MergeProps } from './utils'
-import type { MethodClass } from '../controllers/Method'
+import type { Method, MethodClass } from '../controllers/Method'
 
 /** HTTP verbs accepted by the routes. */
 export const METHODS = ['all', 'get', 'post', 'put', 'delete', 'options', 'head', 'patch'] as const
@@ -81,22 +81,43 @@ export interface DefaultMethodProps extends MethodProps {
 /** Route props from a partial patch over `DefaultMethodProps`. */
 export type Route<Patch extends object = {}> = MergeProps<DefaultMethodProps, Patch>
 
-/** Options of `new Method(options)`; the handler only comes in through `.handler(fn)`. */
-export type MethodOptions = {
-  path?: string
+/**
+ * Options of `new Method(options)`: each one is the same as the step of the chain with its name.
+ * One type parameter per option, and not one for the whole object: the editor then suggests
+ * the options of an empty object, and `handler` is typed by the others.
+ */
+export interface MethodOptions<
+  Path extends string | undefined = string | undefined,
+  Type extends MethodKeys | readonly MethodKeys[] | undefined = MethodKeys | readonly MethodKeys[] | undefined,
+  Use extends UseInput | undefined = UseInput | undefined,
+  Schema extends AnySchema | undefined = AnySchema | undefined,
+  Query extends AnySchema | undefined = AnySchema | undefined,
+  Params extends AnySchema | undefined = AnySchema | undefined,
+  Handler = MethodProps['handler']
+> {
+  /** Path of the route. With `@asterflow/fs` it comes from the file. */
+  path?: Path
+  /** Name of the route in the logs. */
   name?: string
-  methods?: readonly MethodKeys[]
-  use?: UseInput
-  schema?: AnySchema
-  query?: AnySchema
-  params?: AnySchema
+  /** One HTTP verb or a list; `'get'` by default. */
+  type?: Type
+  /** One middleware or a list. */
+  use?: Use
+  /** Validates the body: zod 3, zod 4 or kfg. */
+  schema?: Schema
+  /** Validates the query string. */
+  query?: Query
+  /** Validates the path params. */
+  params?: Params
+  /** Answers the request. With it the route is finished: there are no more steps. */
+  handler?: Handler
 }
 
-/** Props inferred from the literal options of `new Method({...})`. */
-export type OptionsProps<O extends MethodOptions> = Route<{
+/** Props of a route from the types of its options; an absent one is `undefined` or missing. */
+export type OptionsProps<O extends object> = Route<{
   path: O extends { path: infer P extends string } ? StripRouteGroups<P> extends '' ? string : StripRouteGroups<P> : string
-  mount: O extends { path: infer P extends string } ? StripRouteGroups<P> extends '' ? '' : undefined : 'path' extends keyof O ? undefined : ''
-  methods: O extends { methods: infer M extends readonly MethodKeys[] } ? M : readonly ['get']
+  mount: O extends { path: infer P extends string } ? StripRouteGroups<P> extends '' ? '' : undefined : ''
+  methods: O extends { type: infer K extends MethodKeys | readonly MethodKeys[] } ? NormalizeMethods<K> : readonly ['get']
   middlewares: O extends { use: infer U extends UseInput } ? FlattenUse<[U]> : []
   schema: O extends { schema: infer S extends AnySchema } ? S : AnySchema
   query: O extends { query: infer Q extends AnySchema } ? Q : undefined
@@ -132,8 +153,8 @@ export type SpreadMiddlewareContext<
  */
 export interface PluginContexts {}
 
-/** Handler signature of a route, derived from its props. */
-export type MethodHandler<Props extends MethodProps> = (args: {
+/** Argument of the handler of a route, derived from its props. */
+export type HandlerArgs<Props extends MethodProps> = {
   instance: AnyAsterflow
   request: ExtendedRequest<Props['drive'], Props['requestExt']>
   response: AsterResponse<Props['responder']>
@@ -147,9 +168,20 @@ export type MethodHandler<Props extends MethodProps> = (args: {
 }
   & (Props['query'] extends AnySchema ? { query: InferSchema<Props['query']> } : {})
   & (Props['params'] extends AnySchema ? { params: InferSchema<Props['params']> } : {})
-  & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>, BaseHandlerKeys<Props>>) =>
-  | Promise<AsterResponse<Props['responder']>>
-  | AsterResponse<Props['responder']>
+  & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>, BaseHandlerKeys<Props>>
+
+/** What a handler returns. */
+export type HandlerResult<Responder extends Responders = Responders> = Promise<AsterResponse<Responder>> | AsterResponse<Responder>
+
+/** Handler signature of a route, derived from its props. */
+export type MethodHandler<Props extends MethodProps> = (args: HandlerArgs<Props>) => HandlerResult<Props['responder']>
+
+declare const Absent: unique symbol
+
+/** Result of a `new Method(options)` without `handler` (type only). No handler can return it. */
+export interface NoHandler {
+  readonly [Absent]: never
+}
 
 /** Input of `Method.run`. */
 export interface MethodRunArgs {
@@ -167,11 +199,22 @@ export type ExtendedRequest<
   RequestExt extends Record<string, unknown>
 > = Omit<AsterRequest<Drive>, keyof RequestExt> & RequestExt
 
-/**
- * Type of the constructor exported as `Method`: the `MethodClass` static with a
- * generic `new`, inferring `Props` from the options passed.
- */
+/** Type of the constructor exported as `Method`: the `MethodClass` static with a `new` that infers the `Props` from the options. */
 export type MethodConstructor = Omit<typeof MethodClass, 'prototype'> & {
-  new <const O extends MethodOptions = {}>(options?: O): MethodClass<OptionsProps<O>>
+  new <
+    const Path extends string | undefined = undefined,
+    const Type extends MethodKeys | readonly MethodKeys[] | undefined = undefined,
+    const Use extends UseInput | undefined = undefined,
+    const Schema extends AnySchema | undefined = undefined,
+    const Query extends AnySchema | undefined = undefined,
+    const Params extends AnySchema | undefined = undefined,
+    Result extends HandlerResult | NoHandler = NoHandler
+  >(options?: MethodOptions<Path, Type, Use, Schema, Query, Params, (args: HandlerArgs<OptionsProps<{ path: Path, type: Type, use: Use, schema: Schema, query: Query, params: Params }>>) => Result>): BuiltMethod<OptionsProps<{ path: Path, type: Type, use: Use, schema: Schema, query: Query, params: Params }>, Result>
   readonly prototype: MethodClass
 }
+
+/** What `new Method(options)` returns: a finished route with `handler`, the builder without it. */
+export type BuiltMethod<Props extends MethodProps, Result> =
+  [Result] extends [never] ? Method<MergeProps<Props, { handler: (args: HandlerArgs<Props>) => Result }>>
+    : [Result] extends [NoHandler] ? MethodClass<Props>
+      : Method<MergeProps<Props, { handler: (args: HandlerArgs<Props>) => Result }>>

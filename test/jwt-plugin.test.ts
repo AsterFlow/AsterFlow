@@ -112,7 +112,7 @@ describe('guard', () => {
       new Method({ path: '/boom' }).jwt({ authorize: () => { throw new Error('db down') } }).handler(({ response }) => response.success({ ok: true })),
       new Method({ path: '/aud' }).jwt({ verify: { audience: 'billing' } }).handler(({ response }) => response.success({ ok: true })),
       new Method({ path: '/open' }).handler(({ request, response }) => response.success({ jwt: request.jwt ?? null })),
-      new Method({ path: '/cors', methods: ['options'] }).jwt().handler(({ response }) => response.success({ ok: true }))
+      new Method({ path: '/cors', type: ['options'] }).jwt().handler(({ response }) => response.success({ ok: true }))
     )
     await listen(app)
   })

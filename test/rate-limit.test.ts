@@ -48,7 +48,7 @@ const routes = [
     .handler(({ request, response }) => response.success({ key: request.rateLimit?.key ?? null })),
   new Method({ path: '/free' }).rateLimit(false).handler(({ request, response }) => response.success({ limited: 'rateLimit' in request })),
   new Method({ path: '/boom' }).handler(() => { throw new Error('boom') }),
-  new Method({ path: '/validate', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
+  new Method({ path: '/validate', type: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
   // Global: resets its own quota via the mixin's typed helper.
   new Method({ path: '/reset' }).handler(async ({ request, response }) => {
     await request.resetRateLimit?.()

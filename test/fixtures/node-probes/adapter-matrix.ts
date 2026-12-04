@@ -24,8 +24,8 @@ export class AdapterMatrix {
   static #app(driver: AnyAdapter) {
     const refuse = new Middleware({ name: 'refuse', onRun: () => new AsterResponse().unauthorized({ by: 'middleware' }) })
     return new AsterFlow({ driver, logger: new QuietLogger() })
-      .controller(new Method({ path: '/echo', methods: ['post'] }).handler(({ schema, response }) => response.send({ type: typeof schema, value: schema })))
-      .controller(new Method({ path: '/signup', methods: ['post'] }).schema(z.object({ password: z.string() })).handler(({ response }) => response.status(201)))
+      .controller(new Method({ path: '/echo', type: ['post'] }).handler(({ schema, response }) => response.send({ type: typeof schema, value: schema })))
+      .controller(new Method({ path: '/signup', type: ['post'] }).schema(z.object({ password: z.string() })).handler(({ response }) => response.status(201)))
       .controller(new Method({ path: '/silent' }).handler(({ response }) => response))
       // @ts-expect-error - the types ask for a response; plain JavaScript can return nothing
       .controller(new Method({ path: '/nothing' }).handler(() => undefined))

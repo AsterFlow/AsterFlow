@@ -32,7 +32,7 @@ afterEach(async () => {
 type Runtime = 'bun' | 'node'
 
 async function serve(runtime: Runtime, make: () => Promise<FileBody>, bodies: FileBody[]): Promise<string> {
-  const route = new Method({ path: '/file', methods: ['get', 'head'] }).handler(async ({ response }) => {
+  const route = new Method({ path: '/file', type: ['get', 'head'] }).handler(async ({ response }) => {
     const body = await make()
     bodies.push(body)
     return response.stream(body, { length: body.size })

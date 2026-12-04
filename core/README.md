@@ -137,7 +137,7 @@ The handler does not run in any of these cases, except on a `rawBody` route: the
 ## Routing rules
 
 - **HEAD** - without its own `head` route, `HEAD` uses the `GET` route and is sent without a body (the GET's headers and `Content-Length`; RFC 9110 §9.3.2).
-- **`'all'`** - `new Method({ path: '/x', methods: ['all'] })` matches any verb; a specific verb on the same path wins.
+- **`'all'`** - `new Method({ path: '/x', type: ['all'] })` matches any verb; a specific verb on the same path wins.
 - **Conflicts are errors** - registering the same method and path twice throws, and so does a dynamic route next to a route that accepts anything (`/files/:name` and `/files/*`). The message names the routes.
 - **Invalid paths are errors** - a mistake in the path grammar (an unknown type such as `:id.nubmer`) throws at registration.
 - **Query in the path** - `/search?page.number=1&~q` declares the query: `url.getSearchParams()` applies defaults and types. A value is required unless it has `~` or a default, and a missing or invalid one answers 400 `AST_ERROR`, with its name in `details.param`.

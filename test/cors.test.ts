@@ -30,14 +30,14 @@ afterEach(() => {
 
 const routes = () => [
   new Method({ path: '/hello' }).handler(({ response }) => response.success({ ok: true })),
-  new Method({ path: '/put', methods: ['put'] }).handler(({ response }) => response.success({ put: true })),
+  new Method({ path: '/put', type: ['put'] }).handler(({ response }) => response.success({ put: true })),
   new Method({ path: '/vary' }).handler(({ response }) => response.setHeader('vary', 'Accept-Encoding').success({ ok: true })),
   new Method({ path: '/vary-star' }).handler(({ response }) => response.setHeader('Vary', '*').success({ ok: true })),
   new Method({ path: '/boom' }).handler(() => { throw new Error('boom') }),
-  new Method({ path: '/valid', methods: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
+  new Method({ path: '/valid', type: ['post'] }).schema(z.object({ name: z.string() })).handler(({ response }) => response.success({ ok: true })),
   new Method({ path: '/only' }).cors({ origin: 'https://only.test' }).handler(({ response }) => response.success({ ok: true })),
   new Method({ path: '/off' }).cors(false).handler(({ response }) => response.success({ ok: true })),
-  new Method({ path: '/opts', methods: ['options'] }).handler(({ response }) => response.success({ handled: true })),
+  new Method({ path: '/opts', type: ['options'] }).handler(({ response }) => response.success({ handled: true })),
   new Method({ path: '/cookie' }).handler(({ response }) => response.setCookie('sid', 'x').setHeader('X-Custom', '1').success({ ok: true })),
   new Method({ path: '/handler-cors' }).handler(({ response }) => response
     .setHeader('access-control-allow-origin', 'https://evil.test')
@@ -444,7 +444,7 @@ describe('cors plugin: preflight', () => {
 
   test('by default the plugin answers a preflight and the OPTIONS route handler never runs', async () => {
     let runs = 0
-    const counted = new Method({ path: '/counted', methods: ['options'] }).handler(({ response }) => {
+    const counted = new Method({ path: '/counted', type: ['options'] }).handler(({ response }) => {
       runs++
       return response.success({ handled: true })
     })
@@ -569,7 +569,7 @@ describe('cors plugin: responses built outside the hook (final onSend)', () => {
   })
 
   test('preflight for an \'all\' route uses that route .cors() policy', async () => {
-    const any = new Method({ path: '/any', methods: ['all'] }).cors({ origin: 'https://a.example' }).handler(({ response }) => response.success({ ok: true }))
+    const any = new Method({ path: '/any', type: ['all'] }).cors({ origin: 'https://a.example' }).handler(({ response }) => response.success({ ok: true }))
     const app = await listen(makeApp({}, { extra: [any] }))
     const allowed = await call(app, '/any', preflight('PUT', { origin: 'https://a.example' }))
     expect(allowed.status).toBe(204)

@@ -80,7 +80,7 @@ const makeApp = (driver: AnyAdapter, maxBodyBytes?: number) => new AsterFlow({ d
 
 describe('per-call body limit does not poison the shared read', () => {
   test.each(RUNTIMES)('%s: chunked getBody({ maxBytes }) rejects only that call', async (runtime) => {
-    const app = makeApp(adapters[runtime] as AnyAdapter, 1000).controller(new Method({ path: '/b', methods: ['post'] }).handler(async ({ request, response }) => {
+    const app = makeApp(adapters[runtime] as AnyAdapter, 1000).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => {
       // Concurrent: the plain `getBody()` does not inherit the lower limit.
       const [tight, plain] = await Promise.allSettled([request.getBody({ maxBytes: 4 }), request.getBody()])
       const after = await request.getBody()
@@ -98,7 +98,7 @@ describe('per-call body limit does not poison the shared read', () => {
   })
 
   test('the global limit still fails for everyone', async () => {
-    const app = makeApp(adapters.node as AnyAdapter, 4).controller(new Method({ path: '/b', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody({ maxBytes: 2 }) as never)))
+    const app = makeApp(adapters.node as AnyAdapter, 4).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody({ maxBytes: 2 }) as never)))
     const url = await listen(app, 'node')
     const res = await send(`${url}/b`, { method: 'POST', headers: { 'transfer-encoding': 'chunked' }, chunks: ['123456'] })
     expect(res.status).toBe(413)
@@ -132,7 +132,7 @@ describe('header lines', () => {
   })
 
   test.each(RUNTIMES)('%s: Set-Cookie lines reach the client separately', async (runtime) => {
-    const app = makeApp(adapters[runtime] as AnyAdapter).controller(new Method({ path: '/c', methods: ['get'] }).handler(({ response }) => {
+    const app = makeApp(adapters[runtime] as AnyAdapter).controller(new Method({ path: '/c', type: ['get'] }).handler(({ response }) => {
       response.setCookie('sid', 'a', { path: '/' })
       response.setCookie('sid', 'b', { path: '/admin', domain: 'example.com' })
       response.setCookie('sid', 'c', { path: '/' })
@@ -147,7 +147,7 @@ describe('header lines', () => {
 
 describe('duplicate Cookie header lines on the wire', () => {
   const head = 'GET /h HTTP/1.1\r\nHost: x\r\nCookie: a=1\r\nCookie: b=2\r\nConnection: close\r\n\r\n'
-  const route = () => new Method({ path: '/h', methods: ['get'] }).handler(({ request, response }) => response.success({ all: request.getHeaderAll('cookie') }))
+  const route = () => new Method({ path: '/h', type: ['get'] }).handler(({ request, response }) => response.success({ all: request.getHeaderAll('cookie') }))
 
   test('node keeps one value per line', async () => {
     const app = makeApp(adapters.node as AnyAdapter).controller(route())

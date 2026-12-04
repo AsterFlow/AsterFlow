@@ -36,7 +36,7 @@ describe('MethodClass', () => {
 
   test('constructor accepts a single verb and .handler() stores it', () => {
     const handler = ({ response }: { response: AsterResponse }) => response.success({ ok: true })
-    const route = new Method({ path: '/post', methods: ['post'] }).handler(handler)
+    const route = new Method({ path: '/post', type: ['post'] }).handler(handler)
 
     expect(RouteInspector.inspect(route).methods.join(',')).toBe('post')
     expect(RouteInspector.inspect(route).handler).toBe(handler)
@@ -45,7 +45,7 @@ describe('MethodClass', () => {
   test('constructor accepts an array of verbs', () => {
     const route = new Method({
       path: '/multi',
-      methods: ['get', 'put']
+      type: ['get', 'put']
     }).handler(({ response }: { response: AsterResponse }) => response.success({ ok: true }))
 
     expect(RouteInspector.inspect(route).methods.join(',')).toBe('get,put')

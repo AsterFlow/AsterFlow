@@ -330,7 +330,7 @@ describe('streaming request bodies', () => {
   test('a rawBody route gets the live stream before the upload finished (node)', async () => {
     const first = signal()
     const seen: { didRead?: boolean, schema?: unknown, middleware?: unknown } = {}
-    const route = RouteInspector.extend(new Method({ path: '/upload', methods: ['post'] })
+    const route = RouteInspector.extend(new Method({ path: '/upload', type: ['post'] })
       .use(new Middleware({ name: 'peek', onRun: ({ schema, next }) => {
         seen.middleware = schema
         return next({})

@@ -201,7 +201,7 @@ describe('AsterFlow body precedence', () => {
 describe('AsterFlow schema output', () => {
   test('the handler receives the zod-parsed value (transforms applied)', async () => {
     const { app, driver } = makeApp()
-    app.controller(new Method({ path: '/zod', methods: ['post'], schema: z.object({ email: z.string().trim().toLowerCase() }) })
+    app.controller(new Method({ path: '/zod', type: ['post'], schema: z.object({ email: z.string().trim().toLowerCase() }) })
       .handler(({ schema, response }) => response.success({ email: schema.email })))
 
     const response = await driver.onRequest!(makeRequest('/zod', { email: '  A@B.COM ' }, 'POST'), new AsterResponse())
@@ -210,7 +210,7 @@ describe('AsterFlow schema output', () => {
 
   test('the handler receives the parsed value of a kfg schema', async () => {
     const { app, driver } = makeApp()
-    app.controller(new Method({ path: '/kfg', methods: ['post'], schema: c.object({ name: c.string() }) })
+    app.controller(new Method({ path: '/kfg', type: ['post'], schema: c.object({ name: c.string() }) })
       .handler(({ schema, response }) => response.success({ name: schema.name })))
 
     const ok = await driver.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())
@@ -271,7 +271,7 @@ describe('AsterFlow route introspection', () => {
   test('routes.list() lists every registered Method with its final path, in order', () => {
     const { app } = makeApp()
     const a = new Method({ path: '/a' }).handler(({ response }) => response.success({ ok: true }))
-    const b = new Method({ path: '/b', methods: ['post', 'put'] }).handler(({ response }) => response.success({ ok: true }))
+    const b = new Method({ path: '/b', type: ['post', 'put'] }).handler(({ response }) => response.success({ ok: true }))
     app.group({ basePath: '/v1', controllers: [a, b] })
 
     expect(app.routes.list().map(({ path, methods, route }) => ({ path, methods, route: route as unknown }))).toEqual([

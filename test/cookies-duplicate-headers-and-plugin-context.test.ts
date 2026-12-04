@@ -179,7 +179,7 @@ describe('plugins', () => {
     let seen: unknown
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger })
       .use(a).use(b).use(c).use(d)
-      .controller(new Method({ path: '/p', methods: ['get'] }).handler(({ response, plugins }) => {
+      .controller(new Method({ path: '/p', type: ['get'] }).handler(({ response, plugins }) => {
         seen = plugins
         return response.success('ok')
       }))
@@ -235,7 +235,7 @@ describe('plugins', () => {
       fromMixin = Mixin.context(this, base)
     }))
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() }).use(owner)
-      .controller(new Method({ path: '/m', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+      .controller(new Method({ path: '/m', type: ['get'] }).handler(({ response }) => response.success('ok')))
     await app.listen({ port: 0, hostname: '127.0.0.1' } as never)
     try {
       await app.driver.dispatch(createBunRequest(new globalThis.Request('http://x/m'), app.classes.get(Request)) as never, (r) => r)
@@ -279,7 +279,7 @@ describe('DisconnectSignal abort listeners', () => {
 describe('eager param parse', () => {
   test('a bad typed param answers 400, not 500', async () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
-      .controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
+      .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const response = await app.driver.dispatch(createBunRequest(new globalThis.Request('http://x/n/abc'), app.classes.get(Request)) as never, (r) => r) as AsterResponse
     expect(response.getStatus()).toBe(400)
   })

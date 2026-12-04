@@ -21,7 +21,7 @@ describe('a FileBody rewritten by a plugin', () => {
   for (const name of ADAPTER_NAMES) {
     test(`${name}: compression sends the whole file and releases the descriptor`, async () => {
       const opened: FileBody[] = []
-      const app = await serveApp(name, (app) => app.use(compressionPlugin).controller(new Method({ path: '/report', methods: ['get'] }).handler(async ({ response }) => {
+      const app = await serveApp(name, (app) => app.use(compressionPlugin).controller(new Method({ path: '/report', type: ['get'] }).handler(async ({ response }) => {
         const body = await FileBody.open(path)
         opened.push(body)
         return response.file(body, 'text/plain')
@@ -58,7 +58,7 @@ describe('a client that leaves while the source is idle', () => {
       const source = new Readable({ read() {} })
       source.push('first chunk')
       const closed = new Promise((resolve) => source.once('close', resolve))
-      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/tail', methods: ['get'] }).handler(({ response }) => response.stream(source))))
+      const app = await serveApp(name, (app) => app.controller(new Method({ path: '/tail', type: ['get'] }).handler(({ response }) => response.stream(source))))
       try {
         const req = get(`${app.url}/tail`, (res) => { res.once('data', () => req.destroy()) })
         req.on('error', () => undefined)
@@ -84,7 +84,7 @@ describe('a client that leaves while the source is idle', () => {
 
 describe('what goes on the wire', () => {
   const run = async (name: typeof ADAPTER_NAMES[number], handler: (response: AsterResponse) => unknown, method = 'GET') => {
-    const app = await serveApp(name, (app) => app.controller(new Method({ path: '/r', methods: ['get', 'head'] }).handler(({ response }) => handler(response as never) as never)))
+    const app = await serveApp(name, (app) => app.controller(new Method({ path: '/r', type: ['get', 'head'] }).handler(({ response }) => handler(response as never) as never)))
     try {
       const res = await fetch(`${app.url}/r`, { method })
       return { status: res.status, type: res.headers.get('content-type'), text: await res.text() }
@@ -163,8 +163,8 @@ describe('a plugin that rewrites the body', () => {
   for (const name of ADAPTER_NAMES) {
     test(`${name}: files, objects and cookies survive it`, async () => {
       const app = await serveApp(name, (app) => app.use(gzip)
-        .controller(new Method({ path: '/file', methods: ['get'] }).handler(async ({ response }) => response.file(await FileBody.open(path), 'text/plain')))
-        .controller(new Method({ path: '/json', methods: ['get'] }).handler(({ response }) => response.setCookie('a', '1').setCookie('b', '2', { path: '/' }).success({ ok: true }))))
+        .controller(new Method({ path: '/file', type: ['get'] }).handler(async ({ response }) => response.file(await FileBody.open(path), 'text/plain')))
+        .controller(new Method({ path: '/json', type: ['get'] }).handler(({ response }) => response.setCookie('a', '1').setCookie('b', '2', { path: '/' }).success({ ok: true }))))
       const get = (route: string) => fetch(`${app.url}${route}`, { headers: { 'accept-encoding': 'gzip' } })
       try {
         expect(await (await get('/file')).text()).toBe(content)
@@ -191,9 +191,9 @@ describe('HEAD', () => {
         }
       }
       const app = await serveApp(name, (app) => app
-        .controller(new Method({ path: '/stream', methods: ['get', 'head'] }).handler(({ response }) => response.stream(Object.assign(source(), { destroy: () => { released = true } }), { contentType: 'text/plain' })))
-        .controller(new Method({ path: '/encoded', methods: ['get', 'head'] }).handler(({ response }) => response.setHeader('Content-Encoding', 'gzip').send('bytes')))
-        .controller(new Method({ path: '/json', methods: ['get', 'head'] }).handler(({ response }) => response.json({ ok: true }))))
+        .controller(new Method({ path: '/stream', type: ['get', 'head'] }).handler(({ response }) => response.stream(Object.assign(source(), { destroy: () => { released = true } }), { contentType: 'text/plain' })))
+        .controller(new Method({ path: '/encoded', type: ['get', 'head'] }).handler(({ response }) => response.setHeader('Content-Encoding', 'gzip').send('bytes')))
+        .controller(new Method({ path: '/json', type: ['get', 'head'] }).handler(({ response }) => response.json({ ok: true }))))
       const head = (route: string) => fetch(`${app.url}${route}`, { method: 'HEAD', decompress: false } as RequestInit)
       try {
         for (const route of ['/stream', '/encoded']) {

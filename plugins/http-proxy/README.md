@@ -70,7 +70,7 @@ export default new Method()
   .handler(({ response }) => response.success({})) // never runs
 ```
 
-Without `@asterflow/fs`, give the path through the options form, which still works: `new Method({ path: '/billing', methods: ['get', 'post'] }).proxy('http://billing.internal')`. You never need the route's internal members.
+Without `@asterflow/fs`, give the path through the options form, which still works: `new Method({ path: '/billing', type: ['get', 'post'] }).proxy('http://billing.internal')`. You never need the route's internal members.
 
 With `@asterflow/openapi` installed, proxied routes are documented automatically with no extra code. Since their handler never runs, the inferred responses may not match the upstream; optionally add `.openapi({ summary, tags })` to describe them or `.openapi({ hide: true })` to leave them out.
 
@@ -93,7 +93,7 @@ const requireKey = new Middleware({
     request.getHeaders()['x-api-key'] === process.env.API_KEY ? next({}) : response.unauthorized({ code: 'INVALID_KEY' })
 })
 
-export const reports = new Method({ path: '/reports/:id', methods: ['get'] })
+export const reports = new Method({ path: '/reports/:id', type: ['get'] })
   .use([requireKey])
   .proxy('http://reports.internal')
   .handler(({ response }) => response.success({})) // never runs
@@ -106,7 +106,7 @@ Another spelling of a path cannot be used to walk around a guard. Before forward
 Two things a route guard does not cover:
 
 - **Other methods.** A guard belongs to the methods of its route. With `GET /api/admin` guarded and `/api` proxied, `POST /api/admin` is still forwarded. List every method the upstream accepts, or use `Method.ALL`.
-- **Letter case.** Routes are case-sensitive, and some upstreams are not: Express serves `/ADMIN` as `/admin` by default. In front of one, guard the whole prefix instead of single paths: `new Method({ path: '/api/*', methods: ['all'] }).use([requireKey]).proxy(target)`, or an `onRequest` hook.
+- **Letter case.** Routes are case-sensitive, and some upstreams are not: Express serves `/ADMIN` as `/admin` by default. In front of one, guard the whole prefix instead of single paths: `new Method({ path: '/api/*', type: ['all'] }).use([requireKey]).proxy(target)`, or an `onRequest` hook.
 
 The `onResponse` hooks of other plugins do not run for proxied requests. Plugins that must see them use `onRequest` or `onSend`.
 

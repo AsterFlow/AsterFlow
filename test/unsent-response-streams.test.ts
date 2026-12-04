@@ -44,7 +44,7 @@ describe('stream bodies that will never be sent are released', () => {
 
   test('a FileBody on the injected response is closed when the handler returns another one', async () => {
     let body: FileBody | undefined
-    const route = new Method({ path: '/other', methods: ['get'] }).handler(async ({ response }) => {
+    const route = new Method({ path: '/other', type: ['get'] }).handler(async ({ response }) => {
       body = await FileBody.open(file)
       response.file(body)
       return new AsterResponse().success('sent')
@@ -64,14 +64,14 @@ describe('stream bodies that will never be sent are released', () => {
   })
 
   test('the same response returned by the handler keeps its FileBody and sends it', async () => {
-    const route = new Method({ path: '/same', methods: ['get'] }).handler(async ({ response }) => response.file(await FileBody.open(file)))
+    const route = new Method({ path: '/same', type: ['get'] }).handler(async ({ response }) => response.file(await FileBody.open(file)))
     const { url } = await serve('node', (app) => app.controller(route))
     expect(await (await fetch(`${url}/same`)).text()).toBe('hello')
   })
 
   test('a Readable body is destroyed when the handler throws', async () => {
     const source = Readable.from(['never'])
-    const route = new Method({ path: '/readable', methods: ['get'] }).handler(({ response }) => {
+    const route = new Method({ path: '/readable', type: ['get'] }).handler(({ response }) => {
       response.stream(source)
       throw new Error('boom')
     })
@@ -83,7 +83,7 @@ describe('stream bodies that will never be sent are released', () => {
   test('a stream prepared by an onRequest hook is destroyed when the body is refused', async () => {
     const source = Readable.from(['never'])
     const plugin = Plugin.create({ name: 'prepares' }).on('onRequest', ({ response }) => { response.stream(source) })
-    const route = new Method({ path: '/limited', methods: ['post'] }).handler(({ response }) => response.success('unreachable'))
+    const route = new Method({ path: '/limited', type: ['post'] }).handler(({ response }) => response.success('unreachable'))
     const { url } = await serve('node', (app) => app.use(plugin).controller(route), { maxBodyBytes: 4 })
     expect((await fetch(`${url}/limited`, { method: 'POST', body: 'too large' })).status).toBe(413)
     expect(source.destroyed).toBe(true)
@@ -93,7 +93,7 @@ describe('stream bodies that will never be sent are released', () => {
     let cancelled = false
     const source = new ReadableStream({ cancel() { cancelled = true } })
     const plugin = Plugin.create({ name: 'throws-r18' }).on('onResponse', () => { throw new Error('hook boom') })
-    const route = new Method({ path: '/web', methods: ['get'] }).handler(({ response }) => response.stream(source))
+    const route = new Method({ path: '/web', type: ['get'] }).handler(({ response }) => response.stream(source))
     const { url } = await serve('node', (app) => app.use(plugin).controller(route))
     expect((await fetch(`${url}/web`)).status).toBe(500)
     expect(cancelled).toBe(true)
@@ -105,7 +105,7 @@ describe('Bun: a default close() after a cancelled-body 413 is prompt', () => {
   // close() hits the 3000 ms deadline and the test fails (instead of hiding the delay).
   for (const drainCap of [0, 1024]) {
     test(`drainCap=${drainCap}: resolves well under graceMs`, async () => {
-      const route = RouteInspector.extend(new Method({ path: '/raw', methods: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+      const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
         try {
           return response.success(await new Response(request.getBodyStream()).text())
         } catch (err) {

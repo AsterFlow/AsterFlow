@@ -60,14 +60,14 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   declare readonly [RouteProps]: Props
 
   /**
-   * @param options - Path, name, verbs, middlewares and schema (all optional).
+   * @param options - Same names as the steps of the chain, plus `path` and `name` (all optional).
    * @throws {TypeError} For the 2.x form `new Method('post', { path, handler })`.
    */
   constructor(options?: MethodOptions)
   constructor(...args: [options?: MethodOptions]) {
     LegacyForm.checkMethod(args)
     const options = args[0] ?? {}
-    const { path = '', name, methods = ['get'], schema, query, params } = options
+    const { path = '', name, type = 'get', schema, query, params, handler } = options
     if (schema !== undefined) SchemaValidator.kind(schema)
     if (query !== undefined) SchemaValidator.kind(query)
     if (params !== undefined) SchemaValidator.kind(params)
@@ -75,10 +75,10 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
     RouteState.setRoute(this, {
       path: stripRouteGroups(path),
       name,
-      methods: MethodClass.#verbs(methods),
+      methods: MethodClass.#verbs(type),
       middlewares: MiddlewareList.option('new Method({ use })', options),
       extensions: {},
-      handler: undefined,
+      handler: handler === undefined ? undefined : MethodClass.#callable(handler),
       schema,
       query,
       params
@@ -144,8 +144,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   /** Closes the chain: returns the finalized view, without the builders. */
   handler<const H extends MethodHandler<Props>>(fn: H): Method<MergeProps<Props, { handler: H }>>
   handler(fn: (...args: never[]) => unknown): unknown {
-    if (typeof fn !== 'function') throw new TypeError('Method.handler(...) expects a function.')
-    return RouteState.derive(this, { handler: fn })
+    return RouteState.derive(this, { handler: MethodClass.#callable(fn) })
   }
 
   /**
@@ -241,6 +240,12 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
     return result.success
   }
 
+  /** @throws {TypeError} When the handler is not a function. */
+  static #callable(fn: (...args: never[]) => unknown): (...args: never[]) => unknown {
+    if (typeof fn !== 'function') throw new TypeError('The handler of a Method must be a function.')
+    return fn
+  }
+
   /** Validated verb list: a misspelled verb would register a route nobody can reach. */
   static #verbs(key: MethodKeys | readonly MethodKeys[]): MethodKeys[] {
     const verbs = [key].flat() as MethodKeys[]
@@ -258,4 +263,5 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
  */
 export type Method<Props extends MethodProps = DefaultMethodProps> = Pick<MethodClass<Props>, typeof RouteProps>
 
-export const Method: MethodConstructor = MethodClass
+// The class types its own chain; only this signature relates the options to the result, which TypeScript cannot check on a generic return.
+export const Method = MethodClass as MethodConstructor
