@@ -33,7 +33,7 @@ import { WebSocketMessage } from '../plugins/websocket/src/controllers/WebSocket
 import { WebSocketRouter } from '../plugins/websocket/src/controllers/WebSocketRouter'
 import { NodeTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
 import { RawResponse } from '../plugins/websocket/src/controllers/RawResponse'
-import type { WebSocketCoreMatch, WebSocketRouteMatch } from '../plugins/websocket/src/types/websocketRouter'
+import type { WebSocketRouteMatch } from '../plugins/websocket/src/types/websocketRouter'
 import type { WebSocketTransport } from '../plugins/websocket/src/types/websocketTransport'
 import { WebSocketUpgrader } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
 
@@ -959,7 +959,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     expect(WebSocketUpgrader.takeRefusal({})).toBeUndefined()
   })
 
-  test('WebSocketRouter.match uses app.matchRoute and resolve() maps bad typed params to 400', () => {
+  test('WebSocketRouter.match uses app.routes.match and resolve() maps bad typed params to 400', () => {
     const app = new AsterFlow({ driver: adapters.node as Adapter<Runtime.Node> })
     for (const route of routes()) app.controller(route)
     const request = (pathname: string) => WebSocketTestHelpers.request(pathname)
@@ -981,7 +981,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     // Only `ErrorLog` (instanceof, re-exported by the core) becomes 400; the rest
     // bubbles up as an internal failure (the upgrader logs and answers 500)
     const throwing = (value: unknown): WebSocketRouteMatch => ({
-      match: Object.create(app.matchRoute('GET', '/n/abc')!, { params: { get() { throw value } } }) as WebSocketCoreMatch,
+      match: Object.create(app.routes.match('GET', '/n/abc')!, { params: { get() { throw value } } }) as WebSocketRouteMatch['match'],
       options: {}
     })
     const internal = new TypeError('boom')

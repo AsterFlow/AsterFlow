@@ -18,7 +18,7 @@ export interface ProxySetupArgs {
 /** The `onRequest` args read by `ProxyRuntime.handle`. */
 export type ProxyHookArgs = Pick<RequestHookInput, 'request' | 'response' | 'router' | 'match'> & {
   /** The app, to look up the route of a normalized path. */
-  instance: Pick<AnyAsterflow, 'matchRoute'>
+  instance: Pick<AnyAsterflow, 'routes'>
   /** HTTP proxy plugin context (config + decorations); keys the per-app router. */
   context: HttpProxyConfig
   /** Logger of the HTTP proxy plugin. */

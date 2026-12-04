@@ -323,7 +323,7 @@ export interface ResolvedOpenApiOptions {
   autoSecurity: boolean
 }
 
-/** Minimal shape of a route read from `app.routes()`. */
+/** Minimal shape of a route read from `app.routes.list()`. */
 export interface OpenApiRouteSource {
   readonly path: string
   readonly methods: readonly string[]

@@ -20,7 +20,7 @@ import { RoutePath } from './RoutePath'
 import { SchemaConverter } from './SchemaConverter'
 
 /**
- * Builds the OpenAPI 3.1 document from `app.routes()`: paths, operations,
+ * Builds the OpenAPI 3.1 document from `app.routes.list()`: paths, operations,
  * parameters, body, responses, security and tags. Each `build()` is
  * independent (new components, ids and warnings).
  */

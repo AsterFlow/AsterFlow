@@ -1,14 +1,14 @@
 import type { Adapter, AnyAdapter, Runtime } from '@asterflow/adapter'
+import type { Routes } from '@asterflow/router'
 import type { Logger } from '../controllers/Logger'
 import type { AsterFlowInstance } from '../controllers/Asterflow'
-import type { AnyReminist, DefaultReminist } from './reminist'
 
 /** Single definition that types the app; each `.controller()`/`.use()` replaces only the field that changes. */
 export interface AsterFlowDef {
   /** Adapter (driver) of the HTTP runtime. */
   drive: AnyAdapter
-  /** Typed route tree (Reminist). */
-  routes: AnyReminist
+  /** Typed route table. */
+  routes: Routes<unknown>
   /** Extensions accumulated by the plugins (`.use()`). */
   extension: object
 }
@@ -16,7 +16,7 @@ export interface AsterFlowDef {
 /** Default definition of `new AsterFlow()`: Node adapter, no routes and no extensions. */
 export interface DefaultAsterFlowDef extends AsterFlowDef {
   drive: Adapter<Runtime.Node>
-  routes: DefaultReminist
+  routes: Routes
   extension: {}
 }
 

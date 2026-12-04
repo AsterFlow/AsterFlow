@@ -38,7 +38,7 @@ export type RouteTypeResponses = Record<string, JsonSchema>
 export interface RouteTypeEntry {
   /** Lowercase verb (`get`, `post`, ...). */
   method: string
-  /** Final path (`/pets/:id`), same key as `app.routes()`. */
+  /** Final path (`/pets/:id`), same key as `app.routes.list()`. */
   path: string
   /** File (relative to the root) that defines the route. No line number: moving code must not make the manifest stale. */
   source: string

@@ -10,24 +10,13 @@ import type {
 import { ClassRegistry, HookRunner, MixinPhase, Plugin, PluginConfigError } from '@asterflow/plugin'
 import { BodyReadError, BodyTooLargeError, checkBodySetting, type Request } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream } from '@asterflow/response'
-import { joinRoutePath, METHODS, MiddlewareRunner, RouteInspector, Router, SchemaValidator, type AnyRouter, type Method, type MethodProps, type RouteDefinition } from '@asterflow/router'
-import { Analyze, ErrorLog } from 'url-ast'
-import { Reminist } from 'reminist'
+import { MiddlewareRunner, Routes, SchemaValidator, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
+import { ErrorLog } from 'url-ast'
 import { HandlerUrl } from './HandlerUrl'
 import { Logger } from './Logger'
-import { RouteMatch } from './RouteMatch'
 import type { AsterFlowDef, AsterFlowOptions, DefaultAsterFlowDef } from '../types/asterflow'
 import type { AsterFlowApp, UseArgs, WithExtension, WithRoutes } from '../types/asterflowInternal'
-import type { BuildRouteContext, BuildRoutesContext, RouteEntry } from '../types/routes'
-
-/**
- * Lower-case router key of each known HTTP method, by its upper- and lower-case
- * spelling: `matchRoute()` skips `toLowerCase()` (a new string) for the usual methods.
- */
-const METHOD_KEYS: ReadonlyMap<string, string> = new Map(METHODS.flatMap((method) => {
-  const key = method.toLowerCase()
-  return [[method.toUpperCase(), key], [key, key]] as const
-}))
+import type { BuildRouteContext, BuildRoutesContext } from '../types/routes'
 
 /**
  * AsterFlow application: routes, plugins and the adapter (driver) that serves them.
@@ -39,14 +28,14 @@ const METHOD_KEYS: ReadonlyMap<string, string> = new Map(METHODS.flatMap((method
  */
 export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlowDef> {
   readonly driver!: Def['drive']
-  readonly reminist!: Def['routes']
+  /** Route table: registration (`add`), lookup (`find`, `match`) and introspection (`list`). */
+  readonly routes!: Def['routes']
   /** Root logger of the app (`options.logger` or `new Logger()`). */
   readonly logger: Logger
   /** Mixins of this app: effective classes of `AsterResponse`, `Request`, `Adapter`... (see `@asterflow/plugin`). */
   readonly classes = new ClassRegistry()
   /** Plugins registered with `use()`, in registration order. */
   readonly #plugins: AnyResolvedPlugin[] = []
-  readonly #routes: RouteEntry<string, Method<MethodProps>>[] = []
   /** Flattened `plugins` object handed to route handlers. */
   #context: Record<string, unknown> = {}
   /** Context of each plugin by name (no key collision between plugins). */
@@ -56,7 +45,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   /** Register, lock and upgrade phases of the plugin mixins. */
   readonly #mixins: MixinPhase
   /** Route matched per request, for the `router` of the `onSend`/`onFinal` hooks. */
-  readonly #matched = new WeakMap<Request<Runtime>, RouteEntry<string, Method<MethodProps>>>()
+  readonly #matched = new WeakMap<Request<Runtime>, RouteEntry>()
   /** `close()` in progress (cleared when done, so a new listen/close cycle works). */
   #closing: Promise<void> | undefined = undefined
   /** `listen()` in progress: `close()` waits for it before stopping the server. */
@@ -91,7 +80,9 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     // App-owned server state: closing one app does not stop another that shares the singleton.
     // Plain `new` (not `classes.get`): the registry still accepts mixins; `MixinPhase.upgrade` upgrades it.
     Object.assign(driver, { upgrades: new UpgradeRegistry(), handle: undefined })
-    Object.assign(this, { driver, reminist: new Reminist({ keys: [...METHODS] }) })
+    // Before `listen()` the plugin of a route may still be registered: `start()` checks those routes.
+    const check = (entry: RouteEntry): void => { if (this.#mixins.stage !== 'register') this.#checkRoute(entry) }
+    Object.assign(this, { driver, routes: new Routes({ logger: this.logger, check }) })
   }
 
   /**
@@ -155,16 +146,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Registered routes (one item per `Method`, with final path and HTTP methods),
-   * in registration order. Used by introspection plugins (e.g. `@asterflow/openapi`).
-   *
-   * @returns The route entries.
-   */
-  routes(): readonly RouteEntry<string, Method<MethodProps>>[] {
-    return this.#routes
-  }
-
-  /**
    * Context of a registered plugin, without collisions with other plugins (the
    * `plugins` object of handlers is flattened: on equal keys the last one wins).
    * With the `Plugin` itself the result is typed; with a name it is generic.
@@ -189,51 +170,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Route for `method` + `pathname`, as core routing picks it: the exact
-   * method; `HEAD` without its own route falls back to `GET` (RFC 9110
-   * §9.3.2: the body is not sent); finally an `'all'` route. A specific method
-   * wins over `'all'` on the same path.
-   *
-   * @param method - HTTP method.
-   * @param pathname - Request path.
-   * @returns The matched entry, or `undefined`.
-   */
-  findRoute(method: string, pathname: string): RouteEntry<string, Method<MethodProps>> | undefined {
-    return this.matchRoute(method, pathname)?.entry
-  }
-
-  /**
-   * Like `findRoute()`, but with path params: returns a `RouteMatch` (`entry`,
-   * `route`, `params`, `url`) using the same parser `handleRequest` applies (it
-   * is the same object). A query string in `pathname` is accepted: it is
-   * ignored for matching, `match.pathname` comes without it and `match.target`
-   * keeps the raw value. Works before `listen()`.
-   *
-   * @param method - HTTP method.
-   * @param pathname - Request path, optionally with a query string.
-   * @returns The match, or `undefined` when no route matches.
-   */
-  matchRoute(method: string, pathname: string): RouteMatch | undefined {
-    const lower = METHOD_KEYS.get(method) ?? method.toLowerCase()
-    const path = RouteMatch.stripQuery(pathname)
-    const entry = this.#findEntry(lower, path)
-      ?? (lower === 'head' ? this.#findEntry('get', path) : undefined)
-      ?? (lower === 'all' ? undefined : this.#findEntry('all', path))
-    return entry ? new RouteMatch(entry, pathname, path) : undefined
-  }
-
-  /**
-   * Route stored for one method key and a query-less path.
-   *
-   * @param key - Lower-case method key (`get`, `all`...).
-   * @param path - Path without query string.
-   * @returns The stored entry, or `undefined`.
-   */
-  #findEntry(key: string, path: string): RouteEntry<string, Method<MethodProps>> | undefined {
-    return this.reminist.find(key, path)?.node?.store
-  }
-
-  /**
    * Registers a `Method` or expands a `Router` at the root.
    *
    * @param route - Method or router.
@@ -241,7 +177,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    */
   controller<const Route extends AnyRouter>(route: Route): WithRoutes<Def, BuildRouteContext<Route>>
   controller(route: AnyRouter): unknown {
-    this.addEntry(route, '/')
+    this.routes.add(route)
     return this
   }
 
@@ -251,11 +187,11 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @param options - Base path and controllers.
    * @returns The app, typed with the new routes.
    */
-  middleware<const BasePath extends string, const Routes extends readonly AnyRouter[]>(
-    options: { basePath: BasePath, controllers: Routes }
-  ): WithRoutes<Def, BuildRoutesContext<BasePath, Routes>>
+  middleware<const BasePath extends string, const Controllers extends readonly AnyRouter[]>(
+    options: { basePath: BasePath, controllers: Controllers }
+  ): WithRoutes<Def, BuildRoutesContext<BasePath, Controllers>>
   middleware({ basePath, controllers }: { basePath: string, controllers: readonly AnyRouter[] }): unknown {
-    for (const route of controllers) this.addEntry(route, basePath)
+    for (const route of controllers) this.routes.add(route, basePath)
     return this
   }
 
@@ -383,9 +319,11 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       upgrades: this.driver.upgrades,
       loggers: this.#loggers()
     })
+    // Not one of the fixed `MixinTargets`; upgrading again on a later `listen()` changes nothing.
+    this.classes.upgrade(this.routes)
 
     PluginConfigError.check(this.#plugins)
-    for (const { path, definition } of this.#routes) this.#checkRoute(path, definition)
+    for (const entry of this.routes.list()) this.#checkRoute(entry)
     await this.#mergeContexts()
 
     await this.#runner.run('beforeInitialize', {})
@@ -403,11 +341,10 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * Refuses a route nobody answers, and one that uses a plugin (`servedBy`, `requiredPlugins`)
    * that is not registered: its guard would be skipped silently.
    *
-   * @param path - Full path.
-   * @param definition - Route definition.
+   * @param entry - Registered route.
    * @throws When the route cannot be served as it was declared.
    */
-  #checkRoute(path: string, definition: RouteDefinition<MethodProps>): void {
+  #checkRoute({ path, definition }: RouteEntry): void {
     const { servedBy, requiredPlugins = [] } = definition.extensions
     const route = `Route ${definition.methods.join('|').toUpperCase()} ${path}`
     if (servedBy === undefined && typeof definition.handler !== 'function') throw new Error(`${route} has no handler: finish it with .handler(fn)`)
@@ -468,7 +405,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @returns The response to send.
    */
   protected async handleRequest(request: Request<Runtime>, response: AsterResponse = new (this.classes.get(AsterResponse))()): Promise<AsterResponse> {
-    const match = this.matchRoute(request.getMethod(), request.getPathname())
+    const match = this.routes.match(request.getMethod(), request.getPathname())
     const entry = match?.entry
     // Only the `onSend`/`onFinal` hooks read it back: without any, no `WeakMap` entry per request.
     if (entry && (this.#runner.hooks('onSend').length > 0 || this.#runner.hooks('onFinal').length > 0)) this.#matched.set(request, entry)
@@ -478,9 +415,8 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
 
     if (!match) return response.notFound(HttpErrorBody.create(404, 'ROUTE_NOT_FOUND', `Unable to find route: ${request.getPathname()}`))
     // Only param parse errors become 400 `AST_ERROR`; handler errors stay 500.
-    if (match.isTemplated) {
+    if (match.templated) {
       try {
-        // Single source: `request.url`/params come from the same `RouteMatch` as `matchRoute()`.
         // `parse()` forces parsing NOW, so an invalid value becomes 400 here and not 500 inside the handler.
         match.parse()
         request.url = match.url
@@ -565,51 +501,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    */
   protected async handleFinal(request: Request<Runtime>, response: AsterResponse, error?: unknown): Promise<void> {
     await this.#runner.run('onFinal', { router: this.#matched.get(request), request, response, error })
-  }
-
-  /**
-   * Registers a route. A `Router` is expanded; a route without a path (neither
-   * declared nor set by `@asterflow/fs`) is refused with a warning.
-   *
-   * @param entry - Method or router.
-   * @param base - Base path.
-   * @throws When the path template is invalid, when the same method and path are
-   * already registered, when the path conflicts with another route (Reminist),
-   * when a `Router` has no routes or, after `listen()`, when the route uses a plugin that is not registered.
-   */
-  protected addEntry(entry: AnyRouter, base: string): void {
-    if (entry instanceof Router) {
-      const { routes } = RouteInspector.inspect(entry)
-      if (routes.length === 0) throw new Error('A Router is a group and this one has no routes: register routes with group.path(\'/sub\').handler(fn) before app.controller(group)')
-      for (const child of routes) this.addEntry(child, base)
-      return
-    }
-    const def = RouteInspector.inspect(entry)
-    if (!def.path) {
-      this.logger.warn('Route not registered (no path declared)', {
-        Route: def.name,
-        Solution: 'Declare the path: `new Method({ path: \'/users\' })`, or `.path(\'<sub>\')` on a Router. With @asterflow/fs it comes from the file.'
-      })
-      return
-    }
-
-    const path = joinRoutePath(base, def.path)
-    // Reminist indexes paths, not query templates: `?fields.string` is url-ast
-    // grammar, not part of the path. Without this, a route with a query
-    // becomes the static key `/s?x` and never matches `/s`.
-    const routePath = RouteMatch.stripQuery(path)
-    const url = new Analyze(path)
-    const [invalid] = url.errors
-    if (invalid) throw new Error(`Invalid route path "${path}": ${invalid.message}`, { cause: invalid })
-    for (const method of def.methods) {
-      const existing = this.#findEntry(method, routePath)
-      if (existing && RouteMatch.stripQuery(existing.path) === routePath) throw new Error(`Route already registered: ${method.toUpperCase()} ${routePath}. Remove one of the two declarations or change its path or method`)
-    }
-    const record: RouteEntry<string, Method<MethodProps>> = { path, route: entry, definition: def, methods: def.methods, url }
-    // `listen()` already checked the others, and plugins can no longer be registered.
-    if (this.#mixins.stage !== 'register') this.#checkRoute(path, def)
-    for (const method of def.methods) this.reminist.add(method, routePath, record)
-    this.#routes.push(record)
   }
 
   /**

@@ -1,18 +1,17 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 
 import { Adapter, Runtime } from '@asterflow/adapter'
-import { Method, type PropsOf } from '@asterflow/router'
+import { Method, type PropsOf, type RouteEntry } from '@asterflow/router'
 import {
   AsterFlow,
   type AnyAsterflow,
   type AsterFlowOptions,
   type BuildRoutesContext,
   type CombinePaths,
-  type DefaultReminist,
+  type DefaultAsterFlowDef,
   type ExtendedAsterflow,
   type InferPath,
-  type InferReministContext,
-  type RouteEntry
+  type InferRoutesContext
 } from 'asterflow'
 import { describe, expect, test } from 'tstyche'
 
@@ -56,8 +55,8 @@ describe('AsterFlow types', () => {
 })
 
 
-describe('Reminist and plugin context types', () => {
-  test('default Reminist has an empty context', () => {
-    expect<InferReministContext<DefaultReminist>>().type.toBe<{}>()
+describe('Routes and plugin context types', () => {
+  test('default Routes has an empty context', () => {
+    expect<InferRoutesContext<DefaultAsterFlowDef['routes']>>().type.toBe<{}>()
   })
 })

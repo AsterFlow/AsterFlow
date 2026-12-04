@@ -144,18 +144,18 @@ describe.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('HEAD routi
   })
 })
 
-describe('findRoute and all-method routes', () => {
+describe('routes.find and all-method routes', () => {
   test('specific verb wins over all; all matches any verb', async () => {
     const app = makeApp(adapters.node)
       .controller(new Method({ path: '/any', methods: ['all'] }).handler(({ request, response }) => response.success(`all:${request.getMethod()}`)))
       .controller(new Method({ path: '/mixed' }).handler(({ response }) => response.success('get')))
       .controller(new Method({ path: '/mixed', methods: ['all'] }).handler(({ response }) => response.success('all')))
 
-    expect(app.findRoute('get', '/mixed')?.methods).toEqual(['get'])
-    expect(app.findRoute('POST', '/mixed')?.methods).toEqual(['all'])
-    expect(app.findRoute('HEAD', '/mixed')?.methods).toEqual(['get'])
-    expect(app.findRoute('all', '/nothing')).toBeUndefined()
-    expect(app.findRoute('DELETE', '/nothing')).toBeUndefined()
+    expect(app.routes.find('get', '/mixed')?.methods).toEqual(['get'])
+    expect(app.routes.find('POST', '/mixed')?.methods).toEqual(['all'])
+    expect(app.routes.find('HEAD', '/mixed')?.methods).toEqual(['get'])
+    expect(app.routes.find('all', '/nothing')).toBeUndefined()
+    expect(app.routes.find('DELETE', '/nothing')).toBeUndefined()
 
     const url = await start(app)
     expect(await (await fetch(`${url}/any`, { method: 'PATCH' })).text()).toBe('all:PATCH')

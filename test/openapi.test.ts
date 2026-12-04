@@ -339,7 +339,7 @@ describe('openapi plugin: serving', () => {
 
   test('a fixed nonce still works but is cached and warned about', async () => {
     const log = logger()
-    const service = new OpenApiService({ routes: () => [] }, { docs: { nonce: 'bjE=' } }, log)
+    const service = new OpenApiService({ routes: { list: () => [] } }, { docs: { nonce: 'bjE=' } }, log)
     expect(log.warnings).toEqual(['docs.nonce is a fixed string: a CSP nonce must be unique per response; pass a function instead'])
     expect(service.html()).toContain('nonce="bjE="')
     expect(service.html()).toBe(service.html('bjE='))
@@ -351,7 +351,7 @@ describe('openapi plugin: serving', () => {
 
   test('invalid nonces never reach the CSP header', async () => {
     const log = logger()
-    const fixed = new OpenApiService({ routes: () => [] }, { docs: { nonce: 'n"1' } }, log)
+    const fixed = new OpenApiService({ routes: { list: () => [] } }, { docs: { nonce: 'n"1' } }, log)
     expect(log.warnings).toEqual(['docs.nonce is not a valid CSP nonce (base64 characters only); it was ignored'])
     expect(fixed.html()).not.toContain('nonce=')
 
@@ -448,7 +448,7 @@ describe('openapi plugin: serving', () => {
 
   test('path collisions are reported', async () => {
     const log = logger()
-    const same = new OpenApiService({ routes: () => [] }, { jsonPath: '/spec', docsPath: '/spec/' }, log)
+    const same = new OpenApiService({ routes: { list: () => [] } }, { jsonPath: '/spec', docsPath: '/spec/' }, log)
     expect(() => same.html()).toThrow()
     // The JSON wins: the docs page on the same path is disabled.
     const spec = (await same.handle(makeRequest('/spec'), new AsterResponse()))!.toResponse()
@@ -456,14 +456,14 @@ describe('openapi plugin: serving', () => {
     expect(spec.headers.get('content-type')).toBe('application/json; charset=utf-8')
     expect(await spec.json()).toEqual(same.document())
 
-    const root = new OpenApiService({ routes: () => [] }, { jsonPath: '', docsPath: false }, log)
+    const root = new OpenApiService({ routes: { list: () => [] } }, { jsonPath: '', docsPath: false }, log)
     expect(root.options.jsonPath).toBe('/')
     const rootResponse = (await root.handle(makeRequest('/'), new AsterResponse()))!.toResponse()
     expect(rootResponse.status).toBe(200)
     expect(rootResponse.headers.get('content-type')).toBe('application/json; charset=utf-8')
     expect((await rootResponse.json() as OpenAPIObject).openapi).toBe('3.1.1')
 
-    new OpenApiService({ routes: () => [] }, { docs: { cdn: 'https://other.example/s.js' } }, log)
+    new OpenApiService({ routes: { list: () => [] } }, { docs: { cdn: 'https://other.example/s.js' } }, log)
     expect(log.warnings).toEqual([
       'OpenAPI docs page disabled: docsPath is the same as jsonPath',
       'An OpenAPI endpoint is served at `/` and shadows the root route',
@@ -473,7 +473,7 @@ describe('openapi plugin: serving', () => {
 
   test('docs without a spec url are disabled with a warning', async () => {
     const log = logger()
-    const service = new OpenApiService({ routes: () => [] }, { jsonPath: false }, log)
+    const service = new OpenApiService({ routes: { list: () => [] } }, { jsonPath: false }, log)
     expect(log.warnings).toEqual(['OpenAPI docs page disabled: jsonPath is false and docs.specUrl is not set'])
     expect(service.handle(makeRequest('/docs'), new AsterResponse())).toBeUndefined()
     expect(() => service.html()).toThrow('OpenAPI docs page is disabled')
@@ -600,7 +600,7 @@ describe('openapi plugin: config and cache', () => {
       }
     } satisfies OpenApiRouteSource
     const routes: OpenApiRouteSource[] = [bad]
-    const service = new OpenApiService({ routes: () => routes }, {}, log)
+    const service = new OpenApiService({ routes: { list: () => routes } }, {}, log)
     expect(() => service.document()).toThrow('route exploded')
     expect(() => service.toJSON()).toThrow('route exploded')
     expect(calls).toBe(1)

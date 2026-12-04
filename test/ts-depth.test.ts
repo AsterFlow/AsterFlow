@@ -38,7 +38,7 @@ function writeFixture (dir: string, mode: Mode, n: number) {
     lines.push(`export const app = a${Math.ceil(chain.length / size) - 1}`)
   } else lines.push(`export const app = new AsterFlow()\n  ${chain.join('\n  ')}`)
   if (mode !== 'use') {
-    lines.push('type Ctx = import(\'asterflow\').InferReministContext<typeof app.reminist>')
+    lines.push('type Ctx = import(\'asterflow\').InferRoutesContext<typeof app.routes>')
     lines.push('export const first: \'/r0\' = null! as Ctx[\'/r0\'][\'path\']')
     lines.push(`export const last: '/r${n - 1}' = null! as Ctx['/r${n - 1}']['path']`)
   }

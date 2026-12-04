@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { AsterFlow, Logger, RouteMatch, type LogLevel } from '../core/src/index'
+import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
-import { Method } from '../packages/router/src/index'
+import { Match, Method } from '../packages/router/src/index'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -46,12 +46,12 @@ describe('bun: clear, set, clear in the same listen() warns again', () => {
   })
 })
 
-describe('RouteMatch.parse()', () => {
+describe('Match.parse()', () => {
   test('returns the parsed params', () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
       .controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
-    const match = app.matchRoute('GET', '/n/7')
-    expect(match).toBeInstanceOf(RouteMatch)
+    const match = app.routes.match('GET', '/n/7')
+    expect(match).toBeInstanceOf(Match)
     expect(match?.parse()).toEqual({ id: 7 })
   })
 })

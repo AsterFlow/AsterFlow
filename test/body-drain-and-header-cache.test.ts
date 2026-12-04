@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { AsterFlow, ErrorLog, Logger, RouteMatch } from '../core/src/index'
+import { AsterFlow, ErrorLog, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { AsterRequest, BodyTooLargeError, createFastifyRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { Method } from '../packages/router/src/index'
+import { Match, Method } from '../packages/router/src/index'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -16,30 +16,17 @@ const app = () => new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: ne
   .controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('ok')))
   .controller(new Method({ path: '/static', methods: ['get'] }).handler(({ response }) => response.success('ok')))
 
-describe('RouteMatch.tryParams() and ErrorLog export', () => {
+describe('Match.params and ErrorLog export', () => {
   test('ok on a valid dynamic route and on a static route', () => {
     const a = app()
-    expect(a.matchRoute('GET', '/n/7')?.tryParams()).toEqual({ ok: true, params: { id: 7 } })
-    expect(a.matchRoute('GET', '/static')?.tryParams()).toEqual({ ok: true, params: {} })
+    expect(a.routes.match('GET', '/n/7')?.params).toEqual({ id: 7 })
+    expect(a.routes.match('GET', '/static')?.params).toEqual({})
   })
 
-  test('a cast error comes back as ErrorLog instead of throwing', () => {
-    const match = app().matchRoute('GET', '/n/abc')
-    expect(match).toBeInstanceOf(RouteMatch)
-    const result = match!.tryParams()
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toBeInstanceOf(ErrorLog)
-  })
-
-  test('a non-ErrorLog failure is wrapped in an ErrorLog', () => {
-    const match = app().matchRoute('GET', '/n/7')!
-    Object.defineProperty(match, 'params', { get: () => { throw new Error('boom') } })
-    const result = match.tryParams()
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toBeInstanceOf(ErrorLog)
-    const other = app().matchRoute('GET', '/n/7')!
-    Object.defineProperty(other, 'params', { get: () => { throw 'raw' } })
-    expect(other.tryParams().ok).toBe(false)
+  test('a cast error is thrown as the exported ErrorLog', () => {
+    const match = app().routes.match('GET', '/n/abc')
+    expect(match).toBeInstanceOf(Match)
+    expect(() => match!.params).toThrow(ErrorLog as never)
   })
 })
 

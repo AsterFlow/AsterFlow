@@ -1,8 +1,9 @@
 import type { AnyAsterRequest, PluginLogger } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
+import type { RouteEntry } from '@asterflow/router'
 import type { AnyAsterflow } from 'asterflow'
 import type { CorsHeaders, CorsOptions } from '../types/cors'
-import type { CorsHookArgs, CorsRouteEntry } from '../types/corsRuntime'
+import type { CorsHookArgs } from '../types/corsRuntime'
 import { CorsPolicy } from './CorsPolicy'
 
 /**
@@ -37,7 +38,7 @@ export class CorsRuntime {
   static register(instance: AnyAsterflow, options: CorsOptions, logger: PluginLogger): void {
     // Throws (and fails `listen()`) if the global config or the `.cors()` of some route is invalid.
     const policies: (CorsPolicy | null)[] = [CorsPolicy.for(options)]
-    for (const entry of instance.routes()) policies.push(CorsPolicy.for(options, entry.definition.extensions.cors))
+    for (const entry of instance.routes.list()) policies.push(CorsPolicy.for(options, entry.definition.extensions.cors))
     const state = new CorsRuntime(options, logger)
     CorsRuntime.#apps.set(instance, state)
     for (const policy of policies) state.#warn(policy)
@@ -49,7 +50,7 @@ export class CorsRuntime {
     if (!state) return
     const info = CorsPolicy.inspect(request)
     // The preflight uses the policy of the route the browser is going to call (`Access-Control-Request-Method`).
-    const entry = info.preflight ? instance.findRoute(info.routeMethod, request.url.getPathname()) : router
+    const entry = info.preflight ? instance.routes.find(info.routeMethod, request.url.getPathname()) : router
     const policy = state.#policyFor(entry)
     if (!policy) {
       CorsRuntime.#resolved.set(request, null)
@@ -88,12 +89,12 @@ export class CorsRuntime {
     const state = CorsRuntime.#apps.get(instance)
     if (!state) return null
     const info = CorsPolicy.inspect(request)
-    const policy = state.#policyFor(instance.findRoute(info.routeMethod, request.url.getPathname()))
+    const policy = state.#policyFor(instance.routes.find(info.routeMethod, request.url.getPathname()))
     return policy && policy.resolve(info, state.logger)
   }
 
   /** Policy of the route; an invalid `.cors()` (route registered after `listen()`) is logged once and refuses everything. */
-  #policyFor(entry: CorsRouteEntry | undefined): CorsPolicy | null {
+  #policyFor(entry: RouteEntry | undefined): CorsPolicy | null {
     const route = entry?.definition.extensions.cors
     try {
       const policy = CorsPolicy.for(this.options, route)

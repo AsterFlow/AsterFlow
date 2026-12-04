@@ -1,10 +1,11 @@
 import type { HookArgs } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
+import type { RouteEntry } from '@asterflow/router'
 import type { JWTPayload, JWTRouteOptions } from '../types/jwt'
 import { BearerToken } from './BearerToken'
 import { JWTError } from './JWTError'
 import { JWTScope } from './JWTScope'
-import type { JWTGuardContext, JWTRouteEntry, JWTSetupArgs } from '../types/guard'
+import type { JWTGuardContext, JWTSetupArgs } from '../types/guard'
 import type { JWTPluginProps } from '../types/jwt'
 import { JWTErrorCodes } from './JWTErrorCodes'
 
@@ -22,7 +23,7 @@ export class JWTGuard {
    * @throws {JWTError} `KEY_INVALID` listing the guarded routes.
    */
   static async register({ instance, context }: JWTSetupArgs): Promise<void> {
-    const guarded = instance.routes().filter(JWTGuard.#isGuarded)
+    const guarded = instance.routes.list().filter(JWTGuard.#isGuarded)
     if (guarded.length > 0 && !await context.jwt.canVerify()) {
       throw new JWTError(
         `Routes use .jwt() but the jwt plugin has no verification key (${guarded.map(JWTGuard.#routePath).join(', ')}); configure secret, publicKey, privateKey, keys or jwks`,
@@ -32,12 +33,12 @@ export class JWTGuard {
   }
 
   /** Whether a route declares `.jwt()`. */
-  static #isGuarded(entry: JWTRouteEntry): boolean {
+  static #isGuarded(entry: RouteEntry): boolean {
     return entry.definition.extensions.jwt !== undefined
   }
 
   /** Path of a route entry. */
-  static #routePath(entry: JWTRouteEntry): string {
+  static #routePath(entry: RouteEntry): string {
     return entry.path
   }
 

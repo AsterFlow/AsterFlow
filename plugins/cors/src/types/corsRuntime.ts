@@ -1,9 +1,5 @@
 import type { RequestHookInput } from '@asterflow/plugin'
-import type { Method, MethodProps } from '@asterflow/router'
-import type { AnyAsterflow, RouteEntry } from 'asterflow'
-
-/** Core route entry as seen by `CorsRuntime` (any method). */
-export type CorsRouteEntry = RouteEntry<string, Method<MethodProps>>
+import type { AnyAsterflow } from 'asterflow'
 
 /**
  * The request-hook args read by `CorsRuntime` (`onRequest` / `onSend`).

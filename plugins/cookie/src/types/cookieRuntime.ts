@@ -1,6 +1,5 @@
 import type { PluginLogger, RequestHookInput } from '@asterflow/plugin'
-import type { Method, MethodProps } from '@asterflow/router'
-import type { AnyAsterflow, RouteEntry } from 'asterflow'
+import type { AnyAsterflow } from 'asterflow'
 import type { CookieConfig } from './cookie'
 
 /**
@@ -21,6 +20,3 @@ export type CookieHookArgs = Pick<RequestHookInput, 'request' | 'response' | 'ro
   /** Logger of the cookie plugin. */
   logger: PluginLogger
 }
-
-/** Core route entry as seen by `CookieRuntime` (any method). */
-export type CookieRouteEntry = RouteEntry<string, Method<MethodProps>>

@@ -1,7 +1,7 @@
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
-import type { Method, MethodProps } from '@asterflow/router'
-import type { AnyAsterflow, ExtendedAsterflow, RouteEntry, RouteMatch } from 'asterflow'
+import type { Match, RouteEntry } from '@asterflow/router'
+import type { AnyAsterflow, ExtendedAsterflow } from 'asterflow'
 /* Type-only references to the classes (erased at runtime). */
 import type { PluginState } from '../controllers/PluginState'
 import type { ResolvedPlugin } from '../controllers/ResolvedPlugin'
@@ -17,10 +17,10 @@ export type RequestHookEvent = 'onRequest' | 'onResponse' | 'onSend' | 'onFinal'
 export type HookEvent = LifecycleHookEvent | RequestHookEvent
 
 /** Matched route seen by the hooks; `router.definition.extensions` carries the `RouteExtensions` (augmentation). */
-export type HookRoute = RouteEntry<string, Method<MethodProps>>
+export type HookRoute = RouteEntry
 
-/** Core `RouteMatch` seen by the hooks. */
-export type HookRouteMatch = RouteMatch<HookRoute>
+/** Match of the request (`app.routes.match()`) seen by the hooks. */
+export type HookRouteMatch = Match<HookRoute>
 
 /** Input of the lifecycle hooks supplied by the caller of `HookRunner.run()`: nothing besides the per-plugin args. */
 export type LifecycleHookInput = Record<never, never>
@@ -30,7 +30,7 @@ export interface RequestHookInput {
   /** `undefined` when no route matched: the hooks also cover 404 responses. */
   router?: HookRoute
   /**
-   * The request `RouteMatch` (`entry`, `route`, `params`, `url`), the same object the
+   * The `Match` of the request (`entry`, `params`, `url`), the same object the
    * core uses for `request.url`: reading `match.params` does not re-parse.
    * `undefined` when no route matched.
    */

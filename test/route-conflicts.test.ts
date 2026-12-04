@@ -12,7 +12,7 @@ describe('paths refused at registration', () => {
         const add = () => app.middleware({ basePath: '/api', controllers: [route(second)] })
         expect(add).toThrow(`"/api${first}"`)
         expect(add).toThrow(`"/api${second}"`)
-        expect(app.routes()).toHaveLength(1)
+        expect(app.routes.list()).toHaveLength(1)
       }
     })
   }
@@ -25,6 +25,6 @@ describe('paths refused at registration', () => {
 
 test('a dynamic route is still reached when a longer sibling starts with the same segments', () => {
   const app = new AsterFlow().controller(route('/users/:id')).controller(route('/users/admin/:section'))
-  expect(app.matchRoute('GET', '/users/admin')?.params).toEqual({ id: 'admin' })
-  expect(app.matchRoute('GET', '/users/admin/logs')?.params).toEqual({ section: 'logs' })
+  expect(app.routes.match('GET', '/users/admin')?.params).toEqual({ id: 'admin' })
+  expect(app.routes.match('GET', '/users/admin/logs')?.params).toEqual({ section: 'logs' })
 })

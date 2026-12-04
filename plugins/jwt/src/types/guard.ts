@@ -1,5 +1,4 @@
-import type { Method, MethodProps } from '@asterflow/router'
-import type { AnyAsterflow, RouteEntry } from 'asterflow'
+import type { AnyAsterflow } from 'asterflow'
 import type { JWT } from '../controllers/JWT'
 import type { JWTPayload, JWTPluginConfig } from './jwt'
 
@@ -16,6 +15,3 @@ export interface JWTSetupArgs {
   /** Plugin context with the `JWT` created by `derive`. */
   context: JWTGuardContext
 }
-
-/** Core route entry as seen by `JWTGuard.register` (any method). */
-export type JWTRouteEntry = RouteEntry<string, Method<MethodProps>>

@@ -3,7 +3,7 @@ import type { OpenApiConfig, OpenApiRouteSource, ResolvedOpenApiOptions } from '
 
 /** What the service needs from the app: the route list and, optionally, the plugin context. */
 export interface OpenApiRouteProvider {
-  routes(): readonly OpenApiRouteSource[]
+  routes: { list(): readonly OpenApiRouteSource[] }
   /** Context of an installed plugin (`app.plugin(name)`): used to infer the `@asterflow/csrf` header. */
   plugin?(name: string): Record<string, unknown> | undefined
 }

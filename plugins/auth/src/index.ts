@@ -33,7 +33,7 @@ export const authPlugin = Plugin
   .extends(({ context, logger }) => ({ auth: AuthGuard.for(context, logger) }))
   .on('beforeInitialize', async ({ instance, context, logger }) => {
     /* An unknown, duplicated or missing strategy fails `listen()`, not the first request. */
-    const routes = instance.routes().flatMap((entry) => {
+    const routes = instance.routes.list().flatMap((entry) => {
       const options = entry.definition.extensions.auth
       return options ? [{ path: entry.path, options }] : []
     })

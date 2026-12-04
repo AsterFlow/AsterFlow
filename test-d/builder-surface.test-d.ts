@@ -75,9 +75,9 @@ describe('inference preserved', () => {
   test('app route context', () => {
     const route = new Method({ path: '/posts/:id' }).type(Method.PUT).handler(({ response, url }) => response.success({ id: url.getParams().id }))
     const app = new AsterFlow().controller(route)
-    type Ctx = typeof app extends { reminist: { add: unknown } } ? true : false
+    type Ctx = typeof app extends { routes: { add: unknown } } ? true : false
     expect<Ctx>().type.toBe<true>()
-    expect(app.routes()).type.not.toBe<never>()
+    expect(app.routes.list()).type.not.toBe<never>()
   })
   test('inspector tipado', () => {
     expect(RouteInspector.inspect(done)).type.toBeAssignableTo<RouteDefinition<MethodProps>>()

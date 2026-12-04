@@ -163,8 +163,8 @@ describe('fs plugin', () => {
     // The file of a group child exports the same route the router already has.
     app.registerRoutes([child, group, alone, { invalid: true }])
 
-    expect(app.routes().map((entry) => entry.path)).toEqual(['/group/users', '/alone'])
-    expect(app.reminist.find('get', '/group/users').node).not.toBeNull()
+    expect(app.routes.list().map((entry) => entry.path)).toEqual(['/group/users', '/alone'])
+    expect(app.routes.find('get', '/group/users')).toBeDefined()
     expect(warn).toHaveBeenCalled()
   })
 
@@ -176,8 +176,8 @@ describe('fs plugin', () => {
     await hook(context)
     delete globalThis.__ASTERFLOW_ROUTES__
 
-    expect(app.reminist.find('get', '/x').node).not.toBeNull()
-    expect(app.reminist.find('get', '/missing').node).toBeNull()
+    expect(app.routes.find('get', '/x')).toBeDefined()
+    expect(app.routes.find('get', '/missing')).toBeUndefined()
   })
 
   test('an app without path, routes or manifest does not start; an empty list does', async () => {
@@ -219,7 +219,7 @@ describe('fs plugin', () => {
     await hook({ ...context, path: dir, routes: [] })
 
     expect(warn).toHaveBeenCalled()
-    expect(app.reminist.find('post', '/users/1').node).not.toBeNull()
+    expect(app.routes.find('post', '/users/1')).toBeDefined()
   })
 
   test('a generated manifest mounts routes and tolerates non-route default exports', async () => {

@@ -1,5 +1,6 @@
 import { Adapter } from '@asterflow/adapter'
 import { Mixin, Plugin } from '@asterflow/plugin'
+import { Routes } from '@asterflow/router'
 import { AsterFlowInstance } from 'asterflow'
 import type { SpanBucket, TraceSpanSummary } from './types/trace'
 
@@ -18,8 +19,9 @@ export class TraceCollector {
    */
   plugin() {
     return Plugin.create({ name: 'trace' }).mixin(
+      Mixin.into(Routes)
+        .around('match', (proceed, ...args) => this.time('match', () => proceed(...args))),
       Mixin.into(AsterFlowInstance)
-        .around('matchRoute', (proceed, ...args) => this.time('match', () => proceed(...args)))
         .around('runHandler', (proceed, ...args) => this.time('handler', () => proceed(...args)))
         .around('handleSend', (proceed, ...args) => this.time('onSend', () => proceed(...args))),
       Mixin.into(Adapter)

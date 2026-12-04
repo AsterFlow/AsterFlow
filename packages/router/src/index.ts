@@ -1,20 +1,24 @@
 export { Method, MethodClass } from './controllers/Method'
+export { Match } from './controllers/Match'
 export { Middleware } from './controllers/Middleware'
 export { MiddlewareRunner } from './controllers/MiddlewareRunner'
 export { RouteInspector } from './controllers/RouteInspector'
 export { Router } from './controllers/Router'
+export { Routes } from './controllers/Routes'
 export { SchemaValidator } from './controllers/SchemaValidator'
 
 export type { RouteDefinition, RouterDefinition } from './types/inspect'
 export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, PluginContexts, RouteExtensions } from './types/method'
 export type { AnyMiddleware, MiddlewareContinue, MiddlewareNext, MiddlewareOptions, MiddlewareRunArgs, MiddlewareRunResult } from './types/middleware'
 export type { AnyRouter, RouterOptions } from './types/router'
+export type { MatchUrl, RouteEntry, RoutesOptions } from './types/routes'
 export type { AnySchema, InferSchema, SchemaIssue, SchemaKind, SchemaResult } from './types/schema'
 
 /* Named by the types of `Method` and `Router` chains: an exported route needs them in its declaration file. */
 export type { RouteProps, RouterProps } from './types/inspect'
 export type { DefaultMethodProps, FlattenUse, NormalizeMethods, OptionsProps, Route } from './types/method'
 export type { JoinRouterPath, NormalizeRouterPrefix, RouterPathRoute, RouterTypeRoute, StripRouteGroups } from './types/router'
+export type { RoutesContext } from './types/routes'
 export type { MergeProps } from './types/utils'
 
 /* Used by the core and the official plugins; not covered by SemVer (`@internal`). */

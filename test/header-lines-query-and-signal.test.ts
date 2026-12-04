@@ -7,7 +7,7 @@ import { open, type FileHandle } from 'fs/promises'
 import type { Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
 import { join } from 'path'
-import { AsterFlow, Logger, RouteMatch, type LogDetails, type LogLevel } from '../core/src/index'
+import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
 import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
@@ -19,7 +19,7 @@ import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal
 import type { RequestAbstract } from '../packages/request/src/types/request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
-import { Method } from '../packages/router/src/index'
+import { Match, Method } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
 
 class MemoryLogger extends Logger {
@@ -131,7 +131,7 @@ describe('repeated header lines (appendHeader/appendCookie)', () => {
   }
 })
 
-describe('app.matchRoute()', () => {
+describe('app.routes.match()', () => {
   const app = makeApp('node')
     .controller(new Method({ path: '/users/:id.number', methods: ['get'] }).handler(({ response }) => response.success('user')))
     .controller(new Method({ path: '/static', methods: ['get'] }).handler(({ response }) => response.success('static')))
@@ -139,29 +139,28 @@ describe('app.matchRoute()', () => {
     .controller(new Method({ path: '/both', methods: ['all'] }).handler(({ response }) => response.success('all')))
     .controller(new Method({ path: '/both', methods: ['post'] }).handler(({ response }) => response.success('post')))
 
-  test('returns entry, route and parsed params before listen()', () => {
-    const match = app.matchRoute('GET', '/users/42?x=1')
-    expect(match).toBeInstanceOf(RouteMatch)
+  test('returns entry and parsed params before listen()', () => {
+    const match = app.routes.match('GET', '/users/42?x=1')
+    expect(match).toBeInstanceOf(Match)
     expect(match!.params).toEqual({ id: 42 })
-    expect(match!.isDynamic).toBe(true)
-    expect(match!.route).toBe(match!.entry.route)
+    expect(match!.templated).toBe(true)
     expect(match!.url).toBe(match!.url)
-    expect(app.findRoute('GET', '/users/42')).toBe(match!.entry)
+    expect(app.routes.find('GET', '/users/42')).toBe(match!.entry)
   })
 
   test('static routes, HEAD fallback, all and misses', () => {
-    const fixed = app.matchRoute('get', '/static')!
+    const fixed = app.routes.match('get', '/static')!
     expect(fixed.params).toEqual({})
     expect(fixed.url.getPathname()).toBe('/static')
-    expect(app.matchRoute('HEAD', '/static')?.entry).toBe(fixed.entry)
-    expect(app.matchRoute('DELETE', '/any')?.entry.path).toBe('/any')
-    expect(app.matchRoute('POST', '/both')?.entry.methods).toContain('post')
-    expect(app.matchRoute('ALL', '/static')).toBeUndefined()
-    expect(app.matchRoute('GET', '/nope')).toBeUndefined()
+    expect(app.routes.match('HEAD', '/static')?.entry).toBe(fixed.entry)
+    expect(app.routes.match('DELETE', '/any')?.entry.path).toBe('/any')
+    expect(app.routes.match('POST', '/both')?.entry.methods).toContain('post')
+    expect(app.routes.match('ALL', '/static')).toBeUndefined()
+    expect(app.routes.match('GET', '/nope')).toBeUndefined()
   })
 
   test('a malformed dynamic value throws only when params is read', async () => {
-    const match = app.matchRoute('GET', '/users/abc')!
+    const match = app.routes.match('GET', '/users/abc')!
     expect(match.entry.path).toBe('/users/:id.number')
     expect(() => match.params).toThrow('Invalid numeric value')
     const base = await listen(makeApp('node')

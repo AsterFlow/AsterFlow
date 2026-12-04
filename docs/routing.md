@@ -17,8 +17,8 @@ const write = new Method({ path: '/posts/:id.number' })
 
 const app = new AsterFlow().controller(read).controller(write)
 
-console.assert(app.matchRoute('GET', '/posts/7')?.params.id === 7)
-console.assert(app.matchRoute('DELETE', '/posts/7') === undefined)
+console.assert(app.routes.match('GET', '/posts/7')?.params.id === 7)
+console.assert(app.routes.match('DELETE', '/posts/7') === undefined)
 ```
 
 - Without `.type()` a route answers `GET`. The verbs are `get`, `post`, `put`, `delete`, `options`, `head`, `patch` and `all`.
@@ -69,8 +69,8 @@ const app = new AsterFlow()
   .controller(new Method({ path: '/users/:id' }).handler(({ response }) => response.success({})))
   .controller(new Method({ path: '/users/admin/settings' }).handler(({ response }) => response.success({})))
 
-console.assert(app.matchRoute('GET', '/users/admin/settings')?.entry.path === '/users/admin/settings')
-console.assert(app.matchRoute('GET', '/users/admin')?.entry.path === '/users/:id')
+console.assert(app.routes.match('GET', '/users/admin/settings')?.entry.path === '/users/admin/settings')
+console.assert(app.routes.match('GET', '/users/admin')?.entry.path === '/users/:id')
 ```
 
 ## Conflicts
@@ -116,7 +116,7 @@ users.path('/').handler(({ startedAt, response }) => response.success({ startedA
 users.path('/:id').type(Method.DELETE).handler(({ response }) => response.noContent())
 
 const app = new AsterFlow().controller(users)
-console.assert(app.routes().length === 2)
+console.assert(app.routes.list().length === 2)
 ```
 
 `controller()` adds finished routes to a group, so each route can have its own file. A route without a path answers at the prefix:
@@ -131,8 +131,8 @@ const removeUser = new Method({ path: '/:id' }).type('delete').handler(({ respon
 const users = new Router({ path: '/users' }).controller(listUsers, removeUser)
 
 const app = new AsterFlow().controller(users)
-console.assert(app.matchRoute('GET', '/users')?.entry.path === '/users')
-console.assert(app.matchRoute('DELETE', '/users/7')?.entry.path === '/users/:id')
+console.assert(app.routes.match('GET', '/users')?.entry.path === '/users')
+console.assert(app.routes.match('DELETE', '/users/7')?.entry.path === '/users/:id')
 ```
 
 `new Router({ path: '/users', controllers: [listUsers, removeUser] })` is the same. The [router README](../packages/router/README.md#one-file-per-route) has the rules for middlewares and nested groups.

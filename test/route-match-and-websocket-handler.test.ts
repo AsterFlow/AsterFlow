@@ -133,7 +133,7 @@ describe('bun websocket: the handler Bun actually uses', () => {
   })
 })
 
-describe('matchRoute is the single source of params', () => {
+describe('routes.match is the single source of params', () => {
   test('match.params deep-equals the params the handler sees; pathname drops the query', async () => {
     const seen: unknown[] = []
     const app = makeApp('node')
@@ -141,21 +141,21 @@ describe('matchRoute is the single source of params', () => {
         seen.push(url.getParams())
         return response.success('ok')
       }))
-    const match = app.matchRoute('GET', '/users/7/ana?x=1#f')!
+    const match = app.routes.match('GET', '/users/7/ana?x=1#f')!
     expect(match.pathname).toBe('/users/7/ana')
     expect(match.target).toBe('/users/7/ana?x=1#f')
     const base = await listen(app, 'node')
     await fetch(`${base}/users/7/ana?x=1`)
     expect(seen[0]).toEqual(match.params)
-    expect(app.matchRoute('GET', '/users/7/ana?x=1')?.entry).toBe(match.entry)
+    expect(app.routes.match('GET', '/users/7/ana?x=1')?.entry).toBe(match.entry)
   })
 
-  test('matchRoute().params and url throw ErrorLog for a bad typed value', () => {
+  test('routes.match().params and url throw ErrorLog for a bad typed value', () => {
     const app = makeApp('node').controller(new Method({ path: '/n/:id.number', methods: ['get'] }).handler(({ response }) => response.success('x')))
-    expect(() => app.matchRoute('GET', '/n/abc')!.params).toThrow(ErrorLog as never)
+    expect(() => app.routes.match('GET', '/n/abc')!.params).toThrow(ErrorLog as never)
     let caught: unknown
     try {
-      void app.matchRoute('GET', '/n/abc')!.params
+      void app.routes.match('GET', '/n/abc')!.params
     } catch (err) {
       caught = err
     }

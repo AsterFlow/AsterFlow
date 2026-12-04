@@ -103,7 +103,7 @@ A disallowed origin is not rejected with `403`: the response simply carries no `
 - **`undefined` options.** An option set to `undefined` keeps the default in `app.use(corsPlugin, {...})` and the global value in `.cors({...})`. An invalid `.cors()` on a route registered after `listen()` is logged once and the route denies every origin.
 - **Every outgoing response.** Headers are written by an `onSend` hook registered with `{ final: true }`, so they run last over the response actually sent: route responses, 404/422/500 from the core, short-circuits from other plugins' `onRequest`, the 500 that replaces another plugin's throwing `onSend`, and the adapter's fallback 500.
 - **Null-body statuses.** A `204`/`205`/`304` (including the plugin's preflight) is sent with no body and no default `Content-Type` by core serialization. A `200` preflight (`optionsSuccessStatus: 200`) has an empty body.
-- **Routing.** The policy for a request (or, on a preflight, for the requested method) uses the core's `app.findRoute`, including the `HEAD` to `GET` and `'all'` route fallbacks.
+- **Routing.** The policy for a request (or, on a preflight, for the requested method) uses the core's `app.routes.find`, including the `HEAD` to `GET` and `'all'` route fallbacks.
 
 `CorsPolicy` is exported for direct use (e.g. in custom middlewares or tests):
 

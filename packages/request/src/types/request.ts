@@ -141,6 +141,6 @@ export interface RequestConstructor {
 /**
  * Parsed URL of a request (`AsterRequest.url`): the plain analyzer the request
  * starts with, or the one bound to the matched route template that the core
- * assigns after routing (see `RouteMatch`).
+ * assigns after routing (see `Match` of `@asterflow/router`).
  */
 export type RequestUrl = Analyze<string> | Analyze<string, Analyze<string>>

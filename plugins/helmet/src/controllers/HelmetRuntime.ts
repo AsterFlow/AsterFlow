@@ -36,7 +36,7 @@ export class HelmetRuntime {
     const state: HelmetAppState = { options, policy, logger, warned: new Set(), invalid: new Set() }
     HelmetRuntime.#warn(state, policy)
     // Compiles (and caches in `HelmetPolicy.for`) the known routes: per request it is a `WeakMap.get`.
-    for (const entry of instance.routes()) HelmetRuntime.#warn(state, HelmetPolicy.for(options, entry.definition.extensions.helmet))
+    for (const entry of instance.routes.list()) HelmetRuntime.#warn(state, HelmetPolicy.for(options, entry.definition.extensions.helmet))
     // The mixins are compiled before `beforeInitialize`: this is the prototype of the app responses.
     Object.defineProperty(instance.classes.get(AsterResponse).prototype, STATE, { value: state, configurable: true })
   }

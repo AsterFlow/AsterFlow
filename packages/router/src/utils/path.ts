@@ -1,4 +1,4 @@
-// Path conventions shared by `Method` and `Router`.
+// Path conventions shared by the route builders and the route table.
 
 /**
  * Route group segment: a path segment wrapped in parentheses, e.g.
@@ -40,4 +40,16 @@ export function joinRoutePath(prefix: string, subPath: string): string {
   if (!cleanPrefix) return `/${cleanSub}`
 
   return `${cleanPrefix}/${cleanSub}`.replace(/\/{2,}/g, '/')
+}
+
+/**
+ * Request target or route template without `?query` and `#fragment`. Runs on every
+ * request: `charCodeAt`, no RegExp.
+ */
+export function stripQuery(target: string): string {
+  for (let index = 0; index < target.length; index++) {
+    const code = target.charCodeAt(index)
+    if (code === 0x3F /* ? */ || code === 0x23 /* # */) return target.slice(0, index)
+  }
+  return target
 }

@@ -98,9 +98,9 @@ describe('wrong arguments say what to pass', () => {
     opened.push(running)
     await running.listen({ port: 0 })
     expect(() => running.controller(served)).toThrow('Route GET /served uses the plugin "live", which is not registered')
-    expect(running.findRoute('GET', '/served')).toBeUndefined()
+    expect(running.routes.find('GET', '/served')).toBeUndefined()
     running.controller(new Method({ path: '/plain' }).handler(ok))
-    expect(running.findRoute('GET', '/plain')).toBeDefined()
+    expect(running.routes.find('GET', '/plain')).toBeDefined()
   })
 })
 

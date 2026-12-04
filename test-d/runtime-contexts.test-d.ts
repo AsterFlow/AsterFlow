@@ -65,7 +65,7 @@ describe('plugin-facing core types', () => {
     const app = new AsterFlow().use(jwt)
     expect(app.plugin(jwt)).type.toBe<{ secret: string } | undefined>()
     expect(app.plugin('jwt')).type.toBe<Record<string, unknown> | undefined>()
-    expect(app.findRoute('GET', '/')?.path).type.toBe<string | undefined>()
+    expect(app.routes.find('GET', '/')?.path).type.toBe<string | undefined>()
     new Method({ path: '/x' }).handler(({ plugins, response }) => {
       expect(plugins).type.toBe<Record<string, unknown>>()
       return response.success('x')

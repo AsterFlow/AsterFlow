@@ -43,7 +43,7 @@ describe('CLI generated entry depth', () => {
       .controller(r4)
       .controller(r5)
     void app
-    expect(app.reminist).type.not.toBe<any>()
+    expect(app.routes).type.not.toBe<any>()
     expect(route).type.toBeCallableWith('/x')
   })
 })

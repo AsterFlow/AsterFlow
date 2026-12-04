@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
 import type { AsterRequest } from '../packages/request/src/index'
-import { Method, Middleware } from '../packages/router/src/index'
+import { Match, Method, Middleware } from '../packages/router/src/index'
 import { authPlugin, AuthResult, AuthStrategy } from '../plugins/auth/src/index'
 import { httpProxyPlugin } from '../plugins/http-proxy/src/index'
 import { multipartPlugin } from '../plugins/multipart/src/index'
@@ -105,6 +105,21 @@ describe('guards of proxied requests', () => {
     expect(invalid.status).toBe(400)
     expect(await invalid.json()).toMatchObject({ code: 'AST_ERROR' })
     expect(reached).toEqual(['GET /users/7'])
+  })
+
+  test('any other failure while reading the params also answers 400', async () => {
+    const url = await listen(create().use(httpProxyPlugin).controller(route('/users/:id').use([key]).proxy(target).handler(({ response }) => response.success({}))))
+    const descriptor = Object.getOwnPropertyDescriptor(Match.prototype, 'params')!
+    try {
+      for (const thrown of [new Error('boom'), 'boom']) {
+        Object.defineProperty(Match.prototype, 'params', { configurable: true, get() { throw thrown } })
+        const invalid = await fetch(`${url}/users/7`)
+        expect([invalid.status, await invalid.json()]).toMatchObject([400, { code: 'AST_ERROR', message: 'boom', details: { code: 'E_PARAMS', start: 0, end: 0 } }])
+      }
+    } finally {
+      Object.defineProperty(Match.prototype, 'params', descriptor)
+    }
+    expect(reached).toEqual([])
   })
 
   test('the middlewares of a route that a prefix covers run too', async () => {

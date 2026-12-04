@@ -4,7 +4,7 @@ import { AsterFlow, type AsterFlowDef, type AsterFlowInstance, type DefaultAster
 import { adapters } from '@asterflow/adapter'
 import { Plugin } from '@asterflow/plugin'
 import { Method } from '@asterflow/router'
-import type { Reminist } from 'reminist'
+import type { Routes } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
 // Strict equality (tells a flat literal apart from `Omit<...> & {...}`, unlike `toBe`).
@@ -12,7 +12,7 @@ type StrictEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T exte
 type DefOf<App> = App extends AsterFlowInstance<infer Def> ? Def : never
 type IsFlatDef<App> = StrictEqual<DefOf<App>, { drive: DefOf<App>['drive'], routes: DefOf<App>['routes'], extension: DefOf<App>['extension'] }>
 
-type ContextOf<App> = App extends { reminist: Reminist<infer Context, any> } ? Context : never
+type ContextOf<App> = App extends { routes: Routes<infer Context> } ? Context : never
 
 const p0 = Plugin.create({ name: 'p0' }).config({ base0: 0 }).decorate('tag0', 't').derive('d0', (c) => c.base0 * 2).extends(({ context: c }) => ({ ext0: () => c.d0 }))
 const p1 = Plugin.create({ name: 'p1' }).config({ base1: 1 }).decorate('tag1', 't').derive('d1', (c) => c.base1 * 2).extends(({ context: c }) => ({ ext1: () => c.d1 }))

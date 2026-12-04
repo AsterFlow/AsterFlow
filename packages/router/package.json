@@ -43,6 +43,7 @@
     "@asterflow/adapter": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
+    "reminist": "^2.0.0",
     "url-ast": "^5.0.0"
   },
   "peerDependencies": {

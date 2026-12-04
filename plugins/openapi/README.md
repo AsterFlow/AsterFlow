@@ -40,7 +40,7 @@ await app.listen({ port: 3000 })
 
 ### ✨ Features
 
-- **Zero-config document** - every route in `app.routes()` becomes an operation: path, methods, path/query parameters from the route template and the request body from the route `schema`.
+- **Zero-config document** - every route in `app.routes.list()` becomes an operation: path, methods, path/query parameters from the route template and the request body from the route `schema`.
 - **Automatic security** - `.jwt()` and `.auth()` routes get a `security` requirement (`bearerAuth`, registered in `components.securitySchemes` when you did not declare it; `.auth({ strategies })` uses the strategies declared as schemes) and `.csrf()` routes document the token header on POST/PUT/PATCH/DELETE. `autoSecurity: false` turns it off.
 - **Optional route metadata** - `.openapi({...})` is never required: it only enriches a route with summary, description, tags, operationId, responses, security, extra parameters, or hides the route.
 - **Schema conversion** - zod 3, zod 4 (`zod` and `zod/v4`) and kfg `c` schemas become JSON Schema 2020-12. For zod that covers objects, strings with formats, limits and patterns, numbers, enums, literals, arrays, tuples, unions, discriminated unions, intersections, records, maps, sets, optional/nullable/default, effects and pipes, and recursive schemas (`z.lazy` and zod 4 getters) as `$ref`. `c` schemas already are JSON Schema: the kfg metadata is removed and fields with a default are not required. Anything else goes through your `convertSchema` hook.
@@ -49,7 +49,7 @@ await app.listen({ port: 3000 })
 - **Docs UI** - a Scalar page loaded from a pinned jsDelivr URL with Subresource Integrity, HTML/JSON escaping, a `Content-Security-Policy` header (script hash + optional per-request `nonce`).
 - **Hardened endpoints** - `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` + `ETag` (answers `304` to `If-None-Match`), `Referrer-Policy: no-referrer` on the page; `HEAD` returns the same headers with an empty body. Every header is configurable.
 - **Access control** - `enabled` turns the endpoints off (e.g. in production) and `authorize` gates them per request.
-- **No real routes** - `/openapi.json` and `/docs` are answered in `onRequest`, so they never show up in `app.routes()`.
+- **No real routes** - `/openapi.json` and `/docs` are answered in `onRequest`, so they never show up in `app.routes.list()`.
 
 ## ❓ How to Use
 

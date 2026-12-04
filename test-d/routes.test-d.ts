@@ -3,11 +3,11 @@
 import { AsterFlow, type BuildRouteContext, type InferPath, type RouteResponse } from 'asterflow'
 import { Method, Router, Middleware, RouteInspector, type PropsOf } from '@asterflow/router'
 import type { AsterResponse, Responders } from '@asterflow/response'
-import type { Reminist } from 'reminist'
+import type { Routes } from '@asterflow/router'
 import { z } from 'zod'
 import { describe, expect, test } from 'tstyche'
 
-type ContextOf<App> = App extends { reminist: Reminist<infer Context, any> } ? Context : never
+type ContextOf<App> = App extends { routes: Routes<infer Context> } ? Context : never
 
 describe('Method', () => {
   test('single verb is preserved', () => {

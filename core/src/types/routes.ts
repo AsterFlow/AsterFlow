@@ -1,24 +1,8 @@
 import type { ResponsePair } from '@asterflow/response'
-import type { AnyMiddleware, AnyRouter, MethodKeys, MiddlewareResponses, MethodProps, Prettify, PropsOf, RouteDefinition, RouteProps } from '@asterflow/router'
-import type { Analyze, NormalizePath } from 'url-ast'
+import type { AnyMiddleware, AnyRouter, MiddlewareResponses, RouteEntry, RouteProps, Routes } from '@asterflow/router'
+import type { NormalizePath } from 'url-ast'
 import type { CombinePaths, InferPath } from './paths'
 import type { UnionToIntersection } from './utils'
-
-/**
- * Route entry in the Reminist tree; `Prettify` makes the hover show the labeled object.
- *
- * @typeParam Path - Route path.
- * @typeParam Route - Registered route.
- */
-export type RouteEntry<Path extends string, Route extends AnyRouter> = Prettify<{
-  readonly path: Path
-  /** Registered route object (finished builder; no inspection members). */
-  readonly route: Route
-  /** Live route state (`RouteInspector.inspect(route)`), read by the core and plugins at no per-request cost. */
-  readonly definition: RouteDefinition<[PropsOf<Route>] extends [never] ? MethodProps : PropsOf<Route>>
-  readonly methods: Route extends { readonly [RouteProps]: { methods: infer Methods extends readonly MethodKeys[] } } ? Methods : readonly MethodKeys[]
-  readonly url: Analyze<Path>
-}>
 
 /**
  * Handler (`[RouteProps].handler`) of a `Method`; `never` for a `Router`.
@@ -70,7 +54,7 @@ type RouteRecord<Path extends string, Route extends AnyRouter> =
 type Fallback = Record<string, RouteEntry<string, AnyRouter>>
 
 /**
- * Reminist context produced by `.controller(route)`.
+ * Route context produced by `.controller(route)`.
  *
  * @typeParam Route - Route.
  */
@@ -78,10 +62,17 @@ export type BuildRouteContext<Route extends AnyRouter> =
   RouteRecord<NormalizePath<InferPath<Route>>, Route> & Fallback
 
 /**
- * Reminist context produced by `.controller(basePath, routes)`, with the paths combined.
+ * Route context produced by `.controller(basePath, routes)`, with the paths combined.
  *
  * @typeParam Base - Base path.
- * @typeParam Routes - Routes.
+ * @typeParam Controllers - Controllers registered under the base path.
  */
-export type BuildRoutesContext<Base extends string, Routes extends readonly AnyRouter[]> =
-  UnionToIntersection<{ [K in keyof Routes]: RouteRecord<CombinePaths<Base, InferPath<Routes[K]>>, Routes[K]> }[number] & {}> & Fallback
+export type BuildRoutesContext<Base extends string, Controllers extends readonly AnyRouter[]> =
+  UnionToIntersection<{ [K in keyof Controllers]: RouteRecord<CombinePaths<Base, InferPath<Controllers[K]>>, Controllers[K]> }[number] & {}> & Fallback
+
+/**
+ * Route context of a typed route table (`typeof app.routes`).
+ *
+ * @typeParam T - A `Routes`.
+ */
+export type InferRoutesContext<T> = T extends Routes<infer Context> ? Context : never

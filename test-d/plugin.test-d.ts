@@ -50,8 +50,7 @@ describe('Plugin types', () => {
   })
 })
 
-import type { RouteEntry } from 'asterflow'
-import type { Method, MethodProps } from '@asterflow/router'
+import type { Method, MethodProps, RouteEntry } from '@asterflow/router'
 import type { Request } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
 import { Runtime } from '@asterflow/adapter'

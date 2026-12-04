@@ -2,6 +2,14 @@
 
 All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSIONING.md), and the code for every breaking change is in the [migration guide](docs/migration/2.x-to-3.0.md).
 
+## Unreleased
+
+### Breaking
+
+- The route table is `app.routes`, a `Routes` of `@asterflow/router`: `app.routes()` is `app.routes.list()`, `app.findRoute()` is `app.routes.find()` and `app.matchRoute()` is `app.routes.match()`. `app.reminist` was removed.
+- `RouteMatch` is `Match`. It and `RouteEntry` are exported by `@asterflow/router` instead of `asterflow`. `match.route` is `match.entry.route`, `match.isTemplated` is `match.templated`, `match.isDynamic` is `match.entry.url.ast.isDynamic`, and `match.tryParams()` is a `try` around `match.params`.
+- `InferReministContext<typeof app.reminist>` is `InferRoutesContext<typeof app.routes>`.
+
 ## 3.0.0-beta.1
 
 Published with the npm tag `next`.

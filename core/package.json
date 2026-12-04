@@ -60,7 +60,6 @@
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "@asterflow/router": "workspace:*",
-    "reminist": "^2.0.0",
     "url-ast": "^5.0.0"
   }
 }

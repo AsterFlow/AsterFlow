@@ -1,8 +1,9 @@
-import { AsterFlow, RouteMatch } from 'asterflow'
+import { AsterFlow } from 'asterflow'
 import type { UpgradeRegistry } from '@asterflow/adapter'
 import type { Mixin } from '@asterflow/plugin'
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
+import type { Match } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
 declare const request: AsterRequest
@@ -16,10 +17,10 @@ describe('Round 2 core APIs', () => {
     expect(response.getHeaderLines('set-cookie')).type.toBe<string[]>()
   })
 
-  test('matchRoute returns a RouteMatch or undefined', () => {
+  test('routes.match returns a Match or undefined', () => {
     const app = new AsterFlow()
-    expect(app.matchRoute('GET', '/')).type.toBe<RouteMatch | undefined>()
-    expect(app.matchRoute('GET', '/')!.params).type.toBe<Record<string, unknown>>()
+    expect(app.routes.match('GET', '/')).type.toBe<Match | undefined>()
+    expect(app.routes.match('GET', '/')!.params).type.toBe<Record<string, unknown>>()
   })
 
   test('request query accessors and signal', () => {

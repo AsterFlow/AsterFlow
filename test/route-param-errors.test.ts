@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Analyze, ErrorLog } from 'url-ast'
-import { AsterFlow, Logger, RouteMatch, type LogLevel } from '../core/src/index'
+import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
 import { Plugin } from '../packages/plugin/src/index'
 import { ClassRegistry } from '../packages/plugin/src/mixin/ClassRegistry'
-import { Method } from '../packages/router/src/index'
+import { Match, Method } from '../packages/router/src/index'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -118,12 +118,12 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
     const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
       .controller(new Method({ path: '/p/:id', methods: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
-    const descriptor = Object.getOwnPropertyDescriptor(RouteMatch.prototype, 'params')!
-    Object.defineProperty(RouteMatch.prototype, 'params', { configurable: true, get() { throw new TypeError('boom') } })
+    const descriptor = Object.getOwnPropertyDescriptor(Match.prototype, 'params')!
+    Object.defineProperty(Match.prototype, 'params', { configurable: true, get() { throw new TypeError('boom') } })
     try {
       expect((await fetch(`${base}/p/1`)).status).toBe(500)
     } finally {
-      Object.defineProperty(RouteMatch.prototype, 'params', descriptor)
+      Object.defineProperty(Match.prototype, 'params', descriptor)
     }
   })
 })
@@ -142,7 +142,7 @@ describe('errors of url-ast', () => {
   })
 })
 
-describe('hooks receive the RouteMatch', () => {
+describe('hooks receive the Match', () => {
   test('match.params deep-equals what the handler sees', async () => {
     const hookParams: unknown[] = []
     let handlerParams: unknown

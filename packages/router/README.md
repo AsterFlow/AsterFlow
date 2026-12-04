@@ -140,6 +140,7 @@ A value that is not one of these schemas is refused by `.schema()` with a `TypeE
 | `RouteInspector.extend(route, data)` | Returns a new route with `data` in its `extensions`. The route passed in does not change. With `requiredPlugins: ['<name>']`, `listen()` refuses the route when that plugin is not registered. |
 | `RouteInspector.addMethod(name, fn)` | Adds a chain method (`.cache()`, `.ws()`) to every route. It refuses the name of an existing method. |
 | `RouteInspector.mount(route, path)` | Gives a path to a route without one (used by `@asterflow/fs`). |
+| `app.routes` (`Routes`) | Route table of an app: `match(method, path)` returns a `Match` with the route and its params, `find(method, path)` only the route, and `list()` every route. |
 | `SchemaValidator.kind(schema)` / `.validate(schema, value)` | Recognizes and runs a zod or kfg schema. |
 | `MiddlewareRunner.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
 

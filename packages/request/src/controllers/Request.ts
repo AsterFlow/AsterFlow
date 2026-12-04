@@ -15,7 +15,7 @@ export class AsterRequest<
   raw: RequestType[Drive]
   #url: RequestUrl | undefined = undefined
   /**
-   * Parsed URL: a plain analyzer, or one bound to the matched route template (see `RouteMatch`).
+   * Parsed URL: a plain analyzer, or one bound to the matched route template (see `Match` of `@asterflow/router`).
    * Built lazily from `getPathname()` on first read, so requests that never read it skip the parse.
    */
   get url(): RequestUrl {

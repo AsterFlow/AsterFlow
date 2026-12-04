@@ -100,7 +100,7 @@ export class OpenApiService {
 
   /**
    * Current document (a copy: changing it does not affect the cache). The cache is invalidated
-   * by the number of routes (the core `routes()` only grows): adding routes
+   * by the number of routes (`app.routes` only grows): adding routes
    * rebuilds the document, but changing an already registered route (e.g. its
    * `extensions.openapi`) only shows up after `invalidate()`.
    */
@@ -109,7 +109,7 @@ export class OpenApiService {
   }
 
   #current(): OpenAPIObject {
-    const routes = this.app.routes()
+    const routes = this.app.routes.list()
     const stale = routes.length !== this.#routeCount
     if (this.#document && !stale) return this.#document
     // A build that failed does not run again on every request.

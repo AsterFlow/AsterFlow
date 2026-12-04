@@ -6,6 +6,7 @@
   "dependencies": {
     "@asterflow/adapter": "workspace:*",
     "@asterflow/plugin": "workspace:*",
+    "@asterflow/router": "workspace:*",
     "asterflow": "workspace:*"
   }
 }

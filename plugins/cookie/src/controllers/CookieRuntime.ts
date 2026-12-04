@@ -1,8 +1,8 @@
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody } from '@asterflow/response'
-import { SchemaValidator } from '@asterflow/router'
+import { SchemaValidator, type RouteEntry } from '@asterflow/router'
 import type { CookieIssue } from '../types/cookie'
-import type { CookieHookArgs, CookieRouteEntry, CookieSetupArgs } from '../types/cookieRuntime'
+import type { CookieHookArgs, CookieSetupArgs } from '../types/cookieRuntime'
 import { CookieError } from './CookieError'
 import { CookieSigner } from './CookieSigner'
 import { CookieState } from './CookieState'
@@ -29,7 +29,7 @@ export class CookieRuntime {
       logger.warn('allowWeakSecrets accepted a short cookie secret: never use it in production', { 'Minimum Bytes': CookieSigner.MIN_SECRET_BYTES })
     }
     /* A route with signed cookies in an app without `secrets` is a configuration error: fail `listen()`. */
-    const misconfigured = state.signer ? undefined : instance.routes().find(CookieRuntime.#hasSignedCookies)
+    const misconfigured = state.signer ? undefined : instance.routes.list().find(CookieRuntime.#hasSignedCookies)
     if (misconfigured) {
       throw new CookieError(`Route "${misconfigured.path}" declares signed cookies but the cookie plugin has no \`secrets\``, 'SECRET_MISSING')
     }
@@ -84,7 +84,7 @@ export class CookieRuntime {
   }
 
   /** Whether a route declares at least one signed cookie. */
-  static #hasSignedCookies(entry: CookieRouteEntry): boolean {
+  static #hasSignedCookies(entry: RouteEntry): boolean {
     return (entry.definition.extensions.cookies?.signed.length ?? 0) > 0
   }
 }

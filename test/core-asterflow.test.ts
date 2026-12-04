@@ -45,15 +45,13 @@ describe('AsterFlow controller and middleware registration', () => {
     expect(response.body).toEqual({ ok: true })
   })
 
-  test('query template is parsed by url-ast but not indexed by Reminist', async () => {
+  test('query template is parsed by url-ast but not indexed by the route tree', async () => {
     const { app, driver } = makeApp()
     app.controller(new Method({ path: '/users/:id.number?fields.string' }).handler(({ response }) => response.success({ ok: true })))
 
-    const raw = app.reminist.find('get', '/users/42')
-    expect(raw.node).not.toBeNull()
-    expect(raw.params).toEqual({ 'id.number': '42' })
+    expect(app.routes.find('get', '/users/42')?.path).toBe('/users/:id.number?fields.string')
 
-    const match = app.matchRoute('GET', '/users/42?fields=name')
+    const match = app.routes.match('GET', '/users/42?fields=name')
     expect(match?.params).toEqual({ id: 42 })
     expect(match?.url.getSearchParams()).toEqual({ fields: 'name' })
 
@@ -65,7 +63,7 @@ describe('AsterFlow controller and middleware registration', () => {
     const { app, driver } = makeApp()
     app.controller(new Method({ path: '/s?page.number=1' }).handler(({ response }) => response.success({ ok: true })))
 
-    expect(app.reminist.find('get', '/s').node).not.toBeNull()
+    expect(app.routes.find('get', '/s')).toBeDefined()
     const response = await driver.onRequest!(makeRequest('/s?page=2'), new AsterResponse())
     expect(response.getStatus()).toBe(200)
   })
@@ -76,8 +74,7 @@ describe('AsterFlow controller and middleware registration', () => {
     router.path('users')
     app.controller(router)
 
-    const registered = app.reminist.find('get', '/api/users')
-    expect(registered).not.toBeNull()
+    expect(app.routes.find('get', '/api/users')).toBeDefined()
   })
 
   test('middleware composes a basePath and expands Routers', async () => {
@@ -271,16 +268,16 @@ describe('AsterFlow plugins and listen', () => {
 })
 
 describe('AsterFlow route introspection', () => {
-  test('routes() lists every registered Method with its final path, in order', () => {
+  test('routes.list() lists every registered Method with its final path, in order', () => {
     const { app } = makeApp()
     const a = new Method({ path: '/a' }).handler(({ response }) => response.success({ ok: true }))
     const b = new Method({ path: '/b', methods: ['post', 'put'] }).handler(({ response }) => response.success({ ok: true }))
     app.middleware({ basePath: '/v1', controllers: [a, b] })
 
-    expect(app.routes().map(({ path, methods, route }) => ({ path, methods, route: route as unknown }))).toEqual([
+    expect(app.routes.list().map(({ path, methods, route }) => ({ path, methods, route: route as unknown }))).toEqual([
       { path: '/v1/a', methods: ['get'], route: a },
       { path: '/v1/b', methods: ['post', 'put'], route: b }
     ])
-    expect(app.reminist.find('put', '/v1/b').node?.store as unknown).toBe(app.routes()[1])
+    expect(app.routes.find('put', '/v1/b')).toBe(app.routes.list()[1])
   })
 })

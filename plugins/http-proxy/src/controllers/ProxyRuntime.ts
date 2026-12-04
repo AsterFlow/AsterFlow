@@ -1,5 +1,6 @@
 import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
 import { MiddlewareRunner } from '@asterflow/router'
+import type { ErrorLog } from 'asterflow'
 import type { HttpProxyConfig } from '../types/proxy'
 import type { ProxyRoute } from '../types/proxyRouter'
 import type { ProxyHookArgs, ProxySetupArgs } from '../types/proxyRuntime'
@@ -28,7 +29,7 @@ export class ProxyRuntime {
    */
   static register({ instance, context, logger }: ProxySetupArgs): void {
     const proxyRouter = ProxyRuntime.#create(context, logger)
-    for (const { definition, path } of instance.routes()) {
+    for (const { definition, path } of instance.routes.list()) {
       const declared = definition.extensions.proxy
       if (!declared) continue
       const validated = definition.schema ? '.schema()' : 'multipart' in definition.extensions ? '.multipart()' : undefined
@@ -70,12 +71,12 @@ export class ProxyRuntime {
 
     // The guards that ran belong to the route of the raw path: another spelling must not lead to the path of another route.
     const method = request.getMethod()
-    if (pathname !== raw && instance.matchRoute(method, pathname)?.entry !== router) {
+    if (pathname !== raw && instance.routes.find(method, pathname) !== router) {
       return new ProxyError(403, ProxyErrorCodes.FORBIDDEN_TARGET, 'Proxy path escapes the route').toResponse(response)
     }
     const canonical = ProxyRouter.canonicalPath(pathname)
     if (canonical !== pathname) {
-      const owner = instance.matchRoute(method, canonical)?.entry
+      const owner = instance.routes.find(method, canonical)
       if (owner !== undefined && owner !== router) {
         return new ProxyError(403, ProxyErrorCodes.FORBIDDEN_TARGET, 'Proxy path is another spelling of a registered route').toResponse(response)
       }
@@ -91,9 +92,14 @@ export class ProxyRuntime {
    */
   static async #guard({ request, response, router, match }: Pick<ProxyHookArgs, 'request' | 'response' | 'router' | 'match'>): Promise<AsterResponse | undefined> {
     if (!router || router.definition.middlewares.length === 0) return undefined
-    if (match?.isDynamic) {
-      const params = match.tryParams()
-      if (!params.ok) return response.badRequest(HttpErrorBody.create(400, 'AST_ERROR', params.error.message, { code: params.error.code, start: params.error.start, end: params.error.end }))
+    if (match?.entry.url.ast.isDynamic) {
+      try {
+        void match.params
+      } catch (err) {
+        // Read by structure: the ESM and CJS copies of `ErrorLog` are different classes.
+        const { code = 'E_PARAMS', message = String(err), start = 0, end = 0 } = (err ?? {}) as Partial<ErrorLog>
+        return response.badRequest(HttpErrorBody.create(400, 'AST_ERROR', message, { code, start, end }))
+      }
       request.url = match.url
     }
     return (await MiddlewareRunner.run(router.definition, { request, response })).response

@@ -16,11 +16,11 @@ class Recorder extends Logger {
 const route = (path: string, methods: ('get' | 'post' | 'all')[] = ['get']) => new Method({ path, methods }).handler(({ response }) => response.send(path))
 
 describe('registering a route', () => {
-  test('the same method and path twice is refused, and routes() keeps the first one only', () => {
+  test('the same method and path twice is refused, and routes.list() keeps the first one only', () => {
     const app = new AsterFlow().controller(route('/x', ['get', 'post']))
     expect(() => app.controller(route('/x/'))).toThrow('Route already registered: GET /x')
     expect(() => app.controller(route('/x?page.number', ['post']))).toThrow('Route already registered: POST /x')
-    expect(app.routes()).toHaveLength(1)
+    expect(app.routes.list()).toHaveLength(1)
   })
 
   test('the same dynamic path twice is refused', () => {
@@ -30,8 +30,8 @@ describe('registering a route', () => {
 
   test('a static path under a dynamic one, another method and "all" are different routes', () => {
     const app = new AsterFlow().controller(route('/users/:id')).controller(route('/users/me')).controller(route('/users/me', ['post'])).controller(route('/users/me', ['all']))
-    expect(app.routes()).toHaveLength(4)
-    expect(app.findRoute('get', '/users/me')?.path).toBe('/users/me')
+    expect(app.routes.list()).toHaveLength(4)
+    expect(app.routes.find('get', '/users/me')?.path).toBe('/users/me')
   })
 
   test('a route without a path is reported with how to declare it', () => {

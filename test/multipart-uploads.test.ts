@@ -156,7 +156,7 @@ describe('routes that keep their body', () => {
     const app = new AsterFlow({ driver: adapters.bun }).use(multipartPlugin)
     app.controller(new Method({ path: '/raw' }).type(Method.POST).handler(async ({ request, response }) =>
       response.success({ bytes: (await new Response(request.getBodyStream()).text()).length })))
-    app.routes()[0]!.definition.extensions.rawBody = true
+    app.routes.list()[0]!.definition.extensions.rawBody = true
     await app.listen({ port: 0, hostname: '127.0.0.1' })
     try {
       const upload = body(field('a', 'b'))

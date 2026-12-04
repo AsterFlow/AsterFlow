@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
-import { RouteMatch } from '../core/src/controllers/RouteMatch'
+import { Match } from '../packages/router/src/controllers/Match'
+import { stripQuery } from '../packages/router/src/utils/path'
 import { adapters } from '../packages/adapter/src/index'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { Runtime } from '../packages/adapter/src/types/adapter'
@@ -151,17 +152,17 @@ describe('core plumbing', () => {
     expect(custom).toBe(1)
   })
 
-  test('matchRoute accepts any method casing and strips query and fragment', () => {
+  test('routes.match accepts any method casing and strips query and fragment', () => {
     const routed = new AsterFlow().controller(new Method({ path: '/u/:id.number' }).type(Method.GET).handler(({ response }) => response.success(1)))
     for (const method of ['GET', 'get', 'Get']) {
-      const match = routed.matchRoute(method, '/u/7?x=1')
+      const match = routed.routes.match(method, '/u/7?x=1')
       expect(match?.pathname).toBe('/u/7')
       expect(match?.target).toBe('/u/7?x=1')
     }
-    expect(routed.matchRoute('GET', '/u/7#frag')?.pathname).toBe('/u/7')
-    expect(RouteMatch.stripQuery('/plain')).toBe('/plain')
-    expect(RouteMatch.stripQuery('/a#b?c')).toBe('/a')
-    expect(new RouteMatch(routed.routes()[0]!, '/u/9?q').pathname).toBe('/u/9')
+    expect(routed.routes.match('GET', '/u/7#frag')?.pathname).toBe('/u/7')
+    expect(stripQuery('/plain')).toBe('/plain')
+    expect(stripQuery('/a#b?c')).toBe('/a')
+    expect(new Match(routed.routes.list()[0]!, '/u/9?q').pathname).toBe('/u/9')
   })
 
   test('handler args with and without middleware context', async () => {

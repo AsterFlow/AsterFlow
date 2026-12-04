@@ -520,7 +520,7 @@ describe('cors plugin: responses built outside the hook (final onSend)', () => {
     expect(preflighted.status).toBe(429)
     expect(preflighted.header['Access-Control-Allow-Methods']).toBe(ALL_METHODS)
     expect((await call(app, '/off', { headers: ORIGIN })).header.Vary).toBeUndefined()
-    // HEAD on a GET route with .cors(false): the recompute (findRoute HEAD->GET) finds the route and applies nothing.
+    // HEAD on a GET route with .cors(false): the recompute (routes.find HEAD->GET) finds the route and applies nothing.
     const head = await call(app, '/off', { method: 'HEAD', headers: ORIGIN })
     expect(head.status).toBe(429)
     expect(head.header['Access-Control-Allow-Origin']).toBeUndefined()

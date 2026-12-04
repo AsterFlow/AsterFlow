@@ -16,10 +16,10 @@ import { openapiPlugin, type OpenApiService } from '@asterflow/openapi'
 import { csrfPlugin } from '@asterflow/csrf'
 import { fsRoutingPlugin } from '@asterflow/fs'
 import { Method } from '@asterflow/router'
-import type { Reminist } from 'reminist'
+import type { Routes } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
-type ContextOf<App> = App extends { reminist: Reminist<infer Context, any> } ? Context : never
+type ContextOf<App> = App extends { routes: Routes<infer Context> } ? Context : never
 
 const a = new Method({ path: '/a', methods: ['get'] }).handler(({ response }) => response.success({ a: 1 }))
 const b = new Method({ path: '/b/:id', methods: ['post'] }).handler(({ response, url }) => response.success({ id: url.getParams().id }))

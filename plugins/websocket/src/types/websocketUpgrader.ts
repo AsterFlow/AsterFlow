@@ -8,7 +8,7 @@ import type { WebSocketTransport } from './websocketTransport'
 export type AcceptedRoute = WebSocketRouteMatch & { params: Record<string, unknown> }
 
 /** App seen by the upgrader: the driver (upgrade API) and the routes. */
-export type WebSocketApp = Pick<AnyAsterflow, 'driver' | 'matchRoute'>
+export type WebSocketApp = Pick<AnyAsterflow, 'driver' | 'routes'>
 
 /** Result of `UpgradeGuards.run`: the refusal, or the context of the route middlewares. */
 export type GuardResult = { refusal: AsterResponse } | { refusal?: undefined, context: Record<string, unknown> }

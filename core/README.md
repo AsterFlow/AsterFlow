@@ -31,7 +31,7 @@ bun add asterflow@next @asterflow/router@next zod
 - **Graceful shutdown** - `app.close({ force? })` runs the plugins' `beforeClose`, stops the server (`driver.close()`) and runs `onClose`. Concurrent calls share one promise; once it settles, a new `close()` runs again, so listen → close → listen → close works and a failed close can be retried. A hook that throws does not stop the others: the server stops, `onClose` runs and `close()` then rejects with the error (an `AggregateError` for several). A `close()` issued while `listen()` is still starting waits for it and then stops that server. Calling `listen()` again while the app is listening throws
 - **Streaming request bodies** - the core reads `request.getBody()` before middlewares and the handler, which buffers the body. Streaming consumers (proxies, uploads) either claim `request.getBodyStream()` in an `onRequest` hook, or mark the route with `RouteInspector.extend(route, { rawBody: true })` (from `@asterflow/router`): the core then skips the body read and the schema, and the handler reads the live stream
 - **Merged plugin context** - every plugin's context is resolved once, when `.listen()` is called, and handed to every handler as `context.plugins` (not recomputed per request)
-- **Trie-based route matching** - routes are stored and matched with `reminist`, keyed by HTTP method
+- **Trie-based route matching** - `app.routes` stores and matches the routes with `reminist`, keyed by HTTP method
 - **Full type inference** - registering a route narrows the app's type so its path, params, schema and middleware context are known at every call site
 
 ## ❓ How to Use
@@ -144,14 +144,23 @@ The handler does not run in any of these cases, except on a `rawBody` route: the
 - **`app.plugin(plugin | name)`** - a plugin's context without key collisions (the handlers' `plugins` is flattened). With the `Plugin` object the return is typed. In handlers use `instance.plugin(jwtPlugin)`; the `plugins` argument can be typed through augmentation: `declare module '@asterflow/router' { interface PluginContexts { secret: string } }`.
 - **Hook order** - `plugin.on(event, fn, { order: 'first' | 'last', priority })`; without options the registration order applies.
 
-## Route lookup with parameters (`matchRoute`)
+## Route table (`app.routes`)
 
-`app.matchRoute(method, pathname)` returns a `RouteMatch` (`entry`, `route`, `params`, `url`, `isDynamic`) or `undefined`. It picks the route like the core routing does (exact method, `HEAD` falls back to `GET`, then `'all'`) and applies the same URL parser as `handleRequest`. `params` is lazy: an invalid value (e.g. `abc` in `:id.number`) only throws when it is read. It works before `listen()`. `findRoute()` is `matchRoute()?.entry`. `match.parse()` validates the path and the declared query at once, as the core does before the handler. `match.tryParams()` does not throw: it returns `{ ok: true, params }` or `{ ok: false, error }` (`error` is an `ErrorLog`, re-exported by `asterflow`). `RouteMatch<Entry, Params>` takes the params type as its second parameter (default `Record<string, unknown>`), so `params`, `parse()` and `tryParams()` need no casts.
+`app.routes` is the `Routes` of `@asterflow/router`. It works before `listen()`.
+
+| Method | Use |
+| --- | --- |
+| `match(method, path)` | `Match` of a request, or `undefined`: `entry` (the route), `params`, `url`, `pathname` and `target`. It picks the route as a request does (exact method, `HEAD` falls back to `GET`, then `'all'`), and a query string in `path` is accepted. |
+| `find(method, path)` | Only the route: `match()?.entry`. |
+| `list()` | Every registered route, with its final path, in registration order. |
+| `add(route, base?)` | What `app.controller()` and `app.middleware()` call. Prefer those two: they also type the app. |
 
 ```ts
-const match = app.matchRoute('GET', '/users/42?x=1')
+const match = app.routes.match('GET', '/users/42?x=1')
 match?.params // { id: 42 }
 ```
+
+`params` is lazy: an invalid value (`abc` in `:id.number`) only throws, as an `ErrorLog` (re-exported by `asterflow`), when it is read. `match.parse()` validates the path and the declared query at once, as the core does before the handler.
 
 ## Plugin collisions
 
