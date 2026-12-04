@@ -3,7 +3,6 @@ import type { InferPluginProps, UseConfigArgs } from '@asterflow/plugin'
 import type { MergeProps, Routes } from '@asterflow/router'
 import type { AsterFlowInstance } from '../controllers/Asterflow'
 import type { AsterFlowDef } from './asterflow'
-import type { InferRoutesContext } from './routes'
 
 /**
  * Internal types of `controllers/Asterflow.ts` (not re-exported by `index.ts`).
@@ -30,12 +29,12 @@ export type AsterFlowApp<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowIns
  * intersection is linear for extensions and ~O(n^2) for routes (`test-d/ts-depth.test-d.ts`).
  *
  * @typeParam Def - Current application definition.
- * @typeParam Added - Routes being added.
+ * @typeParam Added - Paths and types of the routes being added (`RoutePairs`).
  */
 export type WithRoutes<Def extends AsterFlowDef, Added> =
-  Def extends { drive: infer D extends AnyAdapter, routes: Routes<infer C>, extension: infer E extends object }
-    ? AsterFlowApp<{ drive: D, routes: Routes<C & Added>, extension: E }>
-    : AsterFlowApp<MergeProps<Def, { routes: Routes<InferRoutesContext<Def['routes']> & Added> }>>
+  Def extends { drive: infer D extends AnyAdapter, routes: Routes<infer Pairs>, extension: infer E extends object }
+    ? AsterFlowApp<{ drive: D, routes: Routes<Pairs | Added>, extension: E }>
+    : AsterFlowApp<MergeProps<Def, { routes: Routes<(Def['routes'] extends Routes<infer Pairs> ? Pairs : never) | Added> }>>
 
 /**
  * Applies the extension `Ext` of a plugin (`.use()`) to `Def`, without nesting `MergeProps`.
@@ -44,7 +43,7 @@ export type WithRoutes<Def extends AsterFlowDef, Added> =
  * @typeParam Ext - Plugin extension.
  */
 export type WithExtension<Def extends AsterFlowDef, Ext> =
-  Def extends { drive: infer D extends AnyAdapter, routes: infer R extends Routes<unknown>, extension: infer E extends object }
+  Def extends { drive: infer D extends AnyAdapter, routes: infer R extends Routes, extension: infer E extends object }
     ? AsterFlowApp<{ drive: D, routes: R, extension: E & Ext }>
     : AsterFlowApp<MergeProps<Def, { extension: Def['extension'] & Ext }>>
 

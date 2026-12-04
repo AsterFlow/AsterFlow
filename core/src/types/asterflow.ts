@@ -8,7 +8,7 @@ export interface AsterFlowDef {
   /** Adapter (driver) of the HTTP runtime. */
   drive: AnyAdapter
   /** Typed route table. */
-  routes: Routes<unknown>
+  routes: Routes
   /** Extensions accumulated by the plugins (`.use()`). */
   extension: object
 }

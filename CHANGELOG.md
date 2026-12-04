@@ -21,9 +21,16 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `MixinPhase` was removed from `@asterflow/plugin`: `ClassRegistry` does its work. `HookRunner#invalidate()`, `ResolvedPlugin#runnable()` and `ResolvedPlugin#hookBaseArgs()` were removed too.
 - `tracer`, `traceSpan` and `TRACE_ENABLED` were removed from `@asterflow/adapter`, and the variable `ASTERFLOW_TRACE` no longer has an effect in the runtime.
 - The types `RouteMatchUrl`, `AnyReminist`, `DefaultReminist`, `ExpressListenArgs` and `FastifyListenArgs` were removed or renamed, and `NodeUpgradeContext` has no type parameter. The [migration guide](docs/migration/2.x-to-3.0.md#from-300-beta1) has every old name and its replacement.
+- The type parameter of `Routes` is the union of the registered routes. Read them by path with `InferRoutesContext<typeof app.routes>`; `Routes<unknown>` is `Routes`.
+- A path that the app did not register is a type error in `InferRoutesContext`, unless a route or group has a path that TypeScript does not know. This includes a route of `group.path()` when the same group also has routes of `controller()`: see [the types of the registered routes](docs/routing.md#types-of-the-registered-routes).
 
 ### Fixed
 
+- The app keeps the types of the routes of a `Router` given to `controller()` or `controllers`: path, verbs, middlewares and responses, also in nested groups. They were lost in `app.controller(router)` and `app.group()`.
+- Two verbs on the same path no longer mix their types: `InferRoutesContext` has the union of both.
+- `new Router({ use: auth })`, with one middleware outside a list, gives its values to the handlers.
+- `app.group({ basePath: 'v1' })`, without the first slash, registers `/v1/...`; those routes never matched.
+- A route whose path only has route groups, such as `/(admin)`, answers at `/`. It was skipped or, with `@asterflow/fs`, took the path of the file.
 - An async `inject(..., 'before')` callback on a synchronous method no longer ends the process with an unhandled rejection: the error is logged, and the caller that awaits still gets it.
 - `request.limits` refuses a limit that is not a number from 0 or `Infinity` with a `TypeError`. `NaN` or `'10mb'` turned the body limit off. The request keeps a frozen copy of the object.
 - `response.replaceBody()` keeps the `Content-Type` that followed from the old body, such as `application/json` for an object, and no longer encodes JSON text a second time.

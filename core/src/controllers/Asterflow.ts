@@ -15,7 +15,7 @@ import { ErrorLog } from 'url-ast'
 import { Logger } from './Logger'
 import type { AsterFlowDef, AsterFlowOptions, DefaultAsterFlowDef } from '../types/asterflow'
 import type { AsterFlowApp, UseArgs, WithExtension, WithRoutes } from '../types/asterflowInternal'
-import type { BuildRouteContext, BuildRoutesContext } from '../types/routes'
+import type { RoutePairs } from '../types/routes'
 
 /**
  * AsterFlow application: routes, plugins and the adapter (driver) that serves them.
@@ -88,7 +88,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @param route - Method or router.
    * @returns The app, typed with the new routes.
    */
-  controller<const Route extends AnyRouter>(route: Route): WithRoutes<Def, BuildRouteContext<Route>>
+  controller<const Route extends AnyRouter>(route: Route): WithRoutes<Def, RoutePairs<'/', Route>>
   controller(route: AnyRouter): unknown {
     this.routes.add(route)
     return this
@@ -103,7 +103,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    */
   group<const BasePath extends string, const Controllers extends readonly AnyRouter[]>(
     options: { basePath: BasePath, controllers: Controllers }
-  ): WithRoutes<Def, BuildRoutesContext<BasePath, Controllers>>
+  ): WithRoutes<Def, RoutePairs<BasePath, Controllers[number]>>
   group({ basePath, controllers }: { basePath: string, controllers: readonly AnyRouter[] }): unknown {
     for (const route of controllers) this.routes.add(route, basePath)
     return this

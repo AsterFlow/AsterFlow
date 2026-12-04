@@ -15,6 +15,7 @@ import {
   type MethodProps,
   type MethodRunArgs,
   type NormalizeMethods,
+  type OptionsProps,
   type UseInput
 } from '../types/method'
 import type { RouteDefinition, RouteProps } from '../types/inspect'
@@ -47,7 +48,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
 
   /** Static entry: `Method.type(Method.POST)`; without `.type()` the verb is `GET`. */
   static type<const K extends MethodKeys | readonly MethodKeys[]>(key: K) {
-    return new MethodClass().type(key)
+    return new MethodClass<OptionsProps<{}>>().type(key)
   }
 
   /** `true` for the routes of any copy of this package (an ESM app may load a CommonJS plugin). */

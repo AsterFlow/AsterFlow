@@ -15,13 +15,15 @@ const ROUTE_GROUP_SEGMENT = /^\([^/]*\)$/
  * `(protected)/users/me` -> `users/me`
  * `users/(admin)/me`     -> `users/me`
  * `(a)/(b)/index`        -> `index`
+ * `/(a)`                 -> `/`
  */
 export function stripRouteGroups(path: string): string {
   if (!path.includes('(')) return path
-  return path
+  const stripped = path
     .split('/')
     .filter((segment) => !ROUTE_GROUP_SEGMENT.test(segment))
     .join('/')
+  return stripped === '' && path.startsWith('/') ? '/' : stripped
 }
 
 /**

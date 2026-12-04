@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import type { Responders } from '@asterflow/response'
-import { AsterFlow } from '../core/src/index'
+import { AsterFlow, type InferRoutesContext } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
@@ -137,6 +137,29 @@ describe('Router', () => {
     // Original standalone Method instances stay immutable
     expect(RouteInspector.inspect(list).path).toBe('')
     expect(RouteInspector.inspect(list).middlewares).toEqual([])
+  })
+
+  test('the paths in the types are the registered ones', () => {
+    const list = new Method().handler(({ response }) => response.noContent())
+    const create = Method.type('post').handler(({ response }) => response.noContent())
+    const item = new Method({ path: ':id/' }).handler(({ response }) => response.noContent())
+    const deep = new Router({ path: '/deep' })
+    const inner = new Router({ path: '/(admin)/in/' }).controller(list, item, deep.type('put').handler(({ response }) => response.noContent()))
+    const app = new AsterFlow()
+      .controller(new Router({ path: '/' }).controller(new Method({ path: 'root' }).handler(({ response }) => response.noContent())))
+      .group({ basePath: '/v1', controllers: [new Router({ path: '/api' }).controller(inner, create), new Router({ path: '/' }).controller(item)] })
+    type Path = keyof InferRoutesContext<typeof app.routes>
+    // Exhaustive both ways: a missing or extra path does not compile, and the values are checked below.
+    const typed: Record<Path, true> = { '/root': true, '/v1/api/in': true, '/v1/api/in/:id': true, '/v1/api/in/deep': true, '/v1/api': true, '/v1/:id': true }
+    expect(app.routes.list().map(({ path }) => path).sort()).toEqual(Object.keys(typed).sort())
+  })
+
+  test('a base path without a slash and a path with only route groups are reachable', () => {
+    const app = new AsterFlow()
+      .group({ basePath: 'v1', controllers: [new Method({ path: 'q' }).handler(({ response }) => response.noContent())] })
+      .controller(new Method({ path: '/(admin)' }).handler(({ response }) => response.noContent()))
+    expect(app.routes.match('GET', '/v1/q')?.entry.path).toBe('/v1/q')
+    expect(app.routes.match('GET', '/')?.entry.path).toBe('/')
   })
 
   test('constructor accepts controllers option and nested Routers', () => {

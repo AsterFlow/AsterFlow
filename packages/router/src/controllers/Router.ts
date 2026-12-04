@@ -7,7 +7,7 @@ import { RouteState } from './RouteState'
 import type { MutableRouteState, RouterProps } from '../types/inspect'
 import type { MethodKeys } from '../types/method'
 import type { AnyMiddleware } from '../types/middleware'
-import type { AnyRouter, NormalizeRouterPrefix, RouterOptions, RouterPathRoute, RouterTypeRoute } from '../types/router'
+import type { AnyRouter, NormalizeRouterPrefix, RouterConstructor, RouterOptions, RouterPathRoute, RouterTypeRoute } from '../types/router'
 import { describe } from '../utils/describe'
 import { joinRoutePath } from '../utils/path'
 
@@ -15,7 +15,7 @@ import { joinRoutePath } from '../utils/path'
  * Group of routes with a common prefix and common middlewares. Its routes are the last
  * step of each chain started with `type()` or `path()`, and the ones given to `controller()`.
  */
-export class Router<
+export class RouterClass<
   const Prefix extends string = string,
   const Middlewares extends readonly AnyMiddleware[] = [],
   const Responder extends Responders = Responders,
@@ -27,7 +27,7 @@ export class Router<
 
   /** `true` for the routers of any copy of this package (an ESM app may load a CommonJS plugin). */
   static [Symbol.hasInstance](value: unknown): boolean {
-    return this === Router ? RouteState.router(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
+    return this === RouterClass ? RouteState.router(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
   }
 
   /** Type only: prefix, middlewares and the tuple given to `controller()` (routes started with `path()`/`type()` are not in it). */
@@ -53,14 +53,14 @@ export class Router<
    * later would be in no app, so it throws.
    *
    * @param routes - Routes (`Method`) and groups (`Router`).
-   * @returns This group.
+   * @returns This group. Typed as the class and not as the `Router` alias, which reaches TS2589 with fewer nested groups.
    * @throws {TypeError} For any other value, a group without routes and the group itself.
    * @example
    * ```ts
    * export default new Router({ path: '/users' }).controller(listUsers, createUser)
    * ```
    */
-  controller<const Added extends readonly AnyRouter[]>(...routes: Added): Router<Prefix, Middlewares, Responder, readonly [...Routes, ...Added]>
+  controller<const Added extends readonly AnyRouter[]>(...routes: Added): RouterClass<Prefix, Middlewares, Responder, readonly [...Routes, ...Added]>
   controller(...routes: readonly AnyRouter[]): unknown {
     RouteState.assertOpen(RouteState.router(this)!)
     for (const [index, entry] of routes.entries()) {
@@ -80,7 +80,7 @@ export class Router<
   }
 
   /** Group route without its own path (with `@asterflow/fs`, the path comes from the file). */
-  type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): RouterTypeRoute<K, Middlewares, Responder>
+  type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): RouterTypeRoute<K, Middlewares, Responder, Prefix>
   type(key: MethodKeys | readonly MethodKeys[]): unknown {
     return this.#add(MethodClass.type(key), {})
   }
@@ -117,3 +117,13 @@ export class Router<
     return route
   }
 }
+
+/** Group of routes (see `RouterClass`). Same module as `const Router` (value+type merge). */
+export type Router<
+  Prefix extends string = string,
+  Middlewares extends readonly AnyMiddleware[] = [],
+  Responder extends Responders = Responders,
+  Routes extends readonly AnyRouter[] = [],
+> = RouterClass<Prefix, Middlewares, Responder, Routes>
+
+export const Router: RouterConstructor = RouterClass

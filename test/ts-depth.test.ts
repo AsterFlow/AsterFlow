@@ -8,10 +8,11 @@ import { join, resolve } from 'node:path'
 const REPO = resolve(import.meta.dir, '..')
 const TSC = join(REPO, 'node_modules', '.bin', 'tsc')
 
-type Mode = 'use' | 'ctl' | 'mixed' | 'split' | 'responses'
+type Mode = 'use' | 'ctl' | 'mixed' | 'split' | 'responses' | 'router' | 'grouped'
 
 function writeFixture (dir: string, mode: Mode, n: number) {
   if (mode === 'responses') return writeResponsesFixture(dir, n)
+  if (mode === 'router' || mode === 'grouped') return writeRouterFixture(dir, n, mode === 'grouped')
   const lines = [
     'import { AsterFlow } from \'asterflow\'',
     'import { Plugin } from \'@asterflow/plugin\'',
@@ -75,6 +76,29 @@ function writeResponsesFixture (dir: string, n: number) {
   writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(REPO, 'tsconfig.json'), files: [join(dir, 'fixture.ts')] }))
 }
 
+/** `n` groups with a middleware, a nested group and two verbs on the same path (4 routes each), in a chain or in one `app.group()`. */
+function writeRouterFixture (dir: string, n: number, grouped: boolean) {
+  const lines = [
+    'import { AsterFlow, type InferRoutesContext } from \'asterflow\'',
+    'import { Method, Middleware, Router } from \'@asterflow/router\'',
+    'const auth = new Middleware({ name: \'auth\', onRun: ({ next }) => next({ user: 1 }) })'
+  ]
+  const chain: string[] = []
+  for (let i = 0; i < n; i++) {
+    lines.push(`const list${i} = new Method().handler(({ response }) => response.success({ l${i}: 1 }))`)
+    lines.push(`const create${i} = Method.type('post').handler(({ response }) => response.created({ c${i}: 1 }))`)
+    lines.push(`const inner${i} = new Router({ path: '/in' }).controller(list${i}, create${i})`)
+    lines.push(`const g${i} = new Router({ path: '/g${i}', use: [auth], controllers: [list${i}, create${i}, inner${i}] })`)
+    chain.push(grouped ? `g${i}` : `.controller(g${i})`)
+  }
+  lines.push(`export const app = new AsterFlow()${grouped ? `.group({ basePath: '/', controllers: [${chain.join(', ')}] })` : chain.join('\n  ')}`)
+  lines.push('type Ctx = InferRoutesContext<typeof app.routes>')
+  lines.push('export const first: readonly [\'get\'] | readonly [\'post\'] = null! as Ctx[\'/g0\'][\'methods\']')
+  lines.push(`export const last: '/g${n - 1}/in' = null! as Ctx['/g${n - 1}/in']['path']`)
+  writeFileSync(join(dir, 'fixture.ts'), lines.join('\n') + '\n')
+  writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(REPO, 'tsconfig.json'), files: [join(dir, 'fixture.ts')] }))
+}
+
 function measure (mode: Mode, n: number): number {
   const dir = mkdtempSync(join(tmpdir(), `asterflow-ts-depth-${mode}-${n}-`))
   try {
@@ -120,6 +144,15 @@ describe('TS2589 instantiation budget', () => {
   test('controller-only chains stay within budget (routes context)', () => {
     expect(measure('ctl', 50)).toBeLessThan(800_000)
     expect(measure('ctl', 100)).toBeLessThan(2_500_000)
+  }, 120_000)
+
+  test('routers keep their routes: linear in one group(), like single controllers in a chain', () => {
+    // Measured on 2026-12-04 (TS 5.8.3): chain of 25 routers (100 routes) ~0.95M; group() with 100 ~0.70M.
+    expect(measure('router', 25)).toBeLessThan(1_300_000)
+    const n50 = measure('grouped', 50)
+    const n100 = measure('grouped', 100)
+    expect(n100).toBeLessThan(1_000_000)
+    expect((n100 - n50) / 50).toBeLessThan(15_000)
   }, 120_000)
 
   test('100 plugins + 100 controllers split across statements', () => {

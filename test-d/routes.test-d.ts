@@ -1,13 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values/aliases exist only for tstyche */
 
-import { AsterFlow, type BuildRouteContext, type InferPath, type RouteResponse } from 'asterflow'
+import { AsterFlow, type BuildRouteContext, type InferPath, type InferRoutesContext, type RouteResponse } from 'asterflow'
 import { Method, Router, Middleware, RouteInspector, type PropsOf } from '@asterflow/router'
 import type { AsterResponse, Responders } from '@asterflow/response'
-import type { Routes } from '@asterflow/router'
 import { z } from 'zod'
 import { describe, expect, test } from 'tstyche'
 
-type ContextOf<App> = App extends { routes: Routes<infer Context> } ? Context : never
+type ContextOf<App> = App extends { routes: infer Table } ? InferRoutesContext<Table> : never
 
 describe('Method', () => {
   test('single verb is preserved', () => {
@@ -141,13 +140,14 @@ describe('AsterFlow', () => {
     expect<Entry['methods']>().type.toBe<readonly ['get', 'put']>()
   })
 
-  test('mutated Router group falls back to broad RouteEntry', () => {
+  test('mutated Router group keeps its prefix and a broad RouteEntry', () => {
     const group = new Router({ path: '/group' })
     group.path('users/:id')
     const app = new AsterFlow().controller(group)
     type Entry = ContextOf<typeof app>['/group/users/:id']
 
-    expect<Entry['path']>().type.toBe<string>()
+    expect<keyof ContextOf<typeof app>>().type.toBe<`/group${string}`>()
+    expect<Entry['path']>().type.toBe<`/group${string}`>()
     expect<Entry['methods']>().type.toBe<readonly ('all' | 'get' | 'post' | 'put' | 'delete' | 'options' | 'head' | 'patch')[]>()
   })
 })

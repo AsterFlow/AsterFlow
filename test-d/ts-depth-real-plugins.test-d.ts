@@ -1,6 +1,6 @@
 // Independent TS2589 validation: a single idiomatic chain with all the real plugins
 // mixing .use()/.controller()/.group(); inferred types must stay exact.
-import { AsterFlow } from 'asterflow'
+import { AsterFlow, type InferRoutesContext } from 'asterflow'
 import { corsPlugin } from '@asterflow/cors'
 import { helmetPlugin } from '@asterflow/helmet'
 import { rateLimitPlugin } from '@asterflow/rate-limit'
@@ -16,10 +16,9 @@ import { openapiPlugin, type OpenApiService } from '@asterflow/openapi'
 import { csrfPlugin } from '@asterflow/csrf'
 import { fsRoutingPlugin } from '@asterflow/fs'
 import { Method } from '@asterflow/router'
-import type { Routes } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
-type ContextOf<App> = App extends { routes: Routes<infer Context> } ? Context : never
+type ContextOf<App> = App extends { routes: infer Table } ? InferRoutesContext<Table> : never
 
 const a = new Method({ path: '/a', methods: ['get'] }).handler(({ response }) => response.success({ a: 1 }))
 const b = new Method({ path: '/b/:id', methods: ['post'] }).handler(({ response, url }) => response.success({ id: url.getParams().id }))

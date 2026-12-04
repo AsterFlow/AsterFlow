@@ -14,11 +14,11 @@ const KEYS: ReadonlyMap<string, string> = new Map(METHODS.flatMap((method) => [[
 /**
  * Route table of an app (`app.routes`): registers the routes and finds the one of a request.
  *
- * @typeParam Context - Registered routes by path (type only).
+ * @typeParam Pairs - Union of the `[path, route]` registered (type only).
  */
-export class Routes<Context = {}> {
-  /** Type only: carries `Context` to the core. Does not exist at runtime. */
-  declare readonly [RoutesContext]: Context
+export class Routes<Pairs = never> {
+  /** Type only: carries `Pairs` to the core (as a parameter: a table with more routes fits where fewer are expected). Does not exist at runtime. */
+  declare readonly [RoutesContext]: (pair: Pairs) => void
   readonly #tree = new Reminist<Record<string, RouteEntry>, string[]>({ keys: [...METHODS] })
   readonly #list: RouteEntry[] = []
   readonly #options: RoutesOptions
@@ -54,7 +54,7 @@ export class Routes<Context = {}> {
       return
     }
 
-    const path = joinRoutePath(base, definition.path)
+    const path = joinRoutePath(base.startsWith('/') ? base : `/${base}`, definition.path)
     // The tree indexes paths only: with its query template, `/s?page.number` would never match `/s`.
     const pathname = treePath(path)
     const url = new Analyze(path)

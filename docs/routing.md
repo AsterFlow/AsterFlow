@@ -140,6 +140,48 @@ console.assert(app.routes.match('DELETE', '/users/7')?.entry.path === '/users/:i
 
 `app.group({ basePath: '/v1', controllers: [users, health] })` registers several routes under one base path. For common middlewares too, use a `Router`.
 
+### Types of the registered routes
+
+`InferRoutesContext<typeof app.routes>` has the routes of the app by path, with their verbs, middlewares and responses. It includes the routes given to `controller()` of a `Router`, and those of nested groups. A path with several verbs has the union of its entries:
+
+```ts
+import { AsterFlow, type InferRoutesContext, type RouteResponses } from 'asterflow'
+import { Method, Router } from '@asterflow/router'
+
+const listUsers = new Method().handler(({ response }) => response.success([{ id: 1 }]))
+const createUser = new Method().type('post').handler(({ response }) => response.created({ id: 2 }))
+
+const app = new AsterFlow().controller(new Router({ path: '/users' }).controller(listUsers, createUser))
+
+type Users = InferRoutesContext<typeof app.routes>['/users']
+type Created = RouteResponses<Extract<Users, { methods: readonly ['post'] }>['route']>
+export const created: Created = { status: 201, body: { id: 2 } }
+```
+
+TypeScript cannot change the type of `users` when `users.path('/me')` runs in another statement. `app.controller(users)` then only knows the prefix and the middlewares of those routes. To keep everything, register the routes started with `path()` themselves; they already have the prefix and the middlewares of the group (`path('/')` is the prefix itself):
+
+```ts
+import { AsterFlow } from 'asterflow'
+import { Router } from '@asterflow/router'
+
+const users = new Router({ path: '/users' })
+const me = users.path('/me').handler(({ response }) => response.success({ id: 1 }))
+const stats = users.path('/stats').handler(({ response }) => response.success({ total: 1 }))
+
+const app = new AsterFlow().group({ basePath: '/', controllers: [me, stats] })
+console.assert(app.routes.match('GET', '/users/me') !== undefined)
+```
+
+A `Router` without a `path` may take its prefix from a file (`@asterflow/fs`), so its routes have an open path in the types. Without that plugin, write `path: '/'` to get the exact one.
+
+A route of `users.type('get')` has no path of its own: give it to `controller()` of another group, or use `path('/')`.
+
+For hundreds of routes, one `app.group({ basePath: '/', controllers: [...] })` is much faster to check than a long chain of `controller()`.
+
+An exact path only lists the routes whose path is known: with `GET /users` registered by itself and `POST /users` started with `users.path('/')`, the type of `/users` has the `GET`.
+
+Use one form per group: when a `Router` has routes of both `controller()` and `path()`, its type only lists the first ones.
+
 ## Files as routes
 
 With `@asterflow/fs` the path comes from the file, and the route does not declare it: `src/routes/users/$id.ts` is `/users/:id` and `src/routes/(admin)/stats/index.ts` is `/stats`. See [its README](../plugins/fs/README.md) for the conventions, and [the CLI](../packages/cli/README.md) for `asterflow generate` and its `--check` mode for CI.

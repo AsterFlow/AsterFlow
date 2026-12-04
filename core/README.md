@@ -177,13 +177,15 @@ Measured with TS 5.8.3 (isolated fixture; baseline ~210k instantiations):
 | --- | --- | --- | --- |
 | only `.use()` | 0.25M | 0.35M | 0.71M |
 | only `.controller()` | 0.63M | 1.83M | 6.56M |
+| `.controller(router)`, 4 routes each | 3.3M | 12.3M | - |
+| one `.group()` with N routers, 4 routes each | 0.39M | 0.70M | - |
 | `.use()`+`.controller()` (N pairs) | 1.18M | 4.01M | 15.3M (5.9s) |
 
-Extensions grow linearly. The route context is an intersection that grows with the chain,
+Extensions grow linearly. The route context is a union that grows with the chain,
 so controllers cost ~O(n²): 200 controllers still compile, but the check time goes up.
 Practical ceiling: ~100 `.use()`+`.controller()` pairs **in a single statement** (TypeScript allows 5M
 instantiations per statement). Splitting the chain into statements (`const a = app.use(...)...; const b = a.controller(...)`)
-resets that budget. For hundreds of routes, prefer grouping with `.group({ basePath: '/', controllers: [...] })` or a `Router`.
+resets that budget. For hundreds of routes, register them in one `.group({ basePath: '/', controllers: [...] })`, which takes routes and routers and grows linearly.
 
 ## Coming from 2.x
 

@@ -55,6 +55,8 @@ export interface RouteExtensions {
 export interface MethodProps {
   responder: Responders
   path: string
+  /** Where the route answers inside a group when it has no path of its own; absent when it has one. */
+  mount?: string | undefined
   drive: Runtime
   methods: readonly MethodKeys[]
   schema: AnySchema
@@ -92,7 +94,8 @@ export type MethodOptions = {
 
 /** Props inferred from the literal options of `new Method({...})`. */
 export type OptionsProps<O extends MethodOptions> = Route<{
-  path: O extends { path: infer P extends string } ? StripRouteGroups<P> : string
+  path: O extends { path: infer P extends string } ? StripRouteGroups<P> extends '' ? string : StripRouteGroups<P> : string
+  mount: O extends { path: infer P extends string } ? StripRouteGroups<P> extends '' ? '' : undefined : 'path' extends keyof O ? undefined : ''
   methods: O extends { methods: infer M extends readonly MethodKeys[] } ? M : readonly ['get']
   middlewares: O extends { use: infer U extends UseInput } ? FlattenUse<[U]> : []
   schema: O extends { schema: infer S extends AnySchema } ? S : AnySchema
