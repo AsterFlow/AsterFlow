@@ -53,7 +53,7 @@ export class AsterResponse<
   context: Context
   /**
    * `Content-Type` that `stream()` itself chose (default, not requested by the
-   * user). A later `send()` with a plain body removes it.
+   * user). A later `send()` or `stream()` removes it.
    */
   protected streamContentType: string | undefined = undefined
   /** Text given to `replaceBody()`: already encoded, so a JSON response does not quote it. */
@@ -256,6 +256,7 @@ export class AsterResponse<
     name: Name,
     value: Value
   ) {
+    if (this.streamContentType !== undefined) this.#keepType(name)
     this.#putHeader(name, value)
     return this.#retype<AsterResponse<RawResponder, BodySchema, StatusCode, WithHeader<Context, Record<Name, Value>>>>()
   }
@@ -270,6 +271,7 @@ export class AsterResponse<
    */
   setHeaders<const H extends Record<string, string>>(headers: H) {
     for (const name of Object.keys(headers)) this.#putHeader(name, headers[name]!)
+    if (this.streamContentType !== undefined) Object.keys(headers).forEach((name) => this.#keepType(name))
     return this.#retype<AsterResponse<RawResponder, BodySchema, StatusCode, WithHeader<Context, H>>>()
   }
 
@@ -542,7 +544,7 @@ export class AsterResponse<
     }
 
     // No body, with the `Content-Length` the GET would have (RFC 9110 §9.3.2).
-    void this.#release(body)
+    this.#release(body)
     if (!isStream && body !== null) AsterResponse.#declareLength(outgoing, body)
     return new globalThis.Response(this.#hasUnknownLength(outgoing) ? AsterResponse.#emptyStream() : null, { status, headers: outgoing.web() })
   }
@@ -580,7 +582,7 @@ export class AsterResponse<
       // `writeHead()` fixes the headers before Node knows the size: an empty body would be sent chunked.
       if (body !== null ? isHead : !isHead && !ResponseStream.isNullBodyStatus(status)) AsterResponse.#declareLength(outgoing, body ?? '')
       writeHead()
-      if (isHead) void this.#release(body)
+      if (isHead) this.#release(body)
       // Explicit HEAD: no body at all, even if the `ServerResponse` is fake/custom.
       if (isHead || body === null) output.end()
       else output.end(body)
@@ -589,7 +591,8 @@ export class AsterResponse<
     if (ResponseStream.isNullBodyStatus(status) || isHead) {
       writeHead()
       output.end()
-      return this.#release(body)
+      this.#release(body)
+      return
     }
 
     if (!this.#isImmediate(outgoing)) return ResponseStream.pipe(body, output, writeHead)
@@ -602,13 +605,14 @@ export class AsterResponse<
   /**
    * Releases a body that is not sent. A `serialize()` mixin may have wrapped the stream of this
    * response, and a wrapper that never started does not close its source: both are released.
+   * Nothing waits for it: a source that never finishes closing would hold the request open.
    *
    * @param body - Body returned by `serialize()`.
    */
-  async #release(body: OutgoingBody): Promise<void> {
+  #release(body: OutgoingBody): void {
     const own: unknown = this.body
-    if (ResponseStream.isStream(body)) await ResponseStream.discard(body)
-    if (own !== body && ResponseStream.isStream(own)) await ResponseStream.discard(own)
+    if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
+    if (own !== body && ResponseStream.isStream(own)) void ResponseStream.discard(own)
   }
 
   /** Whether the headers leave before the first chunk (`StreamOptions.immediate`). */
@@ -654,6 +658,11 @@ export class AsterResponse<
     this.#putHeader('Content-Type', contentType)
     if (length === undefined) this.removeHeader('Content-Length')
     else this.#putHeader('Content-Length', String(length))
+  }
+
+  /** A `Content-Type` the user sets is no longer automatic, even with the same value. */
+  #keepType(name: string): void {
+    if (name.toLowerCase() === 'content-type') this.streamContentType = undefined
   }
 
   /** Writes a header, dropping the same name in another casing. */

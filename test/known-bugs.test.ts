@@ -86,6 +86,18 @@ describe('an async inject(before) on a synchronous method', () => {
     }
   })
 
+  test('a synchronous overwrite of an async method is logged', async () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const mixin = Mixin.into(Vault).overwrite('read', (() => 'now') as never).inject('read', 'before', async () => { throw new Error('denied') })
+      void vaultWith(mixin).read()
+      await Bun.sleep(5)
+      expect(String(log.mock.calls[0]?.[1])).toContain('denied')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   test('an async method only rejects', async () => {
     const log = spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -129,6 +141,13 @@ describe('replaceBody() keeps the Content-Type that followed from the old body',
     expect(typeOf(new AsterResponse().notModified().replaceBody('x'))).toBeNull()
     expect(typeOf(new AsterResponse().send({ a: 1 } as never).replaceBody('x').status(204 as never))).toBeNull()
     expect(typeOf(new AsterResponse().send('a' as never).setHeader('Content-Type', 'text/css').status(304 as never))).toBe('text/css')
+  })
+
+  test('a type set by hand stays, even when it equals the automatic one', () => {
+    const rewritten = () => new AsterResponse().send('a' as never).replaceBody('b')
+    expect(typeOf(rewritten().setHeader('content-type', 'text/plain').status(304 as never))).toBe('text/plain')
+    expect(typeOf(rewritten().setHeaders({ 'X-A': '1', 'Content-Type': 'text/plain' }).send({ a: 1 } as never))).toBe('text/plain')
+    expect(typeOf(rewritten().setHeader('X-A', '1').send({ a: 1 } as never))).toBe('application/json')
   })
 
   test('JSON text is not encoded again', () => {
@@ -175,6 +194,22 @@ for (const runtime of ['node', 'bun'] as const) {
       await (await fetch(url, { method: 'HEAD' })).text()
       await Bun.sleep(10)
       expect(opened.map(({ destroyed }) => destroyed)).toEqual([true, true])
+    })
+
+    test('HEAD ends when the stream never finishes closing', async () => {
+      let closing = 0
+      let final = 0
+      const url = await serve(runtime, (app) => app
+        .use(Plugin.create({ name: 'final' }).on('onFinal', () => { final++ }))
+        .controller(new Method({ path: '/' }).handler(({ response }) => response.stream(new ReadableStream({
+          cancel() {
+            closing++
+            return new Promise(() => {})
+          }
+        })))))
+      expect((await fetch(url, { method: 'HEAD' })).status).toBe(200)
+      await Bun.sleep(10)
+      expect([closing, final]).toEqual([1, 1])
     })
 
     test('limits invalid on an adapter used directly answer 500', async () => {

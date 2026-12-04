@@ -27,6 +27,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - An async `inject(..., 'before')` callback on a synchronous method no longer ends the process with an unhandled rejection: the error is logged, and the caller that awaits still gets it.
 - `request.limits` refuses a limit that is not a number from 0 or `Infinity` with a `TypeError`. `NaN` or `'10mb'` turned the body limit off. The request keeps a frozen copy of the object.
 - `response.replaceBody()` keeps the `Content-Type` that followed from the old body, such as `application/json` for an object, and no longer encodes JSON text a second time.
+- `response.stream()` after another `stream()` uses the type of the new source, as `send()` does. To keep the type of the old one, use `replaceBody()`.
 - A `HEAD` has the `Content-Length` of its `GET` when a mixin of `serialize()` changes the body. `serialize()` now returns the body after `asHead()`; `toResponse()` and `toServerResponse()` leave it out.
 - Path params accept `enum[a,b]`, as documented: `/posts/:status.enum[draft,live]` threw when it was registered.
 - `@asterflow/openapi` documents an optional segment (`/blog/[[page]]`) as two paths, with and without it.

@@ -306,7 +306,7 @@ describe('Adapter fallbacks', () => {
 })
 
 describe('AsterFlow route registration', () => {
-  test('middleware() registers controllers under a basePath and routes.list() lists them', () => {
+  test('group() registers controllers under a basePath and routes.list() lists them', () => {
     const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
       .group({ basePath: '/api', controllers: [new Method({ path: '/a' }).handler(({ response }) => response.success({}))] })
     expect(app.routes.list().map((entry) => entry.path)).toContain('/api/a')

@@ -268,7 +268,7 @@ export class ClassRegistry {
       const original = ClassRegistry.#method(proto, base, { method: name, owner: list[0]?.owner ?? '' })
       const before = list.filter(ClassRegistry.#isBefore).map(ClassRegistry.#fnOf)
       const after = list.filter(ClassRegistry.#isAfter).map(ClassRegistry.#fnOf).reverse()
-      Reflect.set(proto, name, ClassRegistry.#inject(name, original, before, after, ClassRegistry.#isAsync(base, name)))
+      Reflect.set(proto, name, ClassRegistry.#inject(name, original, before, after, ClassRegistry.#isAsync(overwrites.get(name)?.fn ?? Reflect.get(base.prototype, name))))
     }
 
     // 4. accessor and 5. add.
@@ -399,12 +399,11 @@ export class ClassRegistry {
   }
 
   /**
-   * @param base - Target class, before its mixins (an `around` layer is a plain function).
-   * @param name - Method name.
+   * @param method - Method of the target class or its `overwrite`, without the `around` layers (they are plain functions).
    * @returns `true` when the method is declared `async`.
    */
-  static #isAsync(base: AnyClass, name: string): boolean {
-    return (Reflect.get(base.prototype, name) as Fn | undefined)?.constructor.name === 'AsyncFunction'
+  static #isAsync(method: unknown): boolean {
+    return isRegistryFn(method) && method.constructor.name === 'AsyncFunction'
   }
 
   /**
