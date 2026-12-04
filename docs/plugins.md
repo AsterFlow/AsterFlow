@@ -91,7 +91,7 @@ Every hook receives one object with `instance`, `context`, `logger`, `state` and
 | `beforeInitialize` | | in `listen()`, before the server starts |
 | `afterInitialize` | | in `listen()`, after it started |
 | `onRequest` | `request`, `response`, `router?`, `match?` | on every request, 404 included, before the body is read. Returning a response ends the request |
-| `onResponse` | the same | after the handler of a matched route |
+| `onResponse` | the same | after a matched route answered, also without its handler: `400 INVALID_BODY`, `413`, `422` or a middleware that refused. Not after a 404, an invalid path parameter, a response of `onRequest` or an error thrown by the route |
 | `onSend` | `request`, `response`, `router?` | before every response is sent, errors included. Returning a response replaces it |
 | `onFinal` | the same and `error?` | after the response was sent, to observe |
 | `beforeClose`, `onClose` | | in `close()`, before and after the server stops |

@@ -9,7 +9,7 @@ import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
-import { Method } from '../packages/router/src/index'
+import { Method, Middleware } from '../packages/router/src/index'
 
 /** Logger that keeps the lines instead of printing them. */
 class MemoryLogger extends Logger {
@@ -163,6 +163,28 @@ describe('onSend hook', () => {
     await fetch(`${url}/ok`)
     await fetch(`${url}/missing`)
     expect({ onResponse, onSend }).toEqual({ onResponse: 1, onSend: 2 })
+  })
+
+  test('onResponse runs when a matched route answers without its handler, not when it throws', async () => {
+    const seen: string[] = []
+    const app = new AsterFlow({ logger: new MemoryLogger() })
+      .use(Plugin.create({ name: 'seen' })
+        .on('onRequest', ({ request, response }) => request.getPath() === '/early' ? response.forbidden('no') : undefined)
+        .on('onResponse', ({ request, response }) => { seen.push(`${request.getPath()} ${response.getStatus()}`) }))
+      .controller(new Method({ path: '/body', methods: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response }) => response.success({})))
+      .controller(new Method({ path: '/guarded' })
+        .use(new Middleware({ name: 'guard', onRun: ({ response }) => response.unauthorized('no') }))
+        .handler(({ response }) => response.success({})))
+      .controller(new Method({ path: '/throws' }).handler(() => { throw new Error('boom') }))
+      .controller(new Method({ path: '/early' }).handler(({ response }) => response.success({})))
+      .controller(new Method({ path: '/id/:id.number' }).handler(({ response }) => response.success({})))
+    const url = await start(app)
+    const post = (body: string) => fetch(`${url}/body`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    const answers = [await post('{'), await post('{}')]
+    for (const path of ['/guarded', '/throws', '/early', '/id/x', '/missing']) answers.push(await fetch(url + path))
+
+    expect(answers.map(({ status }) => status)).toEqual([400, 422, 401, 500, 403, 400, 404])
+    expect(seen).toEqual(['/body 400', '/body 422', '/guarded 401'])
   })
 
   test('a stream body flows through onSend and can be read back with serialize()', async () => {

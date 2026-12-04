@@ -130,7 +130,7 @@ Every adapter parses the body by its `Content-Type`, with the same result: JSON 
 
 The handler does not run in any of these cases, except on a `rawBody` route: there it is the handler that reads, and the same answer is sent when the read fails.
 
-- **`maxBodyBytes`** - `new AsterFlow({ maxBodyBytes: 10 * 1024 * 1024 })` raises it and `Infinity` turns it off. Anything that is not a number from 0 (`NaN` from a missing variable, `'1mb'`) throws in the constructor, like the values of `body`. It applies to `getBody()` and `getBodyStream()`.
+- **`maxBodyBytes`** - `new AsterFlow({ maxBodyBytes: 10 * 1024 * 1024 })` raises it and `Infinity` turns it off. Anything that is not a number from 0 (`NaN` from a missing variable, `'1mb'`) throws in the constructor, like the values of `body`. It applies to `getBody()` and `getBodyStream()`. On Bun, `Bun.serve` has its own limit of 128 MiB: to accept larger bodies, also pass `maxRequestBodySize` to `listen()`.
 - **`body`** (`{ drainCap?, drainTimeoutMs?, timeoutMs? }`) - how much of a refused upload is read and discarded before the connection closes, and how long a body may take to arrive.
 - **`trustProxy`** - default of `request.getOrigin()` for trusting `Forwarded` (RFC 7239) and `X-Forwarded-Proto`/`X-Forwarded-Host`. Only enable it behind a proxy that rewrites those headers; `getOrigin({ trustProxy })` on the call wins.
 

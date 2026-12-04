@@ -12,6 +12,15 @@ export class AsterRequest<
   const Drive extends Runtime = Runtime.Node,
   const Extension extends Record<string, unknown> = {}
 > implements RequestAbstract, BodySettings {
+  static {
+    // Up to 3.0.0-beta.1 these were fields: ignoring the assignment would silently keep another limit.
+    for (const field of ['maxBodyBytes', 'bodyTimeoutMs', 'drainCap', 'drainTimeoutMs', 'trustProxy']) {
+      Object.defineProperty(this.prototype, field, {
+        set() { throw new TypeError(`request.${field} was removed. Use request.limits = { ...request.limits, ${field}: value }`) }
+      })
+    }
+  }
+
   raw: RequestType[Drive]
   #url: RequestUrl | undefined = undefined
   /**
@@ -38,7 +47,8 @@ export class AsterRequest<
   /**
    * Body limits and proxy trust, shared by every request of the app. To change one for this
    * request only, before the body is read, replace the object:
-   * `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`.
+   * `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`. The values are not
+   * validated: `NaN` or `'10mb'` turns `maxBodyBytes` off.
    */
   limits: RequestLimits | undefined = undefined
   /** `'unread'` until the first read; `'streamed'` after a non-null `getBodyStream()`. */

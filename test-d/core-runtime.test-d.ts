@@ -123,4 +123,13 @@ describe('Request streaming types', () => {
     expect(request.getBodyStream()).type.toBe<ReadableStream<Uint8Array> | null>()
     expect(request.getIp()).type.toBe<string | undefined>()
   })
+
+  test('the limit fields removed from the request are not in its type', () => {
+    expect<AsterRequest>().type.toHaveProperty('limits')
+    expect<AsterRequest>().type.not.toHaveProperty('maxBodyBytes')
+    expect<AsterRequest>().type.not.toHaveProperty('bodyTimeoutMs')
+    expect<AsterRequest>().type.not.toHaveProperty('drainCap')
+    expect<AsterRequest>().type.not.toHaveProperty('drainTimeoutMs')
+    expect<AsterRequest>().type.not.toHaveProperty('trustProxy')
+  })
 })

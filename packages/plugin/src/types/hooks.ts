@@ -59,7 +59,10 @@ export interface HookInputMap {
   onClose: LifecycleHookInput
   /** Start of every request; returning an `AsterResponse` short-circuits the route. */
   onRequest: RequestHookInput
-  /** After the route handler, before `onSend`. */
+  /**
+   * After a matched route answered, before `onSend`: also without its handler (a body that
+   * cannot be read, a failed validation, a middleware), but not when it threw an error.
+   */
   onResponse: RequestHookInput
   /** Every response right before it is sent; returning an `AsterResponse` replaces it. */
   onSend: RequestHookInput

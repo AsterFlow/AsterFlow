@@ -108,13 +108,15 @@ const app = new AsterFlow({
 })
 ```
 
-or for one request:
+On Bun, `Bun.serve` has its own limit of 128 MiB: to accept larger bodies, also pass `maxRequestBodySize` to `listen()`.
 
-A limit that is not a number from 0 or `Infinity` throws a `TypeError`.
+Or for one request:
 
 - `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`, before the body is read (in an `onRequest` hook, for example). Replace the object: every request of the app shares the original, which is frozen. It also holds `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` and `trustProxy`.
 - `request.getBody({ maxBytes })` lowers the limit for this call. The others still get the body: a plugin that only wants small bodies does not take it from the handler. The exception is an app with `maxBodyBytes: Infinity` and a chunked body: the read itself stops at `maxBytes`, so every call rejects.
 - `request.getBodyStream({ maxBytes })` replaces the limit for this stream, up or down.
+
+The options of the app and `maxBytes` throw a `TypeError` for a limit that is not a number from 0 or `Infinity`. `request.limits` is not validated: `NaN` or `'10mb'` there turns `maxBodyBytes` off, so check a value that comes from outside the code.
 
 ### What happens to the rest of a refused upload
 
@@ -150,7 +152,7 @@ export default RouteInspector
 
 ## 🌐 Behind a proxy
 
-`getOrigin()` uses the `Host` header and the socket protocol. Only behind a proxy that overwrites the forwarding headers, pass `trustProxy` (or `new AsterFlow({ trustProxy: true })`). It then uses `Forwarded`, or else `X-Forwarded-Proto` and `X-Forwarded-Host`.
+`getOrigin()` uses the `Host` header and the socket protocol. Only behind a proxy that overwrites the forwarding headers, call `getOrigin({ trustProxy: true })` (or create the app with `new AsterFlow({ trustProxy: true })`). It then uses `Forwarded`, or else `X-Forwarded-Proto` and `X-Forwarded-Host`.
 
 ## 🧩 For plugin authors
 

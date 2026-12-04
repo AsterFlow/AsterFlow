@@ -11,14 +11,14 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - The route table is `app.routes`, a `Routes` of `@asterflow/router`: `app.routes()` is `app.routes.list()`, `app.findRoute()` is `app.routes.find()` and `app.matchRoute()` is `app.routes.match()`. `app.reminist` was removed.
 - `RouteMatch` is `Match`. It and `RouteEntry` are exported by `@asterflow/router` instead of `asterflow`. `match.route` is `match.entry.route`, `match.isTemplated` is `match.templated`, `match.isDynamic` is `match.entry.url.ast.isDynamic`, and `match.tryParams()` is a `try` around `match.params`.
 - `InferReministContext<typeof app.reminist>` is `InferRoutesContext<typeof app.routes>`.
-- Routes run in `Method.run(definition, args)` of `@asterflow/router`. A mixin of the app wraps `run` instead of `runHandler`, and a body that cannot be read rejects there with a `BodyReadError` instead of returning the 4xx response. The `readBody` method of the app was removed.
-- The protected methods of the app that mixins wrap are `handle`, `send` and `final` instead of `handleRequest`, `handleSend` and `handleFinal`. `final` returns `undefined` when there is no `onFinal` hook. A plugin can no longer add members with these names with `.extends()`.
-- `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` of the request and of the adapter are in one `limits` object, shared by the requests of the app. `request.maxBodyBytes = n` is `request.limits = { ...request.limits, maxBodyBytes: n }`. The options of `new AsterFlow()` did not change.
+- Routes run in `Method.run(definition, args)` of `@asterflow/router`. A mixin of the app wraps `run(definition, request, response)` instead of `runHandler`, and a body that cannot be read rejects there with a `BodyReadError` instead of returning the 4xx response. The `readBody` method of the app was removed.
+- The protected methods of the app that mixins wrap are `handle`, `send` and `final` instead of `handleRequest`, `handleSend` and `handleFinal`. `final` returns `undefined` when there is no `onFinal` hook. The names `handle`, `run`, `send` and `final` are reserved: a plugin that returns one from `.extends()` is refused.
+- `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` of the request and of the adapter are in one `limits` object, shared by the requests of the app. `request.maxBodyBytes = n` is `request.limits = { ...request.limits, maxBodyBytes: n }`, and assigning an old field of the request throws a `TypeError`. The options of `new AsterFlow()` did not change.
 - The driver of an app is created by `adapter.clone(settings)`.
 - `request.getPathname()` is `request.getTarget()`, also in `RequestAbstract`: it returns the path and the query. `request.url.getPathname()` did not change.
 - `response.getOutgoing()` is `response.serialize()`, now public. `OutgoingHeaders` is `Outgoing`, with `has`, `get`, `set`, `web` and `node` as instance methods.
 - `MixinPhase` was removed from `@asterflow/plugin`: `ClassRegistry` does its work. `HookRunner#invalidate()`, `ResolvedPlugin#runnable()` and `ResolvedPlugin#hookBaseArgs()` were removed too.
-- `tracer`, `traceSpan` and `TRACE_ENABLED` were removed from `@asterflow/adapter`, and the variable `ASTERFLOW_TRACE` has no effect.
+- `tracer`, `traceSpan` and `TRACE_ENABLED` were removed from `@asterflow/adapter`, and the variable `ASTERFLOW_TRACE` no longer has an effect in the runtime.
 - The types `RouteMatchUrl`, `AnyReminist`, `DefaultReminist`, `ExpressListenArgs` and `FastifyListenArgs` were removed or renamed, and `NodeUpgradeContext` has no type parameter. The [migration guide](docs/migration/2.x-to-3.0.md#from-300-beta1) has every old name and its replacement.
 
 ## 3.0.0-beta.1

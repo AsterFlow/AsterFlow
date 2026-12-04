@@ -7,7 +7,7 @@
 | `maxBodyBytes` | 1 MiB | `413 PAYLOAD_TOO_LARGE` |
 | `body.timeoutMs` | 30 s for the body to arrive | `408 BODY_TIMEOUT` |
 
-`Infinity` turns `maxBodyBytes` off. It counts the bytes that arrive, so a chunked request without `Content-Length` is limited too, on every adapter.
+`Infinity` turns `maxBodyBytes` off. It counts the bytes that arrive, so a chunked request without `Content-Length` is limited too, on every adapter. On Bun, `Bun.serve` has its own limit of 128 MiB: to accept larger bodies, also pass `maxRequestBodySize` to `listen()`.
 
 ```ts
 import { AsterFlow } from 'asterflow'

@@ -79,7 +79,7 @@ Every hook receives **one** args object with `{ instance, plugin, context, logge
 | `beforeInitialize` | - | `listen()`, before the server starts |
 | `afterInitialize` | - | `listen()`, after the server started |
 | `onRequest` | `request, response, router?, match?` | Every request, before the route handler. Returning an `AsterResponse` stops it there. |
-| `onResponse` | same | After a route handler ran (not for 404, refused requests or errors) |
+| `onResponse` | same | After a matched route answered, with its handler or without it: a body that cannot be read (400 `INVALID_BODY`, 413), a failed validation (422) or a middleware that refused. Not for a 404, an invalid path parameter, a response returned by `onRequest` or an error thrown by the route. |
 | `onSend` | `request, response, router?` | Every response, right before it is sent. Returning an `AsterResponse` replaces it. |
 | `onFinal` | `request, response, router?, error?` | After the response was sent, once per request. Observe only. |
 | `beforeClose` | - | `app.close()`, before the server stops |
