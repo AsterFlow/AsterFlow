@@ -82,6 +82,43 @@ export interface DefaultMethodProps extends MethodProps {
 export type Route<Patch extends object = {}> = MergeProps<DefaultMethodProps, Patch>
 
 /**
+ * Props of a finished route, in one flat interface. The app carries the type of every route, and
+ * TypeScript walks all of them again on each `.controller()`: nested `MergeProps` repeat the
+ * middlewares in every layer, which made long chains fail with TS2589.
+ */
+export interface FinishedProps<
+  Responder extends Responders,
+  Path extends string,
+  Mount extends string | undefined,
+  Drive extends Runtime,
+  Methods extends readonly MethodKeys[],
+  Schema extends AnySchema,
+  Query extends AnySchema | undefined,
+  Params extends AnySchema | undefined,
+  Middlewares extends readonly AnyMiddleware[],
+  RequestExt extends Record<string, unknown>,
+  Handler extends MethodProps['handler']
+> {
+  responder: Responder
+  path: Path
+  mount: Mount
+  drive: Drive
+  methods: Methods
+  schema: Schema
+  query: Query
+  params: Params
+  middlewares: Middlewares
+  requestExt: RequestExt
+  handler: Handler
+}
+
+/** `Props` closed by `Handler`. */
+export type Finish<Props extends MethodProps, Handler extends MethodProps['handler']> = FinishedProps<
+  Props['responder'], Props['path'], Props['mount'], Props['drive'], Props['methods'], Props['schema'],
+  Props['query'], Props['params'], Props['middlewares'], Props['requestExt'], Handler
+>
+
+/**
  * Options of `new Method(options)`: each one is the same as the step of the chain with its name.
  * One type parameter per option, and not one for the whole object: the editor then suggests
  * the options of an empty object, and `handler` is typed by the others.
@@ -215,6 +252,6 @@ export type MethodConstructor = Omit<typeof MethodClass, 'prototype'> & {
 
 /** What `new Method(options)` returns: a finished route with `handler`, the builder without it. */
 export type BuiltMethod<Props extends MethodProps, Result> =
-  [Result] extends [never] ? Method<MergeProps<Props, { handler: (args: HandlerArgs<Props>) => Result }>>
+  [Result] extends [never] ? Method<Finish<Props, (args: HandlerArgs<Props>) => Result>>
     : [Result] extends [NoHandler] ? MethodClass<Props>
-      : Method<MergeProps<Props, { handler: (args: HandlerArgs<Props>) => Result }>>
+      : Method<Finish<Props, (args: HandlerArgs<Props>) => Result>>

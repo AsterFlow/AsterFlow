@@ -33,7 +33,7 @@ export type AsterFlowApp<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowIns
  */
 export type WithRoutes<Def extends AsterFlowDef, Added> =
   Def extends { drive: infer D extends AnyAdapter, routes: Routes<infer Pairs>, extension: infer E extends object }
-    ? AsterFlowApp<{ drive: D, routes: Routes<Pairs | Added>, extension: E }>
+    ? AsterFlowInstance<{ drive: D, routes: Routes<Pairs | Added>, extension: E }> & E
     : AsterFlowApp<MergeProps<Def, { routes: Routes<(Def['routes'] extends Routes<infer Pairs> ? Pairs : never) | Added> }>>
 
 /**

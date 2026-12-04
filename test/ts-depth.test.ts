@@ -8,10 +8,10 @@ import { join, resolve } from 'node:path'
 const REPO = resolve(import.meta.dir, '..')
 const TSC = join(REPO, 'node_modules', '.bin', 'tsc')
 
-type Mode = 'use' | 'ctl' | 'mixed' | 'split' | 'responses' | 'router' | 'grouped'
+type Mode = 'use' | 'ctl' | 'mixed' | 'split' | 'responses' | 'router' | 'grouped' | 'chained' | 'declared'
 
 function writeFixture (dir: string, mode: Mode, n: number) {
-  if (mode === 'responses') return writeResponsesFixture(dir, n)
+  if (mode === 'responses' || mode === 'chained' || mode === 'declared') return writeResponsesFixture(dir, n, mode)
   if (mode === 'router' || mode === 'grouped') return writeRouterFixture(dir, n, mode === 'grouped')
   const lines = [
     'import { AsterFlow } from \'asterflow\'',
@@ -55,7 +55,8 @@ function writeFixture (dir: string, mode: Mode, n: number) {
 }
 
 /** Routes with a 2-short-circuit middleware + 2 returns, read by `RouteResponses` (WithBody/ResponsePair/MiddlewareResponses). */
-function writeResponsesFixture (dir: string, n: number) {
+/** The same routes in the three forms: `use` in the options, `.use()` in the chain, and everything in the options. */
+function writeResponsesFixture (dir: string, n: number, form: 'responses' | 'chained' | 'declared') {
   const lines = [
     'import { AsterFlow, type RouteResponses } from \'asterflow\'',
     'import { Method, Middleware } from \'@asterflow/router\''
@@ -67,7 +68,13 @@ function writeResponsesFixture (dir: string, n: number) {
   if (request.url) return response.forbidden({ f${i}: 1 })
   return next({ u${i}: ${i} })
 } })`)
-    lines.push(`const r${i} = new Method({ path: '/r${i}', type: 'get', use: [m${i}] }).handler(({ response, u${i} }) => u${i} ? response.success([{ id: u${i} }]) : response.notFound({ n${i}: true }))`)
+    const handler = `({ response, u${i} }) => u${i} ? response.success([{ id: u${i} }]) : response.notFound({ n${i}: true })`
+    const route = {
+      responses: `new Method({ path: '/r${i}', type: 'get', use: [m${i}] }).handler(${handler})`,
+      chained: `new Method({ path: '/r${i}' }).type('get').use(m${i}).handler(${handler})`,
+      declared: `new Method({ path: '/r${i}', type: 'get', use: m${i}, handler: ${handler} })`
+    }
+    lines.push(`const r${i} = ${route[form]}`)
     lines.push(`export const t${i}: 200 | 401 | 403 | 404 = null! as RouteResponses<typeof r${i}>['status']`)
     chain.push(`.controller(r${i})`)
   }
@@ -159,9 +166,9 @@ describe('TS2589 instantiation budget', () => {
     expect(measure('split', 100)).toBeLessThan(5_000_000)
   }, 120_000)
 
-  test('typed responses (WithBody/ResponsePair/MiddlewareResponses) stay linear', () => {
-    const n25 = measure('responses', 25)
-    const n50 = measure('responses', 50)
+  test.each(['responses', 'chained', 'declared'] as const)('typed responses (WithBody/ResponsePair/MiddlewareResponses) stay linear: %s', (form) => {
+    const n25 = measure(form, 25)
+    const n50 = measure(form, 50)
     expect(n50).toBeLessThan(RESPONSES_BUDGET_50)
     expect((n50 - n25) / 25).toBeLessThan(RESPONSES_MARGINAL)
   }, 120_000)

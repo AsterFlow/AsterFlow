@@ -31,6 +31,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 
 ### Fixed
 
+- Apps with many routes that use middlewares need far fewer type instantiations (50 routes with `.use()`: 3.2M to 0.7M), so long `.controller()` chains no longer reach TS2589 as early.
 - The editor suggests the options of `new Method({ })`. It suggested nothing while the object had no option.
 - The app keeps the types of the routes of a `Router` given to `controller()` or `controllers`: path, verbs, middlewares and responses, also in nested groups. They were lost in `app.controller(router)` and `app.group()`.
 - Two verbs on the same path no longer mix their types: `InferRoutesContext` has the union of both.

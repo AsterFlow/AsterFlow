@@ -7,6 +7,7 @@ import { HttpErrorBody } from '@asterflow/response'
 import {
   METHODS,
   type DefaultMethodProps,
+  type Finish,
   type FlattenUse,
   type MethodConstructor,
   type MethodHandler,
@@ -142,7 +143,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   }
 
   /** Closes the chain: returns the finalized view, without the builders. */
-  handler<const H extends MethodHandler<Props>>(fn: H): Method<MergeProps<Props, { handler: H }>>
+  handler<const H extends MethodHandler<Props>>(fn: H): Method<Finish<Props, H>>
   handler(fn: (...args: never[]) => unknown): unknown {
     return RouteState.derive(this, { handler: MethodClass.#callable(fn) })
   }
@@ -261,7 +262,10 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
  * Finalized view (return of `.handler()`): no named member; only the
  * phantom key with the `Props`. Same module as `const Method` (value+type merge).
  */
-export type Method<Props extends MethodProps = DefaultMethodProps> = Pick<MethodClass<Props>, typeof RouteProps>
+export interface Method<Props extends MethodProps = DefaultMethodProps> {
+  /** Type only: carries `Props` to the core. */
+  readonly [RouteProps]: Props
+}
 
 // The class types its own chain; only this signature relates the options to the result, which TypeScript cannot check on a generic return.
 export const Method = MethodClass as MethodConstructor
