@@ -3,7 +3,7 @@ import { AsterFlow } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { HookRunner, Plugin } from '../packages/plugin/src/index'
 import { createBunRequest } from '../packages/request/src/index'
-import { AsterResponse, HttpErrorBody, isAsterResponse, OutgoingHeaders } from '../packages/response/src/index'
+import { AsterResponse, HttpErrorBody, isAsterResponse, Outgoing } from '../packages/response/src/index'
 import { Method, Middleware } from '../packages/router/src/index'
 import { Compressor } from '../plugins/compression/src/index'
 import { CorsPolicy, type CorsRequestInfo } from '../plugins/cors/src/index'
@@ -138,23 +138,23 @@ describe('onRequest/onSend loops', () => {
 
 describe('header reads without Headers', () => {
   test('get() matches Headers.get(), before and after the Headers exist', () => {
-    const outgoing = new AsterResponse().setHeader('X-Pad', '  a b ').appendHeader('Vary', 'A').appendHeader('vary', 'B').success({}).getOutgoing()
-    const read = () => ['x-pad', 'vary', 'content-type', 'missing', 'constructor'].map((name) => OutgoingHeaders.get(outgoing, name))
+    const outgoing = Outgoing.from(new AsterResponse().setHeader('X-Pad', '  a b ').appendHeader('Vary', 'A').appendHeader('vary', 'B').success({}).serialize())
+    const read = () => ['x-pad', 'vary', 'content-type', 'missing', 'constructor'].map((name) => outgoing.get(name))
     const expected = ['a b', 'A, B', 'application/json', null, null]
     expect(read()).toEqual(expected)
     expect(outgoing.headers.get('x-pad')).toBe('a b')
     expect(read()).toEqual(expected)
     outgoing.headers.set('vary', 'C')
-    expect(OutgoingHeaders.get(outgoing, 'vary')).toBe('C')
+    expect(outgoing.get('vary')).toBe('C')
   })
 
   test('compression is synchronous and builds no Headers for a small body, and still sets Vary', () => {
     const response = new AsterResponse().success({ pong: true })
-    const outgoing = response.getOutgoing()
+    const outgoing = response.serialize()
     Object.defineProperty(outgoing, 'headers', { get: () => { throw new Error('Headers was built') } })
-    const getOutgoing = spyOn(response, 'getOutgoing').mockReturnValue(outgoing)
+    const serialize = spyOn(response, 'serialize').mockReturnValue(outgoing)
     expect(new Compressor().process(makeRequest('/x', { 'accept-encoding': 'gzip' }), response)).toBeUndefined()
-    getOutgoing.mockRestore()
+    serialize.mockRestore()
     expect(response.getHeader('vary')).toBe('Accept-Encoding')
     expect(response.getHeader('content-encoding')).toBeUndefined()
   })

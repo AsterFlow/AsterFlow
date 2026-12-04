@@ -41,7 +41,7 @@ describe('AsterResponse.stream()', () => {
     })
     const response = new AsterResponse().stream(source)
 
-    expect(response.getOutgoing().body).toBe(source)
+    expect(response.serialize().body).toBe(source)
     const sent = response.toResponse()
     expect(sent.headers.get('content-type')).toBe('application/octet-stream')
     expect(await sent.text()).toBe('hello world')
@@ -89,12 +89,12 @@ describe('AsterResponse.stream()', () => {
   })
 
   test('a stream passed to send() without a Content-Type defaults to octet-stream in serialize', () => {
-    const outgoing = new AsterResponse().send(chunks('x') as never).getOutgoing()
+    const outgoing = new AsterResponse().send(chunks('x') as never).serialize()
     expect(outgoing.headers.get('content-type')).toBe('application/octet-stream')
   })
 
   test('a stream sent with an explicit lowercase content-type keeps it', () => {
-    const outgoing = new AsterResponse().setHeader('content-type', 'text/event-stream').send(chunks('x') as never).getOutgoing()
+    const outgoing = new AsterResponse().setHeader('content-type', 'text/event-stream').send(chunks('x') as never).serialize()
     expect(outgoing.headers.get('content-type')).toBe('text/event-stream')
   })
 
@@ -157,19 +157,19 @@ describe('AsterResponse headers helpers', () => {
     expect(response.getHeader('missing')).toBeUndefined()
   })
 
-  test('getOutgoing() matches the existing serialization for plain bodies', () => {
-    const json = new AsterResponse().success({ ok: true }).setCookie('a', '1').getOutgoing()
+  test('serialize() matches the existing serialization for plain bodies', () => {
+    const json = new AsterResponse().success({ ok: true }).setCookie('a', '1').serialize()
     expect(json.status).toBe(200)
     expect(json.body).toBe('{"ok":true}')
     expect(json.headers.get('content-type')).toBe('application/json')
     expect(json.headers.getSetCookie()).toEqual(['a=1'])
 
-    const text = new AsterResponse().send('plain' as never).getOutgoing()
+    const text = new AsterResponse().send('plain' as never).serialize()
     expect(text.body).toBe('plain')
     expect(text.headers.get('content-type')).toBe('text/plain')
 
     const bytes = new Uint8Array([1, 2, 3])
-    expect(new AsterResponse().send(bytes as never).getOutgoing().body).toBe(bytes)
+    expect(new AsterResponse().send(bytes as never).serialize().body).toBe(bytes)
   })
 })
 

@@ -555,7 +555,7 @@ describe('helmet plugin: nonce', () => {
     const app = await nonceApp()
     const { response, headers } = await call(app, '/own-nonce')
     const second = response.toResponse().headers
-    const outgoing = response.getOutgoing().headers
+    const outgoing = response.serialize().headers
     const nonce = response.cspNonce!
     expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/)
     for (const each of [second, outgoing]) {
@@ -568,7 +568,7 @@ describe('helmet plugin: nonce', () => {
     // Handler wins on reserialization too: route '/own''s own CSP stays.
     const own = (await call(app, '/own')).response
     expect(own.toResponse().headers.get('content-security-policy')).toBe('default-src https:')
-    expect(own.getOutgoing().headers.get('content-security-policy')).toBe('default-src https:')
+    expect(own.serialize().headers.get('content-security-policy')).toBe('default-src https:')
   })
 })
 

@@ -102,8 +102,8 @@ describe('Response streaming types', () => {
     expect(new AsterResponse().stream).type.not.toBeCallableWith('text')
   })
 
-  test('getOutgoing() exposes the serialized parts', () => {
-    expect(new AsterResponse().getOutgoing()).type.toBe<OutgoingResponse>()
+  test('serialize() exposes the serialized parts', () => {
+    expect(new AsterResponse().serialize()).type.toBe<OutgoingResponse>()
     expect<OutgoingResponse['body']>().type.toBe<string | Uint8Array | StreamBody | null>()
     expect(new AsterResponse().getHeader('x')).type.toBe<string | undefined>()
   })

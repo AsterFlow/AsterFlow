@@ -187,6 +187,7 @@ describe('asterflow generate (response types)', () => {
     expect(types).not.toContain('globalThis')
     expect(readFileSync(join(out, 'routes.gen.ts'), 'utf-8')).not.toContain('routes.types.gen')
     expect(logs.join('\n')).toContain('src/main.ts:15: non-literal path, skipped')
+    expect(logs).toContain(`Response types: ${result.manifest.routes.length} routes`)
     expect(process.exitCode).toBe(0)
   })
 

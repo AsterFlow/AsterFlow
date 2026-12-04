@@ -40,7 +40,7 @@ describe('AsterResponse status helpers', () => {
 
   test('setHeader and setCookie reach the outgoing response', () => {
     const response = new AsterResponse().setHeader('X-Tag', 'a').setCookie('sid', '1')
-    const outgoing = response.getOutgoing()
+    const outgoing = response.serialize()
     expect(outgoing.headers.get('x-tag')).toBe('a')
     expect(response.context.cookies).toEqual({ sid: '1' })
   })

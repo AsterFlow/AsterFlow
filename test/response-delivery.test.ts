@@ -117,7 +117,7 @@ describe('header names in any casing', () => {
       .setHeader('cache-control', 'no-store')
       .setHeader('Cache-Control', 'public')
     expect(response.getHeader('CACHE-CONTROL')).toBe('public')
-    expect(response.getOutgoing().headers.get('cache-control')).toBe('public')
+    expect(response.serialize().headers.get('cache-control')).toBe('public')
     response.setHeaders({ 'CONTENT-type': 'text/x' }).json({ a: 1 })
     expect(response.getHeader('content-type')).toBe('application/json')
     expect(Object.keys(response.context.header)).toEqual(['Cache-Control', 'Content-Type'])
@@ -125,7 +125,7 @@ describe('header names in any casing', () => {
 })
 
 describe('cookies', () => {
-  const lines = (response: AsterResponse) => response.getOutgoing().headers.getSetCookie()
+  const lines = (response: AsterResponse) => response.serialize().headers.getSetCookie()
 
   test.each(['x; Domain=evil.com', 'x\r\nSet-Cookie: y=1', 'a b', 'a,b', '"', 'é'])('the short form refuses the value %p', (value) => {
     expect(() => new AsterResponse().setCookie('lang', value)).toThrow('Invalid value for cookie "lang"')
@@ -133,7 +133,7 @@ describe('cookies', () => {
 
   test('a context built by hand is validated when the response is sent', () => {
     const response = new AsterResponse({ context: { header: {}, cookies: { lang: 'x; Domain=evil.com' } } })
-    expect(() => response.getOutgoing()).toThrow('Invalid value for cookie "lang"')
+    expect(() => response.serialize()).toThrow('Invalid value for cookie "lang"')
   })
 
   test('the last call wins per name, domain and path, with or without options', () => {
@@ -150,7 +150,7 @@ describe('cookies', () => {
 describe('a plugin that rewrites the body', () => {
   // Same code as the README of @asterflow/response.
   const gzip = Plugin.create({ name: 'gzip' }).on('onSend', ({ request, response }) => {
-    const { headers, body } = response.getOutgoing()
+    const { headers, body } = response.serialize()
     if (body === null || headers.has('content-encoding') || !request.getHeader('accept-encoding')?.includes('gzip')) return
     const source = ResponseStream.isStream(body) ? ResponseStream.toWeb(body) : new Response(body).body!
     const readable = source instanceof Blob ? source.stream() : source

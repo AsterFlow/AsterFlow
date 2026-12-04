@@ -4,7 +4,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import zlib from 'node:zlib'
 import { assertKnownOptions, mergeDefined, type HookRoute, type PluginLogger } from '@asterflow/plugin'
 import type { AnyAsterRequest } from '@asterflow/request'
-import { AcceptEncoding, MimeTypes, OutgoingHeaders, ResponseStream, type AsterResponse, type OutgoingResponse, type StreamBody } from '@asterflow/response'
+import { AcceptEncoding, MimeTypes, Outgoing, ResponseStream, type AsterResponse, type StreamBody } from '@asterflow/response'
 import type { CompressionOptions, Encoding, RouteCompressionOptions } from '../types/compression'
 import type { BufferCompressor, EncodeContext, Options, ResolvedOptions, SyncBufferCompressor, ZlibParams } from '../types/compressor'
 import { CompressibleType } from './CompressibleType'
@@ -151,7 +151,7 @@ export class Compressor {
     if (route === false) return
     const options = route ? this.forRoute(route, logger) : this.resolved
 
-    const outgoing = response.getOutgoing()
+    const outgoing = Outgoing.from(response.serialize())
     const { status, body } = outgoing
     if (status === 304) {
       this.revalidate(request, response, outgoing, options, logger)
@@ -163,11 +163,11 @@ export class Compressor {
     const isStream = ResponseStream.isStream(body)
     if (isStream && !options.compressStreams) return
 
-    const contentType = OutgoingHeaders.get(outgoing, 'content-type') ?? undefined
+    const contentType = outgoing.get('content-type') ?? undefined
     if (!this.eligible(outgoing, contentType, response, options, logger)) return
 
     // The representation varies with Accept-Encoding even when this response goes out without a coding.
-    this.setVary(response, OutgoingHeaders.get(outgoing, 'vary'))
+    this.setVary(response, outgoing.get('vary'))
     // Partials (206/416/Content-Range) carry the same Vary as the 200 (RFC 9110 §15.3.7), but the body is never re-encoded.
     if (this.isPartial(outgoing)) return
 
@@ -179,7 +179,7 @@ export class Compressor {
   }
 
   /** Replaces the body with its `encoding` version and fixes the headers that described it. */
-  private async encode(chosen: Encoding, response: AsterResponse, outgoing: OutgoingResponse, { contentType, isHead, options, logger }: EncodeContext): Promise<void> {
+  private async encode(chosen: Encoding, response: AsterResponse, outgoing: Outgoing, { contentType, isHead, options, logger }: EncodeContext): Promise<void> {
     const { body } = outgoing
     const typed = contentType === undefined ? {} : { contentType }
     try {
@@ -201,8 +201,8 @@ export class Compressor {
 
     response.removeHeader('Content-Encoding').setHeader('Content-Encoding', chosen)
     // Ranges would refer to the encoded representation, which changes on every request (RFC 9110 §14.3).
-    if (OutgoingHeaders.has(outgoing, 'accept-ranges')) response.removeHeader('Accept-Ranges').setHeader('Accept-Ranges', 'none')
-    const etag = OutgoingHeaders.get(outgoing, 'etag')
+    if (outgoing.has('accept-ranges')) response.removeHeader('Accept-Ranges').setHeader('Accept-Ranges', 'none')
+    const etag = outgoing.get('etag')
     if (options.weakenEtag && etag && !etag.startsWith('W/')) response.removeHeader('ETag').setHeader('ETag', `W/${etag}`)
   }
 
@@ -213,7 +213,7 @@ export class Compressor {
   private revalidate(
     request: AnyAsterRequest,
     response: AsterResponse,
-    outgoing: OutgoingResponse,
+    outgoing: Outgoing,
     options: ResolvedOptions,
     logger?: PluginLogger
   ): void {
@@ -221,15 +221,15 @@ export class Compressor {
     // from the extension only covers producers that remove it on purpose (e.g. @asterflow/static,
     // RFC 9110 §15.4.5).
     const pathname = request.getPathname()
-    const contentType = OutgoingHeaders.get(outgoing, 'content-type')
+    const contentType = outgoing.get('content-type')
       ?? (pathname ? MimeTypes.byExtension(path.extname(pathname)) : undefined)
     if (!this.eligible(outgoing, contentType, response, options, logger)) return
     // As in `apply`: Vary goes on every eligible response, compressed or not.
-    this.setVary(response, OutgoingHeaders.get(outgoing, 'vary'))
+    this.setVary(response, outgoing.get('vary'))
     // The negotiation only decides whether the ETag must be weakened.
     const chosen = AcceptEncoding.negotiate(request.getHeaders()['accept-encoding'], options.available)
     if (chosen === null || chosen === 'identity') return
-    const etag = OutgoingHeaders.get(outgoing, 'etag')
+    const etag = outgoing.get('etag')
     if (!options.weakenEtag || !etag || etag.startsWith('W/')) return
     // A strong validator in If-None-Match = the client stored a 200 with a strong ETag
     // (precompressed/identity variant): the 304 keeps it so the metadata does not change.
@@ -240,15 +240,15 @@ export class Compressor {
 
   /** Checks shared by `apply` and `revalidate`: existing coding, `no-transform` and filter. */
   private eligible(
-    outgoing: OutgoingResponse,
+    outgoing: Outgoing,
     contentType: string | undefined,
     response: AsterResponse,
     options: ResolvedOptions,
     logger?: PluginLogger
   ): boolean {
-    const encoding = OutgoingHeaders.get(outgoing, 'content-encoding')
+    const encoding = outgoing.get('content-encoding')
     if (encoding && encoding.trim().toLowerCase() !== 'identity') return false
-    if (NO_TRANSFORM.test(OutgoingHeaders.get(outgoing, 'cache-control') ?? '')) return false
+    if (NO_TRANSFORM.test(outgoing.get('cache-control') ?? '')) return false
     try {
       return options.filter ? options.filter(contentType, response) : CompressibleType.test(contentType)
     } catch (err) {
@@ -291,7 +291,7 @@ export class Compressor {
    * `null` without a body; otherwise the size in bytes, or `undefined` when
    * unknown (stream without a valid `Content-Length`).
    */
-  private measure(outgoing: OutgoingResponse, isHead: boolean): number | undefined | null {
+  private measure(outgoing: Outgoing, isHead: boolean): number | undefined | null {
     const { body } = outgoing
     if (body === null || body === undefined) return null
     let size: number | undefined
@@ -299,10 +299,10 @@ export class Compressor {
     else if (body instanceof Uint8Array) size = body.byteLength
     else if (body instanceof Blob) {
       // HEAD from producers that only declare the size (e.g. @asterflow/static): empty Blob + the GET Content-Length.
-      const length = isHead && body.size === 0 ? OutgoingHeaders.get(outgoing, 'content-length') : undefined
+      const length = isHead && body.size === 0 ? outgoing.get('content-length') : undefined
       size = length && DIGITS.test(length) ? Number(length) : body.size
     } else {
-      const length = OutgoingHeaders.get(outgoing, 'content-length')
+      const length = outgoing.get('content-length')
       return length && DIGITS.test(length) ? Number(length) : undefined
     }
     return size > 0 ? size : null
@@ -317,8 +317,8 @@ export class Compressor {
    * Partial: 206, 416 (with or without `Content-Range`) or any `Content-Range`.
    * Compressing would break the ranges, which refer to the representation without a coding.
    */
-  private isPartial(outgoing: OutgoingResponse): boolean {
-    return outgoing.status === 206 || outgoing.status === 416 || OutgoingHeaders.has(outgoing, 'content-range')
+  private isPartial(outgoing: Outgoing): boolean {
+    return outgoing.status === 206 || outgoing.status === 416 || outgoing.has('content-range')
   }
 
   private setVary(response: AsterResponse, current: string | null): void {

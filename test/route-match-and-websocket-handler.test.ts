@@ -180,7 +180,7 @@ describe('appendHeader framing headers and pre-set Set-Cookie', () => {
     const response = new AsterResponse().appendHeader('Content-Length', '10').appendHeader('content-length', '12').appendHeader('Host', 'a')
     expect(response.getHeaderLines('content-length')).toEqual([])
     expect(response.getHeader('content-length')).toBe('12')
-    expect(response.getOutgoing().headers.get('content-length')).toBe('12')
+    expect(response.serialize().headers.get('content-length')).toBe('12')
     expect(response.getHeader('host')).toBe('a')
     expect(AsterResponse.FRAMING_HEADERS.has('transfer-encoding')).toBe(true)
   })

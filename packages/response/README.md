@@ -161,7 +161,7 @@ import { Plugin } from '@asterflow/plugin'
 import { ResponseStream } from '@asterflow/response'
 
 export const gzip = Plugin.create({ name: 'gzip' }).on('onSend', ({ request, response }) => {
-  const { headers, body } = response.getOutgoing()
+  const { headers, body } = response.serialize()
   if (body === null || headers.has('content-encoding') || !request.getHeader('accept-encoding')?.includes('gzip')) return
   const source = ResponseStream.isStream(body) ? ResponseStream.toWeb(body) : new Response(body).body!
   const readable = source instanceof Blob ? source.stream() : source
@@ -175,7 +175,7 @@ export const gzip = Plugin.create({ name: 'gzip' }).on('onSend', ({ request, res
 For real use, install [@asterflow/compression](https://www.npmjs.com/package/@asterflow/compression).
 
 - A stream given to `replaceBody()` takes over the old body, which is expected to be its source. Text or bytes close the old body.
-- `getOutgoing()` runs `serialize()`, and sending runs it again: a mixin of `serialize()` must be able to run twice.
+- `serialize()` gives the final status, headers and body, and sending runs it again: a mixin of `serialize()` must be able to run twice.
 - `response.locals` is per-response storage, typed with `declare module '@asterflow/response' { interface ResponseLocals { ... } }`.
 - `isAsterResponse(value)` recognises a response created by another copy of this package.
 - `AcceptEncoding` negotiates an encoding and `MimeTypes` maps file extensions to types.

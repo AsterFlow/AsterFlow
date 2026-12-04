@@ -75,25 +75,25 @@ describe('HEAD responses carry no body on any transport', () => {
   test('asHead(): null body, Content-Length kept, streams discarded, null-body status untouched', async () => {
     const text = new AsterResponse().success('hello' as never).asHead()
     expect(text.isHead()).toBe(true)
-    const outgoing = text.getOutgoing()
+    const outgoing = text.serialize()
     expect(outgoing.body).toBeNull()
     expect(outgoing.headers.get('Content-Length')).toBe('5')
 
-    const bytes = new AsterResponse().success(new Uint8Array(3) as never).asHead().getOutgoing()
+    const bytes = new AsterResponse().success(new Uint8Array(3) as never).asHead().serialize()
     expect(bytes.headers.get('Content-Length')).toBe('3')
 
-    const encoded = new AsterResponse().success('x' as never).setHeader('Content-Encoding', 'gzip').asHead().getOutgoing()
+    const encoded = new AsterResponse().success('x' as never).setHeader('Content-Encoding', 'gzip').asHead().serialize()
     expect(encoded.headers.has('Content-Length')).toBe(false)
 
     let cancelled = false
     let onCancel!: () => void
     const cancelledP = new Promise<void>((resolve) => { onCancel = resolve })
     const stream = new ReadableStream({ cancel() { cancelled = true; onCancel() } })
-    expect(new AsterResponse().stream(stream).asHead().getOutgoing().body).toBeNull()
+    expect(new AsterResponse().stream(stream).asHead().serialize().body).toBeNull()
     await cancelledP
     expect(cancelled).toBe(true)
 
-    const noContent = new AsterResponse().status(204 as never).asHead().getOutgoing()
+    const noContent = new AsterResponse().status(204 as never).asHead().serialize()
     expect(noContent.body).toBeNull()
     expect(new AsterResponse().success('x' as never).isHead()).toBe(false)
   })
@@ -102,10 +102,10 @@ describe('HEAD responses carry no body on any transport', () => {
     test(`${name}: dispatch marks HEAD after onSend (hooks still see the body), also on the 500 path`, async () => {
       const seen: unknown[] = []
       const app = new AsterFlow({ driver, logger: new QuietLogger() })
-        .use(Plugin.create({ name: 'peek' }).on('onSend', ({ response }) => { seen.push(response.getOutgoing().body) }))
+        .use(Plugin.create({ name: 'peek' }).on('onSend', ({ response }) => { seen.push(response.serialize().body) }))
         .controller(new Method({ path: '/r' }).handler(({ response }) => response.success('body')))
         .controller(new Method({ path: '/boom' }).handler(() => { throw new Error('x') }))
-      const run = (path: string) => app.driver.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.getOutgoing())
+      const run = (path: string) => app.driver.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.serialize())
       const ok = await run('/r')
       expect(ok?.body).toBeNull()
       expect(ok?.headers.get('Content-Length')).toBe('4')

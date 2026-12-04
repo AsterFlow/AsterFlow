@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { ServerResponse } from 'http'
+import { createBunRequest } from '../packages/request/src/index'
 import { AsterResponse, type DefaultHeader, type OutgoingBody } from '../packages/response/src'
+import { Compressor } from '../plugins/compression/src/index'
 
 /** Minimal `ServerResponse` that records `writeHead`. */
 function fakeOutput(method = 'GET', existingCookie?: string | string[]) {
@@ -33,7 +35,7 @@ describe('AsterResponse header record', () => {
   test('setHeaders sets every entry, in order, like setHeader', () => {
     const response: AsterResponse = new AsterResponse().setHeaders({ 'X-A': '1', 'Cache-Control': 'no-store' }).setHeaders({ 'X-A': '2' })
     expect(response.context.header).toEqual({ 'X-A': '2', 'Cache-Control': 'no-store' })
-    const headers = response.getOutgoing().headers
+    const headers = response.serialize().headers
     expect(headers.get('x-a')).toBe('2')
     expect(headers.get('cache-control')).toBe('no-store')
   })
@@ -67,14 +69,14 @@ describe('AsterResponse header record', () => {
 
   test('a later casing replaces an earlier one and appended lines join with a comma', () => {
     const response = new AsterResponse().setHeader('x-a', '1').setHeader('X-A', '2').appendHeader('Vary', 'Origin').appendHeader('vary', 'Accept')
-    const headers = response.success('ok').getOutgoing().headers
+    const headers = response.success('ok').serialize().headers
     expect(headers.get('x-a')).toBe('2')
     expect(headers.get('vary')).toBe('Origin, Accept')
   })
 
   test('assigning outgoing.headers replaces what the transports send', () => {
     const response = new AsterResponse().setHeader('X-A', '1').success('ok')
-    const outgoing = response.getOutgoing()
+    const outgoing = response.serialize()
     outgoing.headers = new Headers({ 'x-b': '2' })
     expect(outgoing.headers.get('x-b')).toBe('2')
     expect(outgoing.headers.has('x-a')).toBe(false)
@@ -90,7 +92,7 @@ describe('AsterResponse header record', () => {
 
   test('toServerResponse uses the Headers object once a mixin read it', () => {
     class Reader extends AsterResponse {
-      protected override serialize() {
+      override serialize() {
         const outgoing = super.serialize()
         outgoing.headers.set('x-mixin', 'yes')
         outgoing.headers.append('set-cookie', 'm=1')
@@ -104,7 +106,7 @@ describe('AsterResponse header record', () => {
 
   test('a spread copy of the outgoing response keeps its headers', () => {
     class Spreader extends AsterResponse {
-      protected override serialize() {
+      override serialize() {
         const outgoing = super.serialize()
         return { ...outgoing, body: 'changed' }
       }
@@ -114,6 +116,23 @@ describe('AsterResponse header record', () => {
     expect(written.headers).toMatchObject({ 'x-a': '1' })
     expect(written.headers?.['set-cookie']).toBeUndefined()
     expect(written.body).toBe('changed')
+  })
+
+  test('a plain copy returned by a mixin works on the web transport and in the compressor', async () => {
+    class Rebuilder extends AsterResponse {
+      override serialize() {
+        const { status, headers, body } = super.serialize()
+        return { status, headers, body }
+      }
+    }
+    const response = new Rebuilder().setHeader('X-A', '1').setCookie('a', 'b').success('ok')
+    expect(new Compressor().process(createBunRequest(new Request('http://t/x', { headers: { 'accept-encoding': 'gzip' } })), response)).toBeUndefined()
+    const web = response.toResponse()
+    expect(web.headers.get('x-a')).toBe('1')
+    expect(web.headers.get('vary')).toBe('Accept-Encoding')
+    expect(web.headers.getSetCookie()).toEqual(['a=b'])
+    expect(await web.text()).toBe('ok')
+    expect(response.toResponse({ method: 'HEAD' }).headers.get('content-length')).toBe('2')
   })
 
   test('HEAD on Node sets Content-Length in the record', () => {
@@ -134,7 +153,7 @@ describe('AsterResponse header record', () => {
     test('adds absent headers, keeps handler-set ones and removes null ones', () => {
       const response = new DefaultsResponse()
       response.setHeader('X-Frame-Options', 'SAMEORIGIN').setHeader('X-Powered-By', 'me').success({ ok: 1 })
-      const headers = response.getOutgoing().headers
+      const headers = response.serialize().headers
       expect(headers.get('x-default')).toBe('d')
       expect(headers.get('x-frame-options')).toBe('SAMEORIGIN')
       expect(headers.has('x-powered-by')).toBe(false)
@@ -142,7 +161,7 @@ describe('AsterResponse header record', () => {
     })
 
     test('appended lines also win over defaults', () => {
-      const headers = new DefaultsResponse().appendHeader('X-Default', 'mine').success('ok').getOutgoing().headers
+      const headers = new DefaultsResponse().appendHeader('X-Default', 'mine').success('ok').serialize().headers
       expect(headers.get('x-default')).toBe('mine')
     })
 

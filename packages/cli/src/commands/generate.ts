@@ -124,10 +124,10 @@ class RouteTypesStep {
 
   /** Current manifest content (prints the diagnostics with file:line). */
   #generate(): string {
-    const { program, manifest, diagnostics, timings } = this.#extractor.run(this.#program)
+    const { program, manifest, diagnostics } = this.#extractor.run(this.#program)
     this.#program = program
     for (const { source, message } of diagnostics) log.warn(`${source}: ${message}`)
-    log.info(`Response types: ${manifest.routes.length} routes (program ${Math.round(timings.program)} ms, extract ${Math.round(timings.extract)} ms)`)
+    log.info(`Response types: ${manifest.routes.length} routes`)
     return this.#render(manifest)
   }
 

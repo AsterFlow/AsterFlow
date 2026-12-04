@@ -165,10 +165,10 @@ describe('onSend hook', () => {
     expect({ onResponse, onSend }).toEqual({ onResponse: 1, onSend: 2 })
   })
 
-  test('a stream body flows through onSend and can be read back with getOutgoing()', async () => {
+  test('a stream body flows through onSend and can be read back with serialize()', async () => {
     let streamed: unknown
     const app = new AsterFlow({ logger: new MemoryLogger() })
-      .use(Plugin.create({ name: 'inspect' }).on('onSend', ({ response }) => { streamed = response.getOutgoing().body }))
+      .use(Plugin.create({ name: 'inspect' }).on('onSend', ({ response }) => { streamed = response.serialize().body }))
       .controller(new Method({ path: '/stream' }).handler(({ response }) => response.stream(new Blob(['chunked'], { type: 'text/plain' }))))
     const url = await start(app)
 

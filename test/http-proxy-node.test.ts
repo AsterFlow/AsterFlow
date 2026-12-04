@@ -133,7 +133,7 @@ async function forwardEcho(init: Parameters<typeof fakeRequest>[1], options: Par
   const framed = init?.body === undefined ? init : { ...init, headers: { 'content-length': '1', ...init.headers } }
   const proxy = new HttpProxy({ target: upstreamUrl, transport: 'node', ...options }, silent)
   const response = await proxy.forward(fakeRequest('/echo', framed), new AsterResponse(), { rest: '/echo' })
-  const body = response.getOutgoing().body as AsyncIterable<Uint8Array>
+  const body = response.serialize().body as AsyncIterable<Uint8Array>
   const chunks: Buffer[] = []
   for await (const chunk of body) chunks.push(Buffer.from(chunk))
   return JSON.parse(Buffer.concat(chunks).toString()) as Echo
@@ -303,14 +303,14 @@ describe('node transport units', () => {
     const proxy = new HttpProxy({ target: upstreamUrl, transport: 'node' }, silent)
     const stream = new ReadableStream<Uint8Array>({ pull: (c) => c.error(new Error('boom')) })
     const response = await proxy.forward(fakeRequest('/echo', { method: 'POST', stream, headers: { 'transfer-encoding': 'chunked' } }), new AsterResponse(), { rest: '/echo' })
-    expect(response.getOutgoing().status).toBe(502)
+    expect(response.serialize().status).toBe(502)
   })
 
   test('connection refused is a 502 with the system reason', async () => {
     const proxy = new HttpProxy({ target: 'http://127.0.0.1:9', transport: 'node' }, silent)
     const response = await proxy.forward(fakeRequest('/x'), new AsterResponse(), { rest: '/x' })
-    expect(response.getOutgoing().status).toBe(502)
-    expect(JSON.stringify(response.getOutgoing().body)).toContain('ECONNREFUSED')
+    expect(response.serialize().status).toBe(502)
+    expect(JSON.stringify(response.serialize().body)).toContain('ECONNREFUSED')
   })
 
   test('client abort while waiting for headers answers 499', async () => {
@@ -318,14 +318,14 @@ describe('node transport units', () => {
     const controller = new AbortController()
     const pending = proxy.forward(fakeRequest('/slow-headers', { signal: controller.signal }), new AsterResponse(), { rest: '/slow-headers' })
     setTimeout(() => controller.abort(), 50)
-    expect((await pending).getOutgoing().status).toBe(499)
+    expect((await pending).serialize().status).toBe(499)
   })
 
   test('a throwing response hook releases the upstream body (both transports)', async () => {
     for (const transport of ['node', 'fetch'] as const) {
       const proxy = new HttpProxy({ target: upstreamUrl, transport, rewriteResponseHeaders: () => { throw new Error('hook') } }, silent)
       const response = await proxy.forward(fakeRequest('/echo'), new AsterResponse(), { rest: '/echo' })
-      expect(response.getOutgoing().status).toBe(502)
+      expect(response.serialize().status).toBe(502)
     }
   })
 })

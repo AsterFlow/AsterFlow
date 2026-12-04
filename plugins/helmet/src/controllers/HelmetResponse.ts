@@ -5,8 +5,8 @@ import { HelmetRuntime } from './HelmetRuntime'
 
 /**
  * Supplies the headers through the protected `defaultHeaders()` hook, used by the
- * single exit point of every response (`serialize()`, behind `toResponse`,
- * `toServerResponse` and `getOutgoing`). So 200, 404, 422, 500, short-circuits
+ * single exit point of every response (`serialize()`, behind `toResponse`
+ * and `toServerResponse`). So 200, 404, 422, 500, short-circuits
  * from other plugins and the adapter's 500 all get the headers, whatever the
  * plugin order. The pairs are precomputed by the policy: per request this only
  * returns a cached array (or, with a CSP nonce, joins the CSP template).

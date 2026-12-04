@@ -552,7 +552,7 @@ describe('compressionPlugin', () => {
   test('client aborts are not logged', async () => {
     const app = await listen(makeApp())
     const response = await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, '/gen', accept('gzip')), (r) => r)
-    const transform = response!.getOutgoing().body as Readable
+    const transform = response!.serialize().body as Readable
     transform.destroy()
     await new Promise((resolve) => setImmediate(resolve))
     expect(warn).not.toHaveBeenCalled()

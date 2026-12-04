@@ -398,8 +398,8 @@ describe('HttpProxy units', () => {
       const call = (path: string) => handler!({ request: fakeRequest(path), response: new AsterResponse(), router: undefined, context, logger: new QuietLogger() })
       const first = await call('/api/echo') as AsterResponse
       expect(first).toBeInstanceOf(AsterResponse)
-      expect(first.getOutgoing().status).toBe(200)
-      const echo = await new Response(first.getOutgoing().body as ReadableStream).json() as Echo
+      expect(first.serialize().status).toBe(200)
+      const echo = await new Response(first.serialize().body as ReadableStream).json() as Echo
       expect(echo.url).toBe('/echo')
       // Same context: the fallback router is cached and reused.
       expect(await call('/nothing')).toBeUndefined()
@@ -538,7 +538,7 @@ describe('HttpProxy units', () => {
 
   test('ProxyError.toResponse uses the standard error body', () => {
     const response = new ProxyError(504, ProxyErrorCodes.GATEWAY_TIMEOUT, 'late', { a: 1 }).toResponse(new AsterResponse())
-    const outgoing = response.getOutgoing()
+    const outgoing = response.serialize()
     expect(outgoing.status).toBe(504)
     expect(JSON.parse(outgoing.body as string)).toEqual({ error: 'HTTP_504', code: 'PROXY_GATEWAY_TIMEOUT', message: 'late', details: { a: 1 } })
     expect(new ClientAbort()).toMatchObject({ name: 'ClientAbort', message: 'Client disconnected' })
@@ -567,7 +567,7 @@ describe('HttpProxy.forward units', () => {
     const proxy = new HttpProxy({ target: upstreamUrl }, silent)
     const response = await proxy.forward(fakeRequest('/dup-cookies'), new AsterResponse(), { rest: '/dup-cookies' })
     expect(response.getHeaderLines('set-cookie')).toEqual(DUP_COOKIES)
-    await (response.getOutgoing().body as ReadableStream).cancel()
+    await (response.serialize().body as ReadableStream).cancel()
   })
 })
 
@@ -576,7 +576,7 @@ describe('client abort through request.signal', () => {
     const proxy = new HttpProxy({ target: upstreamUrl }, silent)
     const before = upstreamRequests
     const response = await proxy.forward(fakeRequest('/x', { signal: AbortSignal.abort() }), new AsterResponse(), { rest: '/x' })
-    expect(response.getOutgoing().status).toBe(499)
+    expect(response.serialize().status).toBe(499)
     expect(upstreamRequests).toBe(before)
   })
 
@@ -586,7 +586,7 @@ describe('client abort through request.signal', () => {
     const pending = proxy.forward(fakeRequest('/slow-headers', { signal: controller.signal }), new AsterResponse(), { rest: '/slow-headers' })
     await waitFor('slow-headers:arrived')
     controller.abort()
-    expect((await pending).getOutgoing().status).toBe(499)
+    expect((await pending).serialize().status).toBe(499)
     await waitFor('slow-headers:close')
   })
 })
@@ -1047,7 +1047,7 @@ describe('plugin through dispatch (fetch Request raw)', () => {
   test('getBody fallback is re-serialized as JSON', async () => {
     const { send } = await dispatchApp()
     const response = await send('/api/x')
-    const echo = JSON.parse(await new Response(response.getOutgoing().body as ReadableStream).text()) as Echo
+    const echo = JSON.parse(await new Response(response.serialize().body as ReadableStream).text()) as Echo
     expect(echo).toMatchObject({ method: 'POST', url: '/x', body: '{"a":1}' })
     expect(echo.headers['content-type']).toBe('application/json')
     expect(echo.headers['x-forwarded-for']).toBeUndefined()
@@ -1057,7 +1057,7 @@ describe('plugin through dispatch (fetch Request raw)', () => {
     const { send } = await dispatchApp()
     const before = upstreamRequests
     const aborted = await send('/api/x', AbortSignal.abort())
-    expect(aborted.getOutgoing().status).toBe(499)
+    expect(aborted.serialize().status).toBe(499)
     expect(upstreamRequests).toBe(before)
     expect(seenEvents.size).toBe(0)
     expect(logLines.some((line) => line.startsWith('debug:Proxy request aborted by the client'))).toBe(true)
@@ -1069,11 +1069,11 @@ describe('plugin through dispatch (fetch Request raw)', () => {
     const before = upstreamRequests
     for (const path of ['/api/../internal', '/api/%2e%2e/internal', '/api/%2E%2E/internal']) {
       const response = await send(path)
-      expect(response.getOutgoing().status).toBe(404)
+      expect(response.serialize().status).toBe(404)
     }
     expect(upstreamRequests).toBe(before)
     const inside = await send('/api/a/../b')
-    const echo = JSON.parse(await new Response(inside.getOutgoing().body as ReadableStream).text()) as Echo
+    const echo = JSON.parse(await new Response(inside.serialize().body as ReadableStream).text()) as Echo
     expect(echo.url).toBe('/b')
   })
 })

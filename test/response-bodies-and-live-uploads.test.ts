@@ -135,7 +135,7 @@ describe('AsterResponse body headers', () => {
 
     response.stream(parts('a', 'b'))
     expect(response.getHeader('Content-Length')).toBeUndefined()
-    expect(response.getOutgoing().headers.get('content-length')).toBeNull()
+    expect(response.serialize().headers.get('content-length')).toBeNull()
     expect(response.getHeader('Content-Type')).toBe('application/octet-stream')
   })
 
@@ -144,7 +144,7 @@ describe('AsterResponse body headers', () => {
     response.send('x')
     expect(response.getHeader('Content-Length')).toBeUndefined()
     expect(response.getHeader('Content-Type')).toBeUndefined()
-    expect(response.getOutgoing().headers.get('content-type')).toBe('text/plain')
+    expect(response.serialize().headers.get('content-type')).toBe('text/plain')
 
     const blob = new AsterResponse().stream(new Blob(['<p>'], { type: 'text/html' }))
     blob.json({ ok: true })
@@ -182,7 +182,7 @@ describe('AsterResponse body headers', () => {
   test('a binary body honours a lower-case content-type set by the user', () => {
     const response = new AsterResponse().send(new Uint8Array([1, 2]) as never)
     response.context.header['content-type'] = 'image/png'
-    expect(response.getOutgoing().headers.get('content-type')).toBe('image/png')
+    expect(response.serialize().headers.get('content-type')).toBe('image/png')
   })
 
   test('replaceBody() keeps status, headers and every cookie; drops the stale Content-Length', async () => {
@@ -193,7 +193,7 @@ describe('AsterResponse body headers', () => {
       .setCookie('b', '2')
       .stream(new Blob(['hello world']), { contentType: 'text/plain' })
 
-    const { body } = response.getOutgoing()
+    const { body } = response.serialize()
     const replaced = response.replaceBody(parts('compressed')).setHeader('Content-Encoding', 'gzip')
     expect(replaced as unknown).toBe(response)
     expect(body).toBeInstanceOf(Blob)

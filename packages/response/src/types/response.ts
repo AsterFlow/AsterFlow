@@ -59,7 +59,7 @@ export type OutgoingBody = string | Uint8Array | StreamBody | null
 /**
  * View of the response before the send (final status, headers and body, with the
  * `serialize()` mixins applied). Used by plugins that rewrite the body
- * (e.g. compression) from `AsterResponse.getOutgoing()`.
+ * (e.g. compression) from `AsterResponse.serialize()`.
  */
 export interface OutgoingResponse {
   /** Final HTTP status. */

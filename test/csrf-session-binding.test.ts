@@ -62,7 +62,7 @@ async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> 
         getPathname: () => path
       })
       const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
-      for (const line of response.getOutgoing().headers.getSetCookie()) {
+      for (const line of response.serialize().headers.getSetCookie()) {
         const [pair] = line.split(';')
         const at = pair!.indexOf('=')
         if (/Max-Age=0/i.test(line)) jar.delete(pair!.slice(0, at))
@@ -167,7 +167,7 @@ describe('double-submit mode with @asterflow/session', () => {
     const login = await send('GET', '/login', {})
     const { token, again } = login.body as unknown as { token: string, again: string }
     expect(again).toBe(token)
-    const headers = { cookie: login.getOutgoing().headers.getSetCookie()[0]!.split(';')[0]!, 'x-csrf-token': token }
+    const headers = { cookie: login.serialize().headers.getSetCookie()[0]!.split(';')[0]!, 'x-csrf-token': token }
     expect((await send('POST', '/submit', headers)).getStatus()).toBe(403)
     current = 'new'
     expect((await send('POST', '/submit', headers)).getStatus()).toBe(200)

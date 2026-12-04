@@ -97,8 +97,8 @@ describe('repeated header lines (appendHeader/appendCookie)', () => {
       .appendHeader('Vary', 'Accept')
     expect(response.getHeaderLines('SET-COOKIE')).toEqual(['sid=a; Path=/a', 'sid=b; Path=/b'])
     expect(response.getHeaderLines('x-none')).toEqual([])
-    expect(response.getOutgoing().headers.getSetCookie()).toEqual(['x=1', 'sid=a; Path=/a', 'sid=b; Path=/b'])
-    expect(response.getOutgoing().headers.get('vary')).toBe('Accept')
+    expect(response.serialize().headers.getSetCookie()).toEqual(['x=1', 'sid=a; Path=/a', 'sid=b; Path=/b'])
+    expect(response.serialize().headers.get('vary')).toBe('Accept')
   })
 
   test('removeHeader drops appended lines (any case) but keeps context.cookies', () => {
@@ -106,14 +106,14 @@ describe('repeated header lines (appendHeader/appendCookie)', () => {
     response.removeHeader('Set-Cookie')
     expect(response.getHeaderLines('set-cookie')).toEqual([])
     expect(response.getHeaderLines('vary')).toEqual(['Accept'])
-    expect(response.getOutgoing().headers.getSetCookie()).toEqual(['x=1'])
+    expect(response.serialize().headers.getSetCookie()).toEqual(['x=1'])
   })
 
   test('HEAD and 204 keep the appended lines without a body', () => {
-    const head = new AsterResponse().appendCookie('a=1').appendCookie('a=2; Path=/x').send('hello').asHead().getOutgoing()
+    const head = new AsterResponse().appendCookie('a=1').appendCookie('a=2; Path=/x').send('hello').asHead().serialize()
     expect(head.body).toBeNull()
     expect(head.headers.getSetCookie()).toEqual(['a=1', 'a=2; Path=/x'])
-    const empty = new AsterResponse().status(204).appendCookie('a=1').appendCookie('a=2').send(null as never).getOutgoing()
+    const empty = new AsterResponse().status(204).appendCookie('a=1').appendCookie('a=2').send(null as never).serialize()
     expect(empty.headers.getSetCookie()).toEqual(['a=1', 'a=2'])
   })
 

@@ -261,14 +261,14 @@ describe('Adapter fallbacks', () => {
     const printed: unknown[] = []
     console.error = (...args: unknown[]) => { printed.push(args[0]) }
     try {
-      expect(AdapterErrors.toResponse(new Error('x')).getOutgoing().status).toBe(500)
+      expect(AdapterErrors.toResponse(new Error('x')).serialize().status).toBe(500)
     } finally {
       console.error = original
     }
     expect(printed).toEqual(['Unhandled exception in adapter:'])
     const thrown = new AsterResponse().status(418)
     expect(AdapterErrors.toResponse(thrown)).toBe(thrown)
-    expect(AdapterErrors.missingHandler().getOutgoing().status).toBe(500)
+    expect(AdapterErrors.missingHandler().serialize().status).toBe(500)
     expect(AdapterErrors.bare().status).toBe(500)
   })
 

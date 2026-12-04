@@ -64,7 +64,7 @@ async function start(config: Partial<SessionConfig>, routes: Record<string, Hand
       getPathname: () => path
     })
     const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
-    const lines = response.getOutgoing().headers.getSetCookie()
+    const lines = response.serialize().headers.getSetCookie()
     return { status: response.getStatus(), body: response.body as unknown as Record<string, unknown>, lines, cookie: lines[0]?.split(';')[0] }
   }
 }

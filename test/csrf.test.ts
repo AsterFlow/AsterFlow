@@ -88,11 +88,11 @@ async function call(app: App, path: string, init?: Call) {
   return await app.driver.dispatch(makeRequest(app, path, init) as never, (r) => r) as AsterResponse
 }
 
-const statusOf = (response: AsterResponse) => response.getOutgoing().status
-const json = (response: AsterResponse) => JSON.parse(String(response.getOutgoing().body)) as Record<string, unknown>
+const statusOf = (response: AsterResponse) => response.serialize().status
+const json = (response: AsterResponse) => JSON.parse(String(response.serialize().body)) as Record<string, unknown>
 /** `'ok'` on 200, otherwise the stable error code. */
 const outcome = (response: AsterResponse) => statusOf(response) === 200 ? 'ok' : json(response).code
-const setCookies = (response: AsterResponse) => response.getOutgoing().headers.getSetCookie()
+const setCookies = (response: AsterResponse) => response.serialize().headers.getSetCookie()
 const cookieValue = (line: string) => decodeURIComponent(line.split(';')[0]!.split('=').slice(1).join('='))
 
 let logs: Record<'warn' | 'error' | 'debug', ReturnType<typeof spyOn>>

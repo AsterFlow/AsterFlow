@@ -449,14 +449,14 @@ describe('getMethod is upper-case on every adapter', () => {
 describe('response null-body statuses', () => {
   test('notModified, 204 and 205 have no body and no default Content-Type', async () => {
     expect(new AsterResponse().notModified().getStatus()).toBe(304)
-    const outgoing = new AsterResponse().status(204).send(undefined).getOutgoing()
+    const outgoing = new AsterResponse().status(204).send(undefined).serialize()
     expect(outgoing.body).toBeNull()
     expect(outgoing.headers.get('content-type')).toBeNull()
-    const custom = new AsterResponse().setHeader('Content-Type', 'text/html').status(205).send('x').getOutgoing()
+    const custom = new AsterResponse().setHeader('Content-Type', 'text/html').status(205).send('x').serialize()
     expect(custom.headers.get('content-type')).toBe('text/html')
     expect(custom.body).toBeNull()
     const stream = new AsterResponse().stream((async function * () { yield 'x' })())
-    expect(stream.status(304).getOutgoing().body).not.toBeNull()
+    expect(stream.status(304).serialize().body).not.toBeNull()
     expect(new AsterResponse().payloadTooLarge({ big: true }).getStatus()).toBe(413)
 
     for (const runtime of ['node', 'bun'] as const) {

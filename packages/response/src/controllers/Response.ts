@@ -7,7 +7,7 @@ import type { CookieOptions } from '../types/cookie'
 import type { ResponseClient, ToResponseOptions } from '../types/responseStream'
 import { FileBody } from './FileBody'
 import { ResponseStream } from './ResponseStream'
-import { OutgoingHeaders } from './OutgoingHeaders'
+import { Outgoing } from './Outgoing'
 
 /** Result of the base `defaultHeaders()`: no default headers. */
 const NO_DEFAULT_HEADERS: readonly DefaultHeader[] = Object.freeze([])
@@ -127,7 +127,7 @@ export class AsterResponse<
   /**
    * Marks the response as the response to a `HEAD` (RFC 9110 §9.3.2): the
    * headers (and the `Content-Length` the `GET` would have) stay, but
-   * `serialize()`/`getOutgoing()` return a `null` body on every transport
+   * `serialize()` returns a `null` body on every transport
    * (a streaming body is released without being read). The adapter calls this
    * after the `onSend` hooks, so plugins still see the original body.
    */
@@ -444,24 +444,19 @@ export class AsterResponse<
     return NO_DEFAULT_HEADERS
   }
 
-  /**
-   * Final status, headers and body before the send, with the
-   * `serialize()` mixins applied (CORS, cookies...). A streaming body goes out
-   * untouched (the same instance), for plugins that rewrite it (compression).
-   */
-  getOutgoing(): OutgoingResponse {
-    return this.serialize()
-  }
-
   /** `Content-Length` a `GET` would have; an encoded body has an unknown size. */
-  static #declareLength(outgoing: OutgoingResponse, body: string | Uint8Array): void {
-    if (OutgoingHeaders.has(outgoing, 'content-length') || OutgoingHeaders.has(outgoing, 'content-encoding')) return
-    OutgoingHeaders.set(outgoing, 'content-length', String(typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength))
+  static #declareLength(outgoing: Outgoing, body: string | Uint8Array): void {
+    if (outgoing.has('content-length') || outgoing.has('content-encoding')) return
+    outgoing.set('content-length', String(typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength))
   }
 
-  /** Headers and body ready for the transport (Web `Response` or `ServerResponse`). */
-  protected serialize(): OutgoingResponse {
-    const outgoing = this.serializeBody()
+  /**
+   * Final status, headers and body, as every transport sends them. Plugins read it, or wrap it
+   * with `Mixin.around('serialize')`; it runs again at the send. A streaming body is the same
+   * instance, unread.
+   */
+  serialize(): OutgoingResponse {
+    const outgoing = this.#compose()
     if (!this.headOnly || outgoing.body === null) return outgoing
     const { status, body } = outgoing
     if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
@@ -475,7 +470,7 @@ export class AsterResponse<
    * as a lowercase record (`Headers.set` semantics: a later casing replaces an
    * earlier one; `appendHeader()` lines are joined with `, `, except `Set-Cookie`).
    */
-  private serializeBody(): OutgoingResponse {
+  #compose(): Outgoing {
     const fields: Record<string, string> = Object.create(null)
     fields['content-type'] = 'text/plain'
     const header = this.context.header
@@ -516,7 +511,7 @@ export class AsterResponse<
       if (value === null) delete fields[name]
       else if (!(name in fields)) fields[name] = value
     }
-    return OutgoingHeaders.create(status, body, fields, cookies)
+    return new Outgoing(status, body, fields, cookies)
   }
 
   /**
@@ -534,13 +529,13 @@ export class AsterResponse<
   toResponse(options?: ToResponseOptions): globalThis.Response
   toResponse(options: ToResponseOptions, client: ResponseClient): globalThis.Response | Promise<globalThis.Response>
   toResponse(options: ToResponseOptions = {}, client?: ResponseClient): globalThis.Response | Promise<globalThis.Response> {
-    const outgoing = this.serialize()
+    const outgoing = Outgoing.from(this.serialize())
     const { status, body } = outgoing
     const isHead = this.headOnly || options.method?.toUpperCase() === 'HEAD'
     const isStream = ResponseStream.isStream(body)
-    if (!isHead && !isStream) return new globalThis.Response(body, { status, headers: OutgoingHeaders.toInit(outgoing) })
+    if (!isHead && !isStream) return new globalThis.Response(body, { status, headers: outgoing.web() })
     if (!isHead && isStream && !ResponseStream.isNullBodyStatus(status)) {
-      const respond = (web: ReadableStream<Uint8Array> | Blob) => new globalThis.Response(web, { status, headers: OutgoingHeaders.toInit(outgoing) })
+      const respond = (web: ReadableStream<Uint8Array> | Blob) => new globalThis.Response(web, { status, headers: outgoing.web() })
       const abort = { silentAbort: options.silentStreamAbort }
       return client
         ? ResponseStream.open(body, client, options.onStreamError, { ...abort, immediate: !ON_BUN && this.#isImmediate(outgoing) }).then(respond)
@@ -550,12 +545,12 @@ export class AsterResponse<
     // No body, with the `Content-Length` the GET would have (RFC 9110 §9.3.2).
     if (isStream) void ResponseStream.discard(body)
     else if (body !== null) AsterResponse.#declareLength(outgoing, body)
-    return new globalThis.Response(this.#hasUnknownLength(outgoing) ? AsterResponse.#emptyStream() : null, { status, headers: OutgoingHeaders.toInit(outgoing) })
+    return new globalThis.Response(this.#hasUnknownLength(outgoing) ? AsterResponse.#emptyStream() : null, { status, headers: outgoing.web() })
   }
 
   /** Whether the `GET` has a body whose size is not declared (a stream, an encoded body). */
-  #hasUnknownLength(outgoing: OutgoingResponse): boolean {
-    return this.body !== undefined && !ResponseStream.isNullBodyStatus(outgoing.status) && !OutgoingHeaders.has(outgoing, 'content-length')
+  #hasUnknownLength(outgoing: Outgoing): boolean {
+    return this.body !== undefined && !ResponseStream.isNullBodyStatus(outgoing.status) && !outgoing.has('content-length')
   }
 
   /** `Bun.serve` answers a `null` body with `Content-Length: 0`, which says that the resource is empty; a stream declares nothing. */
@@ -571,14 +566,14 @@ export class AsterResponse<
    * 500. After it, a failure or a client that left rejects with `ResponseStreamError`.
    */
   toServerResponse(output: ServerResponse): void | Promise<void> {
-    const outgoing = this.serialize()
+    const outgoing = Outgoing.from(this.serialize())
     const { status, body } = outgoing
     const writeHead = () => {
       // A Set-Cookie already set on the `ServerResponse` (e.g. an Express middleware `res.cookie()`) is kept before ours.
       const existing = output.getHeader?.('set-cookie')
       const previous = existing === undefined ? [] : Array.isArray(existing) ? existing : [String(existing)]
       // Plain record straight to `writeHead` (no `Headers` round trip unless a plugin read it).
-      output.writeHead(status, OutgoingHeaders.toNode(outgoing, previous))
+      output.writeHead(status, outgoing.node(previous))
     }
 
     if (!ResponseStream.isStream(body)) {
@@ -605,7 +600,7 @@ export class AsterResponse<
   }
 
   /** Whether the headers leave before the first chunk (`StreamOptions.immediate`). */
-  #isImmediate(outgoing: OutgoingResponse): boolean {
+  #isImmediate(outgoing: Outgoing): boolean {
     return this.#immediate ?? outgoing.headers.get('content-type')?.startsWith('text/event-stream') ?? false
   }
 

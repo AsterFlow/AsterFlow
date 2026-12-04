@@ -162,7 +162,7 @@ describe('header lines', () => {
     const response = new AsterResponse().setCookie('a', 'x').setCookie('b', 'y')
     response.setCookie('a', 'z', { httpOnly: true }).setCookie('a', 'w', { path: '/' })
     expect(response.context.cookies as Record<string, string>).toEqual({ b: 'y' })
-    expect(response.getOutgoing().headers.getSetCookie()).toEqual(['b=y', 'a=z; HttpOnly', 'a=w; Path=/'])
+    expect(response.serialize().headers.getSetCookie()).toEqual(['b=y', 'a=z; HttpOnly', 'a=w; Path=/'])
   })
 
   test.each(RUNTIMES)('%s: Set-Cookie lines reach the client separately', async (runtime) => {

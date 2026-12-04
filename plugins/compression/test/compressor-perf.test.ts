@@ -37,7 +37,7 @@ describe('compression performance paths', () => {
       expect([sync.mock.calls.length, async.mock.calls.length]).toEqual([1, 0])
       const big = TEXT.repeat(2)
       const response = await compress(compressor, big)
-      expect(zlib.gunzipSync(response.getOutgoing().body as Uint8Array).toString()).toBe(big)
+      expect(zlib.gunzipSync(response.serialize().body as Uint8Array).toString()).toBe(big)
       expect([sync.mock.calls.length, async.mock.calls.length]).toEqual([1, 1])
       await compress(new Compressor({ encodings: ['gzip'], syncThreshold: 0 }), TEXT)
       expect(async.mock.calls.length).toBe(2)
@@ -52,7 +52,7 @@ describe('compression performance paths', () => {
     try {
       const response = await compress(new Compressor(), TEXT, 'br')
       expect(response.getHeader('content-encoding')).toBeUndefined()
-      expect(response.getOutgoing().body).toBe(TEXT)
+      expect(response.serialize().body).toBe(TEXT)
     } finally {
       sync.mockRestore()
     }

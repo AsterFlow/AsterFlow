@@ -86,8 +86,6 @@ export interface RouteTypeExtractorResult<Program> {
   manifest: RouteTypeManifest
   /** Warnings (never throws). */
   diagnostics: TypegenDiagnostic[]
-  /** Times in ms (`program` = creation + checker, `extract` = discovery + schemas). */
-  timings: { program: number, extract: number }
 }
 
 /** Warning callback of the `SchemaWriter`. */

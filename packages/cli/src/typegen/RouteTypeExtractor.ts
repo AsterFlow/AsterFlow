@@ -2,7 +2,6 @@
 // `typescript` never enters the server runtime: only the CLI imports this module.
 import { createHash } from 'crypto'
 import { dirname, relative, resolve, sep } from 'path'
-import { performance } from 'perf_hooks'
 import ts from 'typescript'
 import { RoutePaths } from './RoutePaths'
 import { SchemaWriter } from './SchemaWriter'
@@ -37,16 +36,14 @@ export class RouteTypeExtractor {
 
   /** Creates (or reuses, with `oldProgram`) the Program and generates the manifest. Never throws on an invalid route. */
   run(oldProgram?: ts.Program): RouteTypeExtractorResult<ts.Program> {
-    const started = performance.now()
     const program = this.#createProgram(oldProgram)
     const checker = program.getTypeChecker()
-    const programTime = performance.now() - started
 
     const run = new ExtractionRun(checker, this.#root, this.#routesDir)
     const files = program.getSourceFiles().filter((file) => this.#isProjectFile(file))
     for (const file of files) run.visit(file)
     const manifest = run.manifest()
-    return { program, manifest, diagnostics: run.diagnostics, timings: { program: programTime, extract: performance.now() - started - programTime } }
+    return { program, manifest, diagnostics: run.diagnostics }
   }
 
   #createProgram(oldProgram?: ts.Program): ts.Program {
