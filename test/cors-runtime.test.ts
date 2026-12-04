@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
@@ -11,7 +9,7 @@ import { Method } from '../packages/router/src/index'
 import { corsPlugin } from '../plugins/cors/src/index'
 
 // Real servers (port 0) on each runtime: the final `onSend` covers the native send path
-// of Node, Express, Fastify and Bun, not only a simulated transport.
+// of Node and Bun, not only a simulated transport.
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -22,7 +20,7 @@ afterEach(async () => {
   for (const fn of cleanup.splice(0)) await fn()
 })
 
-/** App seen without its concrete runtime (the tests go through the four adapters). */
+/** App seen without its concrete runtime (the tests go through both adapters). */
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
@@ -43,22 +41,6 @@ const targets: Target[] = [
     driver: adapters.node,
     async listen(app) {
       await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'express',
-    driver: adapters.express,
-    async listen(app) {
-      await app.listen(express(), 0, '127.0.0.1')
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'fastify',
-    driver: adapters.fastify,
-    async listen(app) {
-      await app.listen(fastify(), { port: 0, host: '127.0.0.1' }, () => {})
       return httpUrl(app.driver.server as HttpServer)
     }
   },

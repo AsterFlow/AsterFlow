@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, test } from 'bun:test'
 import { connect } from 'node:net'
+import { PassThrough } from 'node:stream'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { BodyTooLargeError, createFastifyRequest } from '../packages/request/src/index'
+import { BodyTooLargeError, createNodeRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Method, RouteInspector } from '../packages/router/src/index'
-import type { FastifyRequest } from 'fastify'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -109,15 +109,17 @@ describe('BodyLimit.drain limits', () => {
   })
 })
 
-describe('structural Fastify per-call flag', () => {
+describe('Node per-call flag', () => {
+  const declared = () => createNodeRequest(Object.assign(new PassThrough(), { headers: { 'content-length': '50' }, url: '/', method: 'POST' }) as never)
+
   test('a declared Content-Length over getBody({ limit }) is perCall', async () => {
-    const request = createFastifyRequest({ headers: { 'content-length': '50' }, body: {}, url: '/', method: 'POST' } as unknown as FastifyRequest)
+    const request = declared()
     const err = await (request.getBody({ limit: 10 }) as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err) && err.perCall).toBe(true)
   })
 
   test('the app limit stays non per-call', async () => {
-    const request = createFastifyRequest({ headers: { 'content-length': '50' }, body: {}, url: '/', method: 'POST' } as unknown as FastifyRequest)
+    const request = declared()
     request.limits = { maxBodyBytes: 10 }
     const err = await (request.getBody() as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err)).toBe(true)

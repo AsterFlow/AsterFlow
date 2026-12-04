@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
@@ -23,16 +21,8 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
 })
 
-// Fastify sem parsers: o corpo chega cru ao AsterFlow (caminho de streaming/`ParsedBody`).
-function rawFastify() {
-  const instance = fastify()
-  instance.removeAllContentTypeParsers()
-  instance.addContentTypeParser('*', (_request, _payload, done) => done(null))
-  return instance
-}
-
 type Options = ConstructorParameters<typeof AsterFlow>[0]
-async function serve(runtime: 'node' | 'bun' | 'express' | 'fastify', build: (app: AsterFlow) => unknown, options: Options = {}): Promise<string> {
+async function serve(runtime: 'node' | 'bun', build: (app: AsterFlow) => unknown, options: Options = {}): Promise<string> {
   const base = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })
   const app = (build(base) ?? base) as unknown as App
   apps.push(app)
@@ -41,14 +31,12 @@ async function serve(runtime: 'node' | 'bun' | 'express' | 'fastify', build: (ap
     return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
   }
   if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(app.listen, app, [rawFastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 
 const forwarded = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'public.example' }
 
-for (const runtime of ['node', 'bun', 'express', 'fastify'] as const) {
+for (const runtime of ['node', 'bun'] as const) {
   describe(`${runtime}: AsterFlowOptions.trustProxy`, () => {
     const route = new Method({ path: '/origin', methods: ['get'] }).handler(({ request, response }) => {
       const override = request.getHeaders()['x-trust'] ?? null

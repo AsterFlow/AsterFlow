@@ -1,5 +1,3 @@
-import express from 'express'
-import fastify from 'fastify'
 import { connect } from 'node:net'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../../../core/src/index'
@@ -15,7 +13,7 @@ export interface MatrixRow {
 }
 
 /** Adapters of the matrix. */
-export type MatrixAdapter = 'bun' | 'node' | 'express' | 'fastify'
+export type MatrixAdapter = 'bun' | 'node'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -44,8 +42,7 @@ export class AdapterMatrix {
    */
   static async listen(name: MatrixAdapter): Promise<{ port: number, close: () => Promise<void> }> {
     const app = AdapterMatrix.#app(adapters[name])
-    const args = name === 'express' ? [express(), 0] : name === 'fastify' ? [fastify(), { port: 0 }] : [{ port: 0 }]
-    await Reflect.apply(app.listen, app, args)
+    await Reflect.apply(app.listen, app, [{ port: 0 }])
     const server = app.driver.server as unknown as { port?: number, address?: () => { port: number } }
     return { port: server.port ?? server.address!().port, close: () => app.close({ force: true }) }
   }
@@ -72,6 +69,7 @@ export class AdapterMatrix {
         jsonSuffix: await post('/echo', 'application/problem+json; charset=utf-8', '{"a":1}'),
         form: await post('/echo', 'application/x-www-form-urlencoded', 'a=1&b=2'),
         text: await post('/echo', 'text/plain', 'hello'),
+        badType: await post('/echo', ';;;', 'raw'),
         untyped: await post('/echo', undefined, 'raw'),
         malformed: await post('/echo', 'application/json', '{bad'),
         tooLarge: await post('/echo', 'text/plain', 'x'.repeat(1024 * 1024 + 1)),

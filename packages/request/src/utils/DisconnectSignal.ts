@@ -2,7 +2,7 @@ import type { ClosableInput, ClosableOutput } from '../types/disconnectSignal'
 
 /**
  * `AbortSignal` aborted when the client disconnects before the end of the response
- * (Node, Express and Fastify adapters; Bun uses the native `request.signal`).
+ * (Node adapter; Bun uses the native `request.signal`).
  *
  * Only meaningful before the end of the response: after it finishes, the signal no longer
  * aborts (on Bun, the native signal may abort after the send; ignore it there).

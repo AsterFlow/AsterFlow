@@ -137,7 +137,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @param plugin - The plugin builder.
    * @param config - Plugin config (required when the plugin declares required keys).
    * @returns The app, typed with the plugin extension.
-   * @throws {TypeError} When `plugin` is not a plugin (an Express middleware, a missing import).
+   * @throws {TypeError} When `plugin` is not a plugin (a plain function, a missing import).
    * @throws {MixinPhaseError} After `listen()`, even without mixins: the plugin context and hooks are prepared there.
    * @throws {PluginConfigError} When another plugin has the same name: `app.plugin()`,
    * `Mixin.context()` and `optionalDependency()` look plugins up by name.

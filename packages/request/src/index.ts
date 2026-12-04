@@ -5,8 +5,6 @@ export * from './types/runtime'
 export type { BodyErrorCode, BodyLimitOptions, DrainOptions } from './types/bodyLimit'
 export * from './adapters/node'
 export * from './adapters/bun'
-export * from './adapters/express'
-export * from './adapters/fastify'
 export { DEFAULT_MAX_BODY_BYTES } from './utils/BodyLimit'
 /** @internal Shared with the core. */
 export { checkBodySetting } from './utils/BodyLimit'

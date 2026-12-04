@@ -1,14 +1,10 @@
 import { Runtime, type Request } from '@asterflow/request'
 import type { AsterResponse} from '@asterflow/response'
 import type { Server as BunServer } from 'bun'
-import type { Express } from 'express'
 import type { IncomingMessage, Server as HttpServer } from 'http'
 import type { Duplex } from 'stream'
 import type { Adapter } from '../controllers/Adapter'
 import type { BunListenArgs } from './bun'
-import type { NodeRuntime } from './nodeServer'
-import type { ExpressListenArgs } from './express'
-import type { FastifyListenArgs } from './fastify'
 import type { NodeListenArgs } from './node'
 
 /**
@@ -22,17 +18,11 @@ export { Runtime }
 /** `listen()` arguments of each runtime. */
 export interface ListenParams {
   [Runtime.Bun]: BunListenArgs
-  [Runtime.Fastify]: FastifyListenArgs
-  [Runtime.Express]: [app: Express, ...args: ExpressListenArgs]
   [Runtime.Node]: NodeListenArgs
 }
 
 /** Union of adapters of any runtime. */
-export type AnyAdapter = 
-  | Adapter<Runtime.Bun>
-  | Adapter<Runtime.Express>
-  | Adapter<Runtime.Node>
-  | Adapter<Runtime.Fastify>
+export type AnyAdapter = Adapter<Runtime.Bun> | Adapter<Runtime.Node>
 
 /** Construction options of an `Adapter` for the runtime `Type`. */
 export type OptionsDriver<Type extends Runtime> = {
@@ -53,8 +43,6 @@ export type AdapterSettings<Type extends Runtime> = Partial<Pick<Adapter<Type>, 
 /** Native server of each runtime, exposed as `adapter.server` after `listen()`. */
 export interface ServerMap {
   [Runtime.Bun]: BunServer<unknown>
-  [Runtime.Express]: HttpServer
-  [Runtime.Fastify]: HttpServer
   [Runtime.Node]: HttpServer
 }
 
@@ -88,10 +76,10 @@ export interface ServerHandle<Type extends Runtime = Runtime> {
   stop(options: CloseOptions): Promise<void>
 }
 
-/** Upgrade request on Node, Express and Fastify (`'upgrade'` event of `http.Server`). */
-export interface NodeUpgradeContext<Type extends NodeRuntime = Runtime.Node> {
-  /** Runtime that received the upgrade. */
-  runtime: Type
+/** Upgrade request on Node (`'upgrade'` event of `http.Server`). */
+export interface NodeUpgradeContext {
+  /** Always `Runtime.Node`. */
+  runtime: Runtime.Node
   /** Created with `createNodeRequest` and the app's effective `Request` class (mixins). */
   request: Request<Runtime.Node>
   /** Raw HTTP request of the `'upgrade'` event. */
@@ -119,9 +107,7 @@ export interface BunUpgradeContext {
 /** Upgrade context of each runtime. */
 export interface UpgradeContextMap {
   [Runtime.Bun]: BunUpgradeContext
-  [Runtime.Express]: NodeUpgradeContext<Runtime.Express>
-  [Runtime.Fastify]: NodeUpgradeContext<Runtime.Fastify>
-  [Runtime.Node]: NodeUpgradeContext<Runtime.Node>
+  [Runtime.Node]: NodeUpgradeContext
 }
 
 /** Context of an upgrade request, discriminated by `runtime`. */

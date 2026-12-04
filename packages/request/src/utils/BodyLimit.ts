@@ -91,11 +91,5 @@ export const BodyLimit = {
   /** Reads the whole stream, honoring the limit. */
   async bytes(source: ReadableStream<Uint8Array>, limit: number, drain?: DrainOptions): Promise<Uint8Array> {
     return new Uint8Array(await new Response(BodyLimit.stream(source, limit, undefined, drain)).arrayBuffer())
-  },
-
-  /** Size in bytes of a `string` or binary body; `undefined` for an already parsed object. */
-  sizeOf(body: unknown): number | undefined {
-    if (typeof body === 'string') return Buffer.byteLength(body)
-    return body instanceof Uint8Array ? body.byteLength : undefined
   }
 }

@@ -1,11 +1,11 @@
 import type { IncomingHttpHeaders } from 'http'
 
-/** Normalization of the headers of an `IncomingMessage` (Node, Express, Fastify). */
+/** Normalization of the headers of an `IncomingMessage`. */
 export class HeaderMap {
   /** Node headers as `Record<string, string>`: arrays become `a, b` and `undefined` is dropped. */
   static flatten(headers: IncomingHttpHeaders): Record<string, string> {
     // `for...in` without intermediate arrays. Node already lowercases the names; the
-    // `toLowerCase()` stays for structural (Express/Fastify/mock) headers.
+    // `toLowerCase()` stays for structural (mock) headers.
     const flat: Record<string, string> = {}
     for (const key in headers) {
       const value = headers[key]

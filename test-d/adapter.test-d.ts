@@ -37,7 +37,5 @@ describe('Adapter types', () => {
   test('built-in adapters are runtime-specific', () => {
     expect(adapters.bun).type.toBe<Adapter<Runtime.Bun>>()
     expect(adapters.node).type.toBe<Adapter<Runtime.Node>>()
-    expect(adapters.express).type.toBe<Adapter<Runtime.Express>>()
-    expect(adapters.fastify).type.toBe<Adapter<Runtime.Fastify>>()
   })
 })

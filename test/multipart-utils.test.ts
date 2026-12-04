@@ -66,9 +66,8 @@ describe('config and errors', () => {
 })
 
 describe('resolveBody', () => {
-  test('resolves Node streams and nested raw streams', () => {
+  test('resolves Node streams', () => {
     expect(resolveBody(Readable.from(['x']))).not.toBeNull()
-    expect(resolveBody({ raw: Readable.from(['x']) })).not.toBeNull()
   })
 
   test('resolves Web Request bodies and null bodies', () => {
@@ -79,7 +78,7 @@ describe('resolveBody', () => {
   test('throws for unsupported values', () => {
     expect(() => resolveBody({})).toThrow()
     expect(() => resolveBody(null)).toThrow()
-    expect(() => resolveBody({ raw: {} })).toThrow()
+    expect(() => resolveBody({ raw: Readable.from(['x']) })).toThrow()
   })
 })
 

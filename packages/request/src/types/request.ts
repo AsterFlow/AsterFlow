@@ -1,7 +1,5 @@
 import type { Runtime } from './runtime'
 import type { Analyze } from 'url-ast'
-import type { Request as ERequest } from 'express'
-import type { FastifyRequest as FRequest } from 'fastify'
 import type { IncomingMessage } from 'http'
 import type { AsterRequest, Request as ExtendedRequest } from '../controllers/Request'
 
@@ -9,10 +7,6 @@ import type { AsterRequest, Request as ExtendedRequest } from '../controllers/Re
 export interface RequestType {
   /** Fetch API `Request` (Bun). */
   [Runtime.Bun]: Request,
-  /** Express `Request`. */
-  [Runtime.Express]: ERequest,
-  /** Fastify `FastifyRequest`. */
-  [Runtime.Fastify]: FRequest,
   /** Node `IncomingMessage`. */
   [Runtime.Node]: IncomingMessage
 }
@@ -41,14 +35,13 @@ export interface RequestAbstract {
   /**
    * Raw request body as a Web stream, without parsing. Optional: adapters
    * that cannot stream (or custom bases) omit it. `null` when the body was
-   * already consumed (by a framework parser) or there is nothing to read.
+   * already consumed or there is nothing to read.
    */
   getBodyStream?(): ReadableStream<Uint8Array> | null
 
   /**
    * Address of the connected peer (socket). Never reads `X-Forwarded-For`:
-   * trust-proxy policy belongs to plugins. Fastify returns `request.ip`,
-   * which honours Fastify's own `trustProxy` option.
+   * trust-proxy policy belongs to plugins.
    */
   getIp?(): string | undefined
 
@@ -67,16 +60,15 @@ export interface RequestAbstract {
 
   /**
    * Header lines exactly as received, as `[name, value]` pairs (names
-   * lower-cased), keeping duplicates separate. Optional: Node, Express and
-   * Fastify read `rawHeaders`; Fetch/Bun cannot (the `Headers` object already
+   * lower-cased), keeping duplicates separate. Optional: Node
+   * reads `rawHeaders`; Fetch/Bun cannot (the `Headers` object already
    * merged duplicates), so `AsterRequest.getRawHeaders()` falls back to `getHeaders()`.
    */
   getRawHeaders?(): Array<[string, string]>
 
   /**
    * Size in bytes of the body read by `getBody()`, once it settled
-   * (`undefined` before that, or when unknown, e.g. a JSON object already
-   * parsed by Express/Fastify). Optional: `AsterRequest.getBody({ maxBytes })`
+   * (`undefined` before that, or when unknown). Optional: `AsterRequest.getBody({ maxBytes })`
    * compares it against the per-call limit without re-reading the body.
    */
   getBodySize?(): number | undefined
@@ -153,7 +145,7 @@ export interface RequestLimits {
   readonly bodyTimeoutMs?: number | undefined
   /**
    * Bytes of an upload over the limit still read and discarded before it is cut.
-   * Default: 64 KiB on Node, Express and Fastify; 0 on Bun.
+   * Default: 64 KiB on Node; 0 on Bun.
    */
   readonly drainCap?: number | undefined
   /** Longest time (ms) of that discarding. Default: 1 s. */

@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { createReadStream } from 'fs'
 import { createServer, request as httpRequest, type IncomingMessage, type Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
@@ -93,22 +91,6 @@ const targets: Target[] = [
     driver: adapters.node,
     async listen(app) {
       await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'express',
-    driver: adapters.express,
-    async listen(app) {
-      await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'fastify',
-    driver: adapters.fastify,
-    async listen(app) {
-      await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
       return httpUrl(app.driver.server as HttpServer)
     }
   },
@@ -403,17 +385,20 @@ describe('streaming request bodies', () => {
 })
 
 describe('adapter lifecycle details', () => {
-  test('express: the user callback runs on success and receives the listen error', async () => {
-    const calls: Array<Error | undefined> = []
-    const app = makeApp(adapters.express)
-    await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1', (err?: Error) => calls.push(err)])
-    expect(calls).toEqual([undefined])
-    const port = ((app.driver.server as HttpServer).address() as AddressInfo).port
+  test.each(targets)('$name: the user callback runs on success and receives the listen error', async ({ driver }) => {
+    const listen = async (app: ReturnType<typeof makeApp>, port: number) => {
+      const calls: unknown[] = []
+      const failure = await Reflect.apply(app.listen, app, [{ port, host: '127.0.0.1', hostname: '127.0.0.1' }, (err: unknown) => calls.push(err)]).then(() => undefined, (err: unknown) => err)
+      return { calls, failure }
+    }
+    const app = makeApp(driver)
+    expect(await listen(app, 0)).toEqual({ calls: [null], failure: undefined })
+    const server = app.driver.server as unknown as { port?: number, address: () => AddressInfo }
 
-    const busy = makeApp(adapters.express)
-    const failures: Array<Error | undefined> = []
-    await expect(Reflect.apply(busy.listen, busy, [express(), port, '127.0.0.1', (err?: Error) => failures.push(err)])).rejects.toThrow()
-    expect(failures[0]).toBeInstanceOf(Error)
+    const busy = makeApp(driver)
+    const { calls, failure } = await listen(busy, server.port ?? server.address().port)
+    expect(failure).toBeInstanceOf(Error)
+    expect(calls).toEqual([failure])
     expect(busy.driver.server).toBeUndefined()
   })
 
@@ -429,19 +414,6 @@ describe('adapter lifecycle details', () => {
     const bunErrors: Array<Error | null> = []
     await expect(bun.listen({ port: 0 }, (err) => bunErrors.push(err))).rejects.toThrow('already listening')
     expect(bunErrors[0]?.message).toContain('already listening')
-
-    const fast = Object.create(adapters.fastify) as Adapter<Runtime.Fastify>
-    fast.handle = { server: createServer(), stop: async () => {} }
-    const fastErrors: Array<Error | null> = []
-    await expect(fast.listen(fastify(), {}, (err) => fastErrors.push(err))).rejects.toThrow('already listening')
-    expect(fastErrors[0]?.message).toContain('already listening')
-
-    const ex = Object.create(adapters.express) as Adapter<Runtime.Express>
-    ex.handle = { server: createServer(), stop: async () => {} }
-    await expect(Promise.resolve(ex.listen(express(), 0))).rejects.toThrow('already listening')
-    const exErrors: Array<Error | undefined> = []
-    await expect(Promise.resolve(ex.listen(express(), 0, (err?: Error) => exErrors.push(err)))).rejects.toThrow()
-    expect(exErrors[0]).toBeInstanceOf(Error)
   })
 
   test('Adapter.close(): a failing stop keeps the handle so close can be retried', async () => {
@@ -503,15 +475,15 @@ describe('adapter lifecycle details', () => {
   })
 })
 
-describe.each(targets.filter(({ name }) => name === 'bun' || name === 'fastify'))('bare 500 on $name', (target) => {
+describe('bare 500 on bun', () => {
   test('a response class whose transport always throws ends as an empty 500', async () => {
     const logger = new MemoryLogger()
-    const app = makeApp(target.driver, logger)
+    const app = makeApp(adapters.bun, logger)
       .use(Plugin.create({ name: 'broken-transport' }).mixin(
         Mixin.into(AsterResponse).overwrite('toResponse', function () { throw new Error('transport broken') })
       ))
       .controller(new Method({ path: '/ok' }).handler(({ response }) => response.success({ ok: true })))
-    const url = await target.listen(app as unknown as LooseApp)
+    const url = await targets[1]!.listen(app as unknown as LooseApp)
 
     const sent = await fetch(`${url}/ok`)
     expect(sent.status).toBe(500)
@@ -526,7 +498,7 @@ describe('bun upgrade without a websocket handler', () => {
     const app = makeApp(adapters.bun, logger)
       .controller(new Method({ path: '/socket' }).handler(({ response }) => response.status(426).send('Upgrade Required')))
     app.driver.onUpgrade(() => true)
-    const url = await targets[3]!.listen(app as unknown as LooseApp)
+    const url = await targets[1]!.listen(app as unknown as LooseApp)
     const { port } = new URL(url)
 
     const raw = await new Promise<string>((resolve, reject) => {

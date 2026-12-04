@@ -89,8 +89,8 @@ export interface StreamOptions {
   /**
    * Sends the headers without waiting for the first chunk, for a stream that may stay idle. A
    * source that fails before its first chunk then cuts the connection instead of answering 500.
-   * Default: `true` for `text/event-stream`, else `false`. `Bun.serve`, and Fastify running
-   * on Bun, always send the headers with the first chunk.
+   * Default: `true` for `text/event-stream`, else `false`. `Bun.serve` always sends the
+   * headers with the first chunk.
    */
   immediate?: boolean
 }

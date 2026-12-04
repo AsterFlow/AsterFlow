@@ -173,7 +173,7 @@ export const PLUGIN_SPECS: readonly PluginSpec[] = [
     description: 'WebSocket routes with `.ws()`: typed params/messages, rooms and broadcast.',
     order: 65,
     options: () => '',
-    notes: ['Needs an adapter with HTTP upgrade support (bun, node, express, fastify). Restrict browser origins with `origins`.'],
+    notes: ['Restrict browser origins with `origins`.'],
     usageNote: 'Declare sockets with new Method().type(Method.GET).ws({ open, message, close }); broadcast with app.websocket.',
     examples: [EXAMPLES.wsEcho]
   }),

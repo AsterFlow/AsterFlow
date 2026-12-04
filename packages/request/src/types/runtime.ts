@@ -4,7 +4,5 @@
  */
 export enum Runtime {
   Bun = 'bun',
-  Express = 'express',
-  Node = 'node',
-  Fastify = 'fastify',
+  Node = 'node'
 }

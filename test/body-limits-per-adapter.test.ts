@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
-import express from 'express'
-import fastify, { type FastifyInstance } from 'fastify'
 import { IncomingMessage, request as httpRequest, ServerResponse, type IncomingHttpHeaders, type Server as HttpServer } from 'http'
 import { Socket, type AddressInfo } from 'net'
 import { PassThrough } from 'stream'
@@ -9,8 +7,6 @@ import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createExpressRequest } from '../packages/request/src/adapters/express'
-import { createFastifyRequest } from '../packages/request/src/adapters/fastify'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { BodyTooLargeError } from '../packages/request/src/controllers/BodyReadError'
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
@@ -42,25 +38,15 @@ function makeApp(driver: AnyAdapter, maxBodyBytes?: number) {
   return new AsterFlow({ driver, logger: new MemoryLogger(), maxBodyBytes })
 }
 
-async function listen(app: unknown, runtime: 'node' | 'express' | 'fastify' | 'bun', server?: unknown): Promise<string> {
+async function listen(app: unknown, runtime: 'node' | 'bun'): Promise<string> {
   const target = app as App
   apps.push(target)
   if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(target.listen, target, [server ?? express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(target.listen, target, [server ?? fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
     return (target.driver.server as unknown as Bun.Server<unknown>).url.origin
   }
   return httpUrl(target)
-}
-
-/** Fastify without a body parser: the payload reaches AsterFlow raw. */
-function bareFastify(): FastifyInstance {
-  const server = fastify()
-  server.removeAllContentTypeParsers()
-  server.addContentTypeParser('*', (_req, _payload, done) => done(null))
-  return server
 }
 
 /** Raw HTTP request: `chunks` without Content-Length becomes chunked; asynchronous write (large bodies). */
@@ -97,9 +83,9 @@ const schemaRoute = () => new Method({ path: '/echo', methods: ['post'] })
   .handler(({ response, schema }) => response.success(schema))
 
 describe('HEAD Content-Length on every adapter', () => {
-  test.each(['express', 'fastify'] as const)('%s: HEAD has the GET length and no body', async (runtime) => {
-    const app = makeApp(adapters[runtime]).controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
-    const url = await listen(app, runtime)
+  test('node: HEAD has the GET length and no body', async () => {
+    const app = makeApp(adapters.node).controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
+    const url = await listen(app, 'node')
     const head = await raw(`${url}/item`, { method: 'HEAD' })
     expect(head.status).toBe(200)
     expect(head.headers['content-length']).toBe('11')
@@ -145,10 +131,10 @@ describe('HEAD Content-Length on every adapter', () => {
   })
 })
 
-describe('maxBodyBytes on Express and Fastify getBody()', () => {
-  test('express without a body parser: 413 for declared and chunked, ok at the limit', async () => {
-    const app = makeApp(adapters.express, 16).controller(schemaRoute())
-    const url = await listen(app, 'express')
+describe('maxBodyBytes on Node getBody()', () => {
+  test('413 for declared and chunked, ok at the limit', async () => {
+    const app = makeApp(adapters.node, 16).controller(schemaRoute())
+    const url = await listen(app, 'node')
     const json = { 'content-type': 'application/json' }
     const ok = await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234567"}'] })
     expect(ok.status).toBe(200)
@@ -161,70 +147,21 @@ describe('maxBodyBytes on Express and Fastify getBody()', () => {
     expect(declared.status).toBe(413)
   })
 
-  test('express with a parser: string bodies and Content-Length are checked', async () => {
-    const server = express()
-    server.use(express.text({ type: 'text/plain' }))
-    const app = makeApp(adapters.express, 8)
-      .controller(new Method({ path: '/text', methods: ['post'] }).handler(async ({ request, response }) => response.success(String(await request.getBody()))))
-    const url = await listen(app, 'express', server)
-    expect((await raw(`${url}/text`, { method: 'POST', headers: { 'content-type': 'text/plain' }, chunks: ['1234'] })).body).toBe('1234')
-    // Chunked (no Content-Length) already parsed as a string: measured in bytes.
-    expect((await raw(`${url}/text`, { method: 'POST', headers: { 'content-type': 'text/plain' }, chunks: ['12345', '67890'] })).status).toBe(413)
-  })
-
-  test('fastify without a body parser: 413 for chunked bodies', async () => {
-    const app = makeApp(adapters.fastify, 16).controller(schemaRoute())
-    const url = await listen(app, 'fastify', bareFastify())
-    const json = { 'content-type': 'application/json' }
-    expect((await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234567"}'] })).status).toBe(200)
-    const chunked = await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234', '5678901234567890"}'] })
-    expect(chunked.status).toBe(413)
-    expect(JSON.parse(chunked.body)).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' })
-  })
-
-  test('fastify with its parser: maxBodyBytes becomes the route bodyLimit (413 before buffering)', async () => {
-    const app = makeApp(adapters.fastify, 16).controller(schemaRoute())
-    const url = await listen(app, 'fastify')
-    const json = { 'content-type': 'application/json' }
-    expect((await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234567"}'] })).status).toBe(200)
-    expect((await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234', '5678901234567890"}'] })).status).toBe(413)
-  })
-
-  test('structural requests give their parsed body, or {}', async () => {
-    const message = fakeMessage()
-    const express = createExpressRequest({ body: undefined, headers: {}, socket: undefined, method: 'get', url: '/' } as never)
-    expect(await express.getBody()).toEqual({})
-    const fast = createFastifyRequest({ body: { a: 1 }, headers: {}, raw: message, method: 'post', url: '/' } as never)
-    expect(await fast.getBody()).toEqual({ a: 1 })
-    const noRaw = createFastifyRequest({ body: undefined, headers: {}, method: 'get', url: '/' } as never)
-    expect(await noRaw.getBody()).toEqual({})
-    expect(noRaw.getBodyStream()).toBeNull()
+  test('a structural request without a stream has no body', async () => {
+    const request = createNodeRequest({ headers: {}, socket: undefined, method: 'get', url: '/' } as never)
+    expect(await request.getBody()).toEqual({})
+    expect(request.getBodyStream()).toBeNull()
   })
 })
 
-describe('express and fastify bodies', () => {
-  const request = (message: IncomingMessage, fields: { body?: unknown, rawBody?: unknown } = {}) => {
-    const created = createExpressRequest(Object.assign(message, { body: undefined, ...fields }) as never)
+describe('Node bodies', () => {
+  const request = (message: IncomingMessage) => {
+    const created = createNodeRequest(message)
     created.limits = { maxBodyBytes: 10 }
     return created
   }
 
-  test('a body parsed by the framework is used as it is, checked by what is known of its size', async () => {
-    const parsed = request(fakeMessage({ 'content-length': '5' }), { body: { a: 1 } })
-    expect(await parsed.getBody()).toEqual({ a: 1 })
-    await expect(request(fakeMessage(), { body: { a: 1 }, rawBody: Buffer.alloc(20) }).getBody()).rejects.toBeInstanceOf(BodyTooLargeError)
-    await expect(request(fakeMessage({ 'content-length': '11' }), { body: { a: 1 } }).getBody()).rejects.toBeInstanceOf(BodyTooLargeError)
-  })
-
-  test('a JSON null parsed by the framework stays null', async () => {
-    const ended = fakeMessage()
-    ;(ended as unknown as PassThrough).resume()
-    ;(ended as unknown as PassThrough).end('null')
-    await new Promise((resolve) => ended.once('end', resolve))
-    expect(await request(ended, { body: null }).getBody()).toBeNull()
-  })
-
-  test('without a parser the body is read once, parsed by Content-Type and replayed', async () => {
+  test('the body is read once, parsed by Content-Type and replayed', async () => {
     const message = fakeMessage({ 'content-type': 'application/x-www-form-urlencoded' })
     const form = request(message)
     const first = form.getBody()

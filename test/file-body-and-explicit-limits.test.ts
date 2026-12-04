@@ -3,7 +3,7 @@ import { writeFileSync } from 'fs'
 import { join } from 'path'
 import { createServer } from 'http'
 import { PassThrough } from 'stream'
-import { AsterRequest, BodyTooLargeError, createBunRequest, createExpressRequest, createNodeRequest, type RequestAbstract } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError, createBunRequest, createNodeRequest, type RequestAbstract } from '../packages/request/src/index'
 import { AsterResponse, FileBody, ResponseStream } from '../packages/response/src/index'
 import { tempDir } from './helpers/temp-dir'
 
@@ -59,7 +59,7 @@ describe('per-call limit is passed explicitly to the base', () => {
   })
 
   test('declared Content-Length and size-checked rejections carry perCall; the global limit does not', async () => {
-    const declared = createExpressRequest({ headers: { 'content-length': '10' }, body: 'x'.repeat(10), url: '/', method: 'POST' } as never)
+    const declared = createNodeRequest({ headers: { 'content-length': '10' }, url: '/', method: 'POST' } as never)
     const e1 = await (declared.getBody({ maxBytes: 3 }) as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(e1) && e1.perCall).toBe(true)
     const sized = new AsterRequest(undefined as never, base(async () => 'abcdef', () => 6))

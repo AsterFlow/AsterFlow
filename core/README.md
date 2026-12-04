@@ -130,7 +130,7 @@ Every adapter parses the body by its `Content-Type`, with the same result: JSON 
 
 The handler does not run in any of these cases, except on a `rawBody` route: there it is the handler that reads, and the same answer is sent when the read fails.
 
-- **`maxBodyBytes`** - `new AsterFlow({ maxBodyBytes: 10 * 1024 * 1024 })` raises it and `Infinity` turns it off. Anything that is not a number from 0 (`NaN` from a missing variable, `'1mb'`) throws in the constructor, like the values of `body`. It applies to `getBody()` and `getBodyStream()`. On Express, a body that your own `express.json()` already parsed is only checked by its `Content-Length`: set the parser's `limit` too.
+- **`maxBodyBytes`** - `new AsterFlow({ maxBodyBytes: 10 * 1024 * 1024 })` raises it and `Infinity` turns it off. Anything that is not a number from 0 (`NaN` from a missing variable, `'1mb'`) throws in the constructor, like the values of `body`. It applies to `getBody()` and `getBodyStream()`.
 - **`body`** (`{ drainCap?, drainTimeoutMs?, timeoutMs? }`) - how much of a refused upload is read and discarded before the connection closes, and how long a body may take to arrive.
 - **`trustProxy`** - default of `request.getOrigin()` for trusting `Forwarded` (RFC 7239) and `X-Forwarded-Proto`/`X-Forwarded-Host`. Only enable it behind a proxy that rewrites those headers; `getOrigin({ trustProxy })` on the call wins.
 
@@ -199,7 +199,7 @@ app.controller(new Method({ path: '/users' }).type('post').schema(schema).handle
 
 ## 🔗 Related Packages
 
-- [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter) - supplies the `driver` (Bun, Node, Express, Fastify) that `.listen()` delegates to
+- [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter) - supplies the `driver` (Bun, Node) that `.listen()` delegates to
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `Method`/`Router`/`Middleware` classes registered by `.controller()` and `.middleware()`
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - plugin instances and types consumed by `.use()`
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - `AsterResponse` is what every request handler works with and returns

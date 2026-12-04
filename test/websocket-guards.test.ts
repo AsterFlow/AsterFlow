@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
-import express from 'express'
-import fastify from 'fastify'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
@@ -60,8 +58,6 @@ const status = (answer: string) => Number(answer.slice(9, 12))
 
 const targets: Array<{ name: string, driver: AnyAdapter, args: () => unknown[] }> = [
   { name: 'node', driver: adapters.node, args: () => [{ port: 0, host: '127.0.0.1' }] },
-  { name: 'express', driver: adapters.express, args: () => [express(), 0, '127.0.0.1'] },
-  { name: 'fastify', driver: adapters.fastify, args: () => [fastify(), { port: 0, host: '127.0.0.1' }, () => {}] },
   { name: 'bun', driver: adapters.bun, args: () => [{ port: 0, hostname: '127.0.0.1' }] }
 ]
 

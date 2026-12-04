@@ -9,7 +9,7 @@ export class ProjectDocs {
 
   /** @param packageManager - The commands of the README are written for it. */
   render(name: string, plan: ProjectPlan, packageManager: PackageManager = 'bun'): string {
-    const onNode = plan.adapter.runCommand === 'node'
+    const onNode = plan.adapter.id === 'node'
     const commands = [
       ['dev', onNode ? 'development on Node.js, restarts on changes' : 'development (Bun runs the TypeScript sources)'],
       ['build', 'bundle to dist/'],

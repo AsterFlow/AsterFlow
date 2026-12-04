@@ -1,11 +1,7 @@
 import type { IncomingMessage } from 'node:http'
-import type { Request as ExpressRequest } from 'express'
-import type { FastifyRequest } from 'fastify'
 import {
   AsterRequest,
   createBunRequest,
-  createExpressRequest,
-  createFastifyRequest,
   createNodeRequest,
   type Request,
   type RequestAbstract,
@@ -15,8 +11,6 @@ import { describe, expect, test } from 'tstyche'
 
 declare const nodeRaw: IncomingMessage
 declare const bunRaw: globalThis.Request
-declare const expressRaw: ExpressRequest
-declare const fastifyRaw: FastifyRequest
 declare const base: RequestAbstract
 
 describe('AsterRequest', () => {
@@ -43,7 +37,5 @@ describe('adapter factories', () => {
   test('return the adapter-specific request type', () => {
     expect(createBunRequest(bunRaw)).type.toBeAssignableTo<AsterRequest<Runtime.Bun>>()
     expect(createNodeRequest(nodeRaw)).type.toBeAssignableTo<AsterRequest<Runtime.Node>>()
-    expect(createExpressRequest(expressRaw)).type.toBeAssignableTo<AsterRequest<Runtime.Express>>()
-    expect(createFastifyRequest(fastifyRaw)).type.toBeAssignableTo<AsterRequest<Runtime.Fastify>>()
   })
 })

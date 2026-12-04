@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import createFastify from 'fastify'
+import type { AddressInfo } from 'node:net'
 import { Readable } from 'node:stream'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import fastify from '../packages/adapter/src/adapters/fastify'
+import node from '../packages/adapter/src/adapters/node'
 import { Runtime } from '../packages/adapter/src/types/adapter'
 import { AdapterErrors } from '../packages/adapter/src/utils/errorHandler'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
@@ -117,30 +117,13 @@ describe('Adapter.dispatch', () => {
   })
 })
 
-describe('AdapterErrors.fromFramework', () => {
-  test('keeps a 4xx in the official format, without the framework message', () => {
-    const limit = AdapterErrors.fromFramework(Object.assign(new Error('secret'), { statusCode: 413 }))
-    expect([limit.getStatus(), limit.body]).toEqual([413, { error: 'PAYLOAD_TOO_LARGE', code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' }])
-    const media = AdapterErrors.fromFramework({ status: 415 })
-    expect([media.getStatus(), media.body]).toEqual([415, expect.objectContaining({ code: 'UNSUPPORTED_MEDIA_TYPE' })])
-  })
-
-  test('anything else is the standard 500, and an AsterResponse passes through', () => {
-    const response = new AsterResponse().success('ok')
-    expect(AdapterErrors.fromFramework(response)).toBe(response)
-    for (const thrown of ['boom', null, new Error('boom'), { status: 200 }]) expect(AdapterErrors.fromFramework(thrown).getStatus()).toBe(500)
-  })
-})
-
-describe('fastify adapter', () => {
+describe('node adapter', () => {
   test('answers 500 without an onRequest handler', async () => {
-    const adapter: typeof fastify = Object.create(fastify)
-    adapter.onRequest = undefined
-    const instance = createFastify()
-    await adapter.listen(instance, { port: 0 })
-    const response = await instance.inject('/')
-    expect(response.statusCode).toBe(500)
-    expect(response.json()).toEqual(expect.objectContaining({ code: 'INTERNAL_ERROR' }))
+    const adapter = node.clone({})
+    await adapter.listen({ port: 0, host: '127.0.0.1' })
+    const response = await fetch(`http://127.0.0.1:${(adapter.server!.address() as AddressInfo).port}/`)
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual(expect.objectContaining({ code: 'INTERNAL_ERROR' }))
     await adapter.close({ force: true })
   })
 })

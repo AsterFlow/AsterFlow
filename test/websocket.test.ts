@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { WebSocketTestHelpers } from './websocket-helpers'
-import express from 'express'
-import fastify from 'fastify'
 import { IncomingMessage, Server as HttpServerClass, type Server as HttpServer } from 'http'
 import { EventEmitter } from 'events'
 import { c } from 'kfg'
@@ -176,18 +174,6 @@ function routes() {
   ]
 }
 
-interface NodeTarget {
-  name: string
-  driver: AnyAdapter
-  listen(app: LooseApp): Promise<void>
-}
-
-const nodeTargets: NodeTarget[] = [
-  { name: 'node', driver: adapters.node, listen: (app) => app.listen({ port: 0, host: '127.0.0.1' }) },
-  { name: 'express', driver: adapters.express, listen: (app) => listenWith(app, express(), 0, '127.0.0.1') },
-  { name: 'fastify', driver: adapters.fastify, listen: (app) => listenWith(app, fastify(), { port: 0, host: '127.0.0.1' }, () => {}) }
-]
-
 function makeApp(driver: AnyAdapter, config: Partial<WebSocketConfig> = {}, logger = new MemoryLogger()) {
   const app = new AsterFlow({ driver: driver as Adapter<Runtime.Node>, logger }).use(websocketPlugin, config)
   for (const route of routes()) app.controller(route)
@@ -195,15 +181,13 @@ function makeApp(driver: AnyAdapter, config: Partial<WebSocketConfig> = {}, logg
   return app
 }
 type LooseApp = ReturnType<typeof makeApp>
-/** `listen` with each target's adapter arguments (express/fastify receive the framework instance). */
-const listenWith = (app: LooseApp, ...args: unknown[]) => Reflect.apply(app.listen, app, args) as Promise<void>
 
 const portOf = (app: LooseApp) => ((app.driver.server as HttpServer).address() as AddressInfo).port
 
-describe.each(nodeTargets)('websocket on $name', (target) => {
+describe('websocket on node', () => {
   test('open sees params, headers and upgrade data; JSON echo round trip with zod', async () => {
-    const app = makeApp(target.driver)
-    await target.listen(app)
+    const app = makeApp(adapters.node)
+    await app.listen({ port: 0, host: '127.0.0.1' })
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/chat/lobby`, { headers: { 'x-test': 'yes', 'x-user': 'ana' } })
     expect(JSON.parse((await client.next())[0]!)).toEqual({ hello: 'lobby', user: 'ana', test: 'yes', id: 'string' })
     client.send(JSON.stringify({ text: 'hi' }))
@@ -216,8 +200,8 @@ describe.each(nodeTargets)('websocket on $name', (target) => {
   })
 
   test('handshake errors and plain HTTP', async () => {
-    const app = makeApp(target.driver)
-    await target.listen(app)
+    const app = makeApp(adapters.node)
+    await app.listen({ port: 0, host: '127.0.0.1' })
     const port = portOf(app)
 
     const version = await raw(port, handshake('/chat/a', { 'Sec-WebSocket-Version': '8' }))
@@ -243,8 +227,8 @@ describe.each(nodeTargets)('websocket on $name', (target) => {
   })
 
   test('typed path params: a valid id opens with a number; an invalid id gets 400 at the handshake', async () => {
-    const app = makeApp(target.driver)
-    await target.listen(app)
+    const app = makeApp(adapters.node)
+    await app.listen({ port: 0, host: '127.0.0.1' })
     const port = portOf(app)
     const client = new Client(`ws://127.0.0.1:${port}/n/5?q=1`)
     expect(JSON.parse((await client.next())[0]!)).toEqual({ id: 5, type: 'number' })
@@ -258,8 +242,8 @@ describe.each(nodeTargets)('websocket on $name', (target) => {
   })
 
   test('unknown paths and routes without .ws() are not hijacked; non-GET upgrades get 400', async () => {
-    const app = makeApp(target.driver)
-    await target.listen(app)
+    const app = makeApp(adapters.node)
+    await app.listen({ port: 0, host: '127.0.0.1' })
     const port = portOf(app)
     // No handler takes over the upgrade: today the core answers 426 (Bun gives 404).
     // Accepts both so it does not break when the core starts answering 404.

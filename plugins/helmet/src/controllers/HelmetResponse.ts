@@ -37,8 +37,8 @@ export class HelmetResponse extends Mixin.of(AsterResponse) {
   }
 
   /**
-   * Express sets `X-Powered-By` with `res.setHeader` before the handler, and
-   * Node's `writeHead` merges those headers: remove it from the raw `ServerResponse`.
+   * `X-Powered-By` may already be on a `ServerResponse` that the app did not create, and
+   * Node's `writeHead` merges those headers: remove it there too.
    */
   @Mixin.inject('toServerResponse', 'before')
   helmetRemovePoweredBy(info: CallbackInfo<[ServerResponse]>): void {

@@ -21,11 +21,11 @@ const EXPECTED = {
   'upload chunked-too-large': TOO_LARGE
 }
 
-function check(name: string, result: FailureResult, runtime: 'bun' | 'node' = 'bun'): void {
+function check(name: string, result: FailureResult): void {
   expect(result.rows).toEqual(EXPECTED)
   expect(result.released).toBe(true)
-  // `Bun.serve`, and Fastify running on Bun, send the headers with the first chunk: the failure is still a 500.
-  const waits = name === 'bun' || (name === 'fastify' && runtime === 'bun')
+  // `Bun.serve` sends the headers with the first chunk: the failure is still a 500.
+  const waits = name === 'bun'
   expect(result.idleEvents).toBe(waits ? 'waiting' : 200)
   expect(result.failedEvents).toEqual(waits ? FAILED as never : { status: 200, body: '', cut: true })
   expect(result.logged.filter((message) => message.startsWith('A stream chunk must be text or bytes, received'))).toEqual([
@@ -33,13 +33,13 @@ function check(name: string, result: FailureResult, runtime: 'bun' | 'node' = 'b
   ])
 }
 
-for (const name of ['bun', 'node', 'express', 'fastify'] as const) {
+for (const name of ['bun', 'node'] as const) {
   test(`${name}: failing streams and uploads over the limit get the same answer`, async () => {
     check(name, await StreamFailures.run(name))
   })
 }
 
-for (const [runtime, names] of [['bun', ['bun', 'node', 'express', 'fastify']], ['node', ['node', 'express', 'fastify']]] as const) {
+for (const [runtime, names] of [['bun', ['bun', 'node']], ['node', ['node']]] as const) {
   describe.skipIf(runtime === 'node' && NodeProbe.skip)(`in production, bundled, on ${runtime}`, () => {
     let results: Record<string, FailureResult>
     beforeAll(async () => {
@@ -49,7 +49,7 @@ for (const [runtime, names] of [['bun', ['bun', 'node', 'express', 'fastify']], 
 
     for (const name of names) {
       test(`${name}: the same answers, without the message of the error`, () => {
-        check(name, results[name]!, runtime)
+        check(name, results[name]!)
         expect(JSON.stringify(results[name]!.rows)).not.toContain(SECRET)
         expect(JSON.stringify(results[name]!.rows)).not.toContain('reason')
       })

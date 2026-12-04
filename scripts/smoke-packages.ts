@@ -67,7 +67,7 @@ try {
   const libraries = workspace.packages.filter(({ manifest }) => !isCommandOnly(manifest)).map(({ name }) => name)
   writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'smoke', private: true, type: 'module' }))
   const { devDependencies } = readManifest(join(repoRoot, 'benchmark'))
-  await run('npm', ['install', ...workspace.packages.map(({ name }) => `${name}@${workspace.version}`), 'zod', 'express', 'fastify', `typescript@${devDependencies!.typescript}`, '@types/node'])
+  await run('npm', ['install', ...workspace.packages.map(({ name }) => `${name}@${workspace.version}`), 'zod', `typescript@${devDependencies!.typescript}`, '@types/node'])
   console.log(`install ok: ${workspace.packages.length} packages with npm ${(await run('npm', ['--version'])).trim()}`)
 
   for (const file of ['contract.mjs', 'types.ts']) cpSync(join(repoRoot, 'scripts/smoke', file), join(project, file))

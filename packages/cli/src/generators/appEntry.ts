@@ -1,5 +1,14 @@
 import type { ProjectPlan } from './ProjectPlan'
 
+/** End of the exported chain. */
+const LISTEN_CALL = `listen({ port: Number(process.env.PORT ?? 3333) }, (err) => {
+    if (err) {
+      console.error(err)
+      process.exit(1)
+    }
+    console.log(\`Server listening on http://localhost:\${process.env.PORT ?? 3333}\`)
+  })`
+
 /**
  * Generates `src/index.ts` from a `ProjectPlan` (resolved plugins + examples).
  *
@@ -26,7 +35,6 @@ export class EntryGenerator {
       ...EntryGenerator.envImport(plan),
       'import { AsterFlow } from \'asterflow\'',
       'import { adapters } from \'@asterflow/adapter\'',
-      ...adapter.imports,
       ...plan.plugins.map((spec) => spec.importLine()),
       ...new Set(plan.plugins.flatMap((spec) => spec.entryImports(ctx))),
       // Routes last: the plugins above install the chain methods (`.cors()`, `.jwt()`...).
@@ -38,14 +46,12 @@ export class EntryGenerator {
     const chain = [
       ...plan.plugins.map((spec) => spec.useCall(ctx)),
       ...controllers.map((example) => `controller(${example.exportName})`),
-      `listen${adapter.listenCall}`
+      LISTEN_CALL
     ]
-
-    const preamble = adapter.preamble ? `${adapter.preamble}\n\n` : ''
 
     return `${imports.join('\n')}
 
-${preamble}export default new AsterFlow({ driver: ${adapter.driverExpression} })
+export default new AsterFlow({ driver: adapters.${adapter.id} })
   .${chain.join('\n  .')}
 `
   }

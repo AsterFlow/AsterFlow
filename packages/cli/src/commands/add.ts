@@ -19,13 +19,13 @@ import type { AdapterDefinition } from '../types/registry'
 
 const execAsync = promisify(exec)
 
-/** Project adapter: express/fastify from the deps, node from the `start` script, otherwise bun. */
-function detectAdapter(pkg: PackageShape): AdapterDefinition {
-  const deps = pkg.dependencies ?? {}
-  if (deps.express) return ADAPTER_REGISTRY.express!
-  if (deps.fastify) return ADAPTER_REGISTRY.fastify!
-  if (/^node\b/.test(pkg.scripts?.start ?? '')) return ADAPTER_REGISTRY.node!
-  return ADAPTER_REGISTRY.bun!
+/** Frameworks that 2.x had an adapter for. */
+const REMOVED_ADAPTERS = ['express', 'fastify']
+
+/** Project adapter: the runtime of the `start` script; without one, Node for an Express or Fastify project, otherwise Bun. */
+function detectAdapter(pkg: PackageShape, removed: string[]): AdapterDefinition {
+  const runtime = /^(node|bun)\b/.exec(pkg.scripts?.start ?? '')?.[1]
+  return ADAPTER_REGISTRY[runtime ?? (removed.length > 0 ? 'node' : 'bun')]!
 }
 
 const MIGRATION_GUIDE = 'https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md'
@@ -33,7 +33,6 @@ const MIGRATION_GUIDE = 'https://github.com/AsterFlow/AsterFlow/blob/main/docs/m
 /** Plugins whose arrival changes the code of examples that already exist. */
 const RERENDERS_EXAMPLES = ['rate-limit', 'csrf']
 
-/** Same hint for every adapter that runs on Node (node, express, fastify). */
 const NODE_ENV_HINT = 'Node does not load .env by itself: import ./lib/env first in src/index.ts (it calls process.loadEnvFile, Node 20.12 or later). Real environment variables also work.'
 
 export async function runAdd({ names, directory, examples = true, dryRun = false, install = true }: AddOptions): Promise<void> {
@@ -82,7 +81,10 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
 
   const deps = pkg.dependencies ?? {}
   const existing = pluginCatalog.all().filter((spec) => deps[spec.packageName]).map((spec) => spec.id)
-  const adapter = detectAdapter(pkg)
+  const removed = REMOVED_ADAPTERS.filter((name) => deps[name])
+  const adapter = detectAdapter(pkg, removed)
+  // Not an error: the project may keep its old server next to the app while it migrates.
+  if (removed.length > 0) log.warn(`This project depends on ${removed.join(' and ')}, which AsterFlow 3 has no adapter for: the generated entry uses adapters.${adapter.id}. See ${MIGRATION_GUIDE}`)
 
   const plan = new ProjectPlan({ adapter, pluginIds: requested, existingPluginIds: existing, examples })
   const alreadyPresent = requested.filter((id) => existing.includes(id))
@@ -225,6 +227,6 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
     if (plan.usesFs) log.step('Run `asterflow generate` to register the new example routes.')
     else for (const example of plan.examples) log.step(`import { ${example.exportName} } from './examples/${example.exportName}'  ->  app.controller(${example.exportName})`)
   }
-  if (plan.envVars.length > 0 && adapter.runCommand === 'node') log.step(NODE_ENV_HINT)
+  if (plan.envVars.length > 0 && adapter.id === 'node') log.step(NODE_ENV_HINT)
   summarize()
 }

@@ -161,11 +161,11 @@ describe('ProjectPlan and generators', () => {
     expect(new ProjectPlan({ adapter: bun, pluginIds: ['x'] }).unknown).toEqual(['x'])
   })
 
-  test('EntryGenerator: single chain for all plugins, fs and adapter preamble', () => {
+  test('EntryGenerator: single chain for all plugins, fs and adapter', () => {
     const entry = new EntryGenerator()
     const everyPlugin = (): string => entry.render(new ProjectPlan({ adapter: bun, pluginIds: ALL }))
-    const small = entry.render(new ProjectPlan({ adapter: ADAPTER_REGISTRY.express!, pluginIds: ['cors', 'jwt'] }))
-    expect(small).toContain('const server = express()')
+    const small = entry.render(new ProjectPlan({ adapter: ADAPTER_REGISTRY.node!, pluginIds: ['cors', 'jwt'] }))
+    expect(small).toContain('export default new AsterFlow({ driver: adapters.node })')
     expect(small).toContain('.use(corsPlugin')
     for (const name of ['hello', 'publicCors', 'login', 'me']) expect(small).toContain(`\n  .controller(${name})`)
     expect(small).not.toContain('.middleware(')
@@ -335,7 +335,7 @@ describe('add and list commands', () => {
     error.mockRestore()
   })
 
-  test('add in a bare project adds router + zod, detects the adapter and writes a reference entry', async () => {
+  test('add in a bare project adds router + zod, warns about a removed adapter and writes a reference entry', async () => {
     offline()
     const log = spyOn(console, 'log').mockImplementation(() => {})
     const error = spyOn(console, 'error').mockImplementation(() => {})
@@ -345,10 +345,11 @@ describe('add and list commands', () => {
     expect(Object.keys(pkg.dependencies)).toEqual(['@asterflow/adapter', '@asterflow/cookie', '@asterflow/router', 'express', 'zod'])
     expect(pkg.dependencies.zod).toBe(ProjectPlan.EXTERNAL_VERSIONS.zod)
     const output = log.mock.calls.flat().join('\n') + error.mock.calls.flat().join('\n')
-    expect(output).toContain('Express')
+    expect(output).toContain('This project depends on express, which AsterFlow 3 has no adapter for: the generated entry uses adapters.node.')
+    expect(output).toContain('docs/migration/2.x-to-3.0.md')
     expect(output).toContain('import ./lib/env first')
     const entry = await readFile(join(dir, 'src/index.ts'), 'utf-8')
-    expect(entry).toContain('adapters.express')
+    expect(entry).toContain('adapters.node')
     expect(entry).toContain('  .controller(cookieSet)\n  .controller(cookieRead)\n')
     expect(await readFile(join(dir, 'src/lib/env.ts'), 'utf-8')).toContain('is missing')
 
@@ -369,6 +370,26 @@ describe('add and list commands', () => {
     expect(await readFile(join(old, 'src/index.ts'), 'utf-8')).toContain('adapters.node')
     log.mockRestore()
     error.mockRestore()
+  })
+
+  test('add picks the runtime of the start script, and Node for an Express or Fastify project without one', async () => {
+    offline()
+    const log = spyOn(console, 'log').mockImplementation(() => {})
+    const cases = [
+      { dependencies: {}, start: undefined, adapter: 'bun', warned: false },
+      { dependencies: { express: '^5.0.0' }, start: 'bun dist/index.mjs', adapter: 'bun', warned: true },
+      { dependencies: { fastify: '^5.0.0' }, start: 'node dist/index.mjs', adapter: 'node', warned: true },
+      { dependencies: { express: '^5.0.0', fastify: '^5.0.0' }, start: 'tsx src/index.ts', adapter: 'node', warned: true }
+    ]
+    for (const { dependencies, start, adapter, warned } of cases) {
+      log.mockClear()
+      const dir = await tempDir()
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { start }, dependencies }))
+      await runAdd({ names: 'helmet', directory: dir, install: false })
+      expect(await readFile(join(dir, 'src/index.ts'), 'utf-8')).toContain(`driver: adapters.${adapter} `)
+      expect(log.mock.calls.flat().join('\n').includes('AsterFlow 3 has no adapter for')).toBe(warned)
+    }
+    log.mockRestore()
   })
 
   test('list prints categories, examples and JSON', () => {

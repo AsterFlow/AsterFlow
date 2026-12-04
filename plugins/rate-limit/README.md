@@ -65,7 +65,7 @@ const app = new AsterFlow()
 
 An option set to `undefined` keeps its default, so conditional configs such as `{ limit: env.VALUE }` are safe. An invalid or unknown option (`max`, `windowMs`) throws a `TypeError` when `app.listen()` runs, so a misconfigured app fails at startup, not on its first request.
 
-The client address comes from the adapter's `request.getIp()`, then from the raw request's `socket.remoteAddress`, then from the raw `ip`. On Node, Express and Fastify, `getIp()` is the socket address (`socket.remoteAddress`), so Express's `trust proxy` and Fastify's `trustProxy` settings have no effect: configure proxy trust with this plugin's `trustProxy` only. On Bun it is `server.requestIP()`.
+The client address comes from the adapter's `request.getIp()`, then from the raw request's `socket.remoteAddress`. On Node, `getIp()` is that socket address: configure proxy trust with this plugin's `trustProxy` only. On Bun it is `server.requestIP()`.
 
 The plugin reads the address at the start of its `onRequest` hook, before any `await` (including `skip`), because Node clears `socket.remoteAddress` once the client closes the connection. If the socket is already closed when the hook runs, the request is dropped with a `499` that the client never receives, so the handler does not run uncounted.
 

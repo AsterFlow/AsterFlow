@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { request as httpRequest, type Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
@@ -29,17 +27,10 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
 })
 
-async function listen(app: unknown, runtime: 'node' | 'express' | 'fastify'): Promise<string> {
+async function listen(app: unknown): Promise<string> {
   const target = app as App
   apps.push(target)
-  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(target.listen, target, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') {
-    const server = fastify()
-    server.removeAllContentTypeParsers()
-    server.addContentTypeParser('*', (_req, _payload, done) => done(null))
-    await Reflect.apply(target.listen, target, [server, { port: 0, host: '127.0.0.1' }, () => {}])
-  }
+  await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
   return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 
@@ -70,26 +61,23 @@ describe('HeaderMap', () => {
 })
 
 describe('413 with an error path slower than the drain timeout', () => {
-  for (const runtime of ['node', 'express', 'fastify'] as const) {
-    test(`${runtime}: the 413 is still delivered whole`, async () => {
-      // onSend only ends after the drain passed its cap (the message is paused) and after a
-      // timer created later than the drain timer (0 ms), which therefore fires first.
-      const tick = (wait: (done: () => void) => void) => new Promise<void>((resolve) => wait(resolve))
-      const slow = Plugin.create({ name: 'slow' }).on('onSend', async ({ request }) => {
-        const raw = request.raw as IncomingMessage | { raw: IncomingMessage }
-        const message = 'raw' in raw ? raw.raw : raw
-        while (!message.isPaused() && !message.readableEnded && !message.destroyed) await tick(setImmediate)
-        await tick((done) => setTimeout(done, 0))
-        await tick((done) => setTimeout(done, 0))
-      })
-      const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), maxBodyBytes: 1024, body: { drainTimeoutMs: 0 } })
-        .use(slow)
-        .controller(new Method({ path: '/echo', methods: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response, schema }) => response.success(schema)))
-      const url = await listen(app, runtime)
-      const big = Buffer.alloc(100 * 1024, 'a')
-      expect(await upload(`${url}/echo`, [big, big, big])).toBe(413)
+  test('node: the 413 is still delivered whole', async () => {
+    // onSend only ends after the drain passed its cap (the message is paused) and after a
+    // timer created later than the drain timer (0 ms), which therefore fires first.
+    const tick = (wait: (done: () => void) => void) => new Promise<void>((resolve) => wait(resolve))
+    const slow = Plugin.create({ name: 'slow' }).on('onSend', async ({ request }) => {
+      const message = request.raw as IncomingMessage
+      while (!message.isPaused() && !message.readableEnded && !message.destroyed) await tick(setImmediate)
+      await tick((done) => setTimeout(done, 0))
+      await tick((done) => setTimeout(done, 0))
     })
-  }
+    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes: 1024, body: { drainTimeoutMs: 0 } })
+      .use(slow)
+      .controller(new Method({ path: '/echo', methods: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response, schema }) => response.success(schema)))
+    const url = await listen(app)
+    const big = Buffer.alloc(100 * 1024, 'a')
+    expect(await upload(`${url}/echo`, [big, big, big])).toBe(413)
+  })
 })
 
 /** Stream of `chunks` whose `cancel()` rejects. */

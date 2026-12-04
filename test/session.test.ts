@@ -838,11 +838,10 @@ describe('Session', () => {
 })
 
 describe('adapters', () => {
-  /** Output of each adapter: Bun/Fastify use `toResponse`, Express uses `toServerResponse`. */
+  /** Output of each adapter: Bun uses `toResponse`, Node uses `toServerResponse`. */
   const senders = {
     [Runtime.Bun]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
-    [Runtime.Fastify]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
-    [Runtime.Express]: (r: AsterResponse) => {
+    [Runtime.Node]: (r: AsterResponse) => {
       let out: unknown
       const fake = { writeHead: (_: number, headers: Record<string, unknown>) => { out = headers['set-cookie'] }, end: () => {} }
       void r.toServerResponse(fake as unknown as Parameters<AsterResponse['toServerResponse']>[0])
@@ -851,8 +850,8 @@ describe('adapters', () => {
   }
 
   /**
-   * Builds the raw request of each runtime. Bun gets the real web `Request`; Fastify/Express
-   * get a stand-in (the plugin only reads headers through `RequestAbstract`), typed
+   * Builds the raw request of each runtime. Bun gets the real web `Request`; Node
+   * gets a stand-in (the plugin only reads headers through `RequestAbstract`), typed
    * explicitly as the raw request of the runtime in a single place.
    */
   const web = (cookie?: string) => new globalThis.Request('http://local/inc', cookie === undefined ? {} : { headers: { cookie } })
@@ -884,8 +883,6 @@ describe('adapters', () => {
 
   test('login round trip emits exactly one sid Set-Cookie (bun)', () =>
     roundTrip(new Adapter({ runtime: Runtime.Bun, listen: () => {} }), (r) => r, senders[Runtime.Bun]))
-  test('login round trip emits exactly one sid Set-Cookie (fastify)', () =>
-    roundTrip(new Adapter({ runtime: Runtime.Fastify, listen: () => {} }), (r) => r as unknown as Raw<Runtime.Fastify>, senders[Runtime.Fastify]))
-  test('login round trip emits exactly one sid Set-Cookie (express)', () =>
-    roundTrip(new Adapter({ runtime: Runtime.Express, listen: () => {} }), (r) => r as unknown as Raw<Runtime.Express>, senders[Runtime.Express]))
+  test('login round trip emits exactly one sid Set-Cookie (node)', () =>
+    roundTrip(new Adapter({ runtime: Runtime.Node, listen: () => {} }), (r) => r as unknown as Raw<Runtime.Node>, senders[Runtime.Node]))
 })

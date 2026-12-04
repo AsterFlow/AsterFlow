@@ -12,7 +12,7 @@ import type { RateLimitRequest } from '../types/rateLimit'
  *   (forgeable); a number `n` takes the entry added by the n-th proxy
  *   counting from the right.
  * - Missing header or invalid entry: socket address (`request.getIp()`,
- *   then `raw.socket.remoteAddress` and finally `raw.ip`). It is read lazily
+ *   then `raw.socket.remoteAddress`). It is read lazily
  *   by the adapters: on Node it disappears when the client closes the
  *   socket, which is why `RateLimiter` resolves the key before any `await`.
  *
@@ -92,7 +92,7 @@ export const ClientAddress = Object.freeze({
 
   /**
    * Has the client already closed the connection? (`destroyed` of the raw object or of the socket,
-   * Node/Express/Fastify). At that point `socket.remoteAddress` is already `undefined`.
+   * Node). At that point `socket.remoteAddress` is already `undefined`.
    */
   isClosed(raw: unknown): boolean {
     if (typeof raw !== 'object' || raw === null) return false
@@ -100,16 +100,11 @@ export const ClientAddress = Object.freeze({
     return destroyed === true || socket?.destroyed === true
   },
 
-  /**
-   * Address on the raw object: `socket.remoteAddress` (Node/Express/Fastify)
-   * before `ip`, which on Express/Fastify follows the framework's own `trust proxy`.
-   */
+  /** `socket.remoteAddress` of the raw object (Node). */
   fromRaw(raw: unknown): string | undefined {
     if (typeof raw !== 'object' || raw === null) return undefined
-    const { ip, socket } = raw as { ip?: unknown, socket?: { remoteAddress?: unknown } }
-    const remote = socket?.remoteAddress
-    if (typeof remote === 'string' && remote) return remote
-    return typeof ip === 'string' && ip ? ip : undefined
+    const remote = (raw as { socket?: { remoteAddress?: unknown } }).socket?.remoteAddress
+    return typeof remote === 'string' && remote ? remote : undefined
   },
 
   /**

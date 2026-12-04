@@ -1,6 +1,6 @@
 # Getting started
 
-AsterFlow is a TypeScript framework for HTTP APIs. The same routes run on Node, Bun, Express and Fastify, and the path parameters, the validated body, the middleware context and the plugin data are typed in the handler without code generation.
+AsterFlow is a TypeScript framework for HTTP APIs. The same routes run on Node and Bun, and the path parameters, the validated body, the middleware context and the plugin data are typed in the handler without code generation.
 
 ## Requirements
 
@@ -84,6 +84,6 @@ process.once('SIGTERM', () => void app.close())
 
 - [Routing](routing.md), [schemas](schemas.md) and [middleware](middleware.md)
 - [Plugins](plugins.md): the 15 official ones and how to write yours
-- [Adapters](adapters.md): Node, Bun, Express and Fastify
+- [Adapters](adapters.md): Node and Bun
 - [Errors](errors.md), [security defaults](security.md) and [limits](limits.md)
 - [Migrating from 2.x](migration/2.x-to-3.0.md)

@@ -8,7 +8,7 @@
 
 </div>
 
-AsterFlow is a TypeScript framework for HTTP APIs. You write a route once and run it on Node, Bun, Express or Fastify. The path parameters, the validated body, what the middlewares resolved and what the plugins add are typed in the handler, without generated code.
+AsterFlow is a TypeScript framework for HTTP APIs. You write a route once and run it on Node or Bun. The path parameters, the validated body, what the middlewares resolved and what the plugins add are typed in the handler, without generated code.
 
 > **3.0 is in beta.** Install it with the `next` tag. Without it npm gives you 2.x, whose API is different. Coming from 2.x? Read the [migration guide](docs/migration/2.x-to-3.0.md).
 
@@ -69,7 +69,7 @@ An invalid body answers 422 with the failed fields, and the handler does not run
 
 ## What you get
 
-- **One application, four servers.** Node (default), Bun, Express and Fastify, with the same routes, body parsing and errors. See [adapters](docs/adapters.md).
+- **One application, two servers.** Node (default) and Bun, with the same routes, body parsing and errors. See [adapters](docs/adapters.md).
 - **Schemas with zod 3, zod 4 or [kfg](https://www.npmjs.com/package/kfg).** Each one is optional. See [schemas](docs/schemas.md).
 - **Predictable routing.** Typed parameters, groups, files as routes, and an error at startup for two routes that would match the same request. See [routing](docs/routing.md).
 - **Safe defaults.** Bodies are limited, errors do not leak, guards are never skipped and a wrong configuration stops the startup. See [security](docs/security.md).
@@ -102,8 +102,8 @@ Add them to a project with `bunx @asterflow/cli@next add cors helmet`, or by han
 | --- | --- |
 | [`asterflow`](core/README.md) | the application: routes, plugins and the life of a request |
 | [`@asterflow/router`](packages/router/README.md) | `Method`, `Router`, `Middleware` and the validation of schemas |
-| [`@asterflow/adapter`](packages/adapter/README.md) | connects the application to Node, Bun, Express and Fastify |
-| [`@asterflow/request`](packages/request/README.md) | one typed request over the four runtimes |
+| [`@asterflow/adapter`](packages/adapter/README.md) | connects the application to Node and Bun |
+| [`@asterflow/request`](packages/request/README.md) | one typed request over both runtimes |
 | [`@asterflow/response`](packages/response/README.md) | response helpers, cookies, files and streams |
 | [`@asterflow/plugin`](packages/plugin/README.md) | to write plugins |
 | [`@asterflow/cli`](packages/cli/README.md) | `asterflow init`, `add`, `list` and `generate` |

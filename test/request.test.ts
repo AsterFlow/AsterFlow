@@ -3,8 +3,6 @@ import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createExpressRequest } from '../packages/request/src/adapters/express'
-import { createFastifyRequest } from '../packages/request/src/adapters/fastify'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 
 const base = {
@@ -77,59 +75,6 @@ describe('Bun request adapter', () => {
   })
 })
 
-describe('Express request adapter', () => {
-  test('reads body and headers', async () => {
-    const raw = {
-      body: { name: 'Aster' },
-      headers: { 'x-test': 'yes', 'x-list': ['a', 'b'] },
-      originalUrl: '/express',
-      method: 'post'
-    }
-    // @ts-expect-error - minimal structural mock of ExpressRequest
-    const request = createExpressRequest(raw)
-
-    expect(await request.getBody()).toEqual({ name: 'Aster' })
-    expect(request.getHeaders()).toEqual({ 'x-test': 'yes', 'x-list': 'a, b' })
-    expect(request.getPathname()).toBe('/express')
-    expect(request.getMethod()).toBe('POST')
-  })
-
-  test('defaults to empty object and URL', async () => {
-    // @ts-expect-error - minimal structural mock of ExpressRequest
-    const request = createExpressRequest({ headers: {}, method: 'get' })
-    expect(await request.getBody()).toEqual({})
-    expect(request.getPathname()).toBe('/')
-  })
-
-  test('rejects a missing request', () => {
-    // @ts-expect-error - runtime validation for a missing request
-    expect(() => createExpressRequest(undefined)).toThrow()
-  })
-})
-
-describe('Fastify request adapter', () => {
-  test('reads body, headers and metadata', async () => {
-    const raw = {
-      body: { name: 'Aster' },
-      headers: { 'x-test': 'yes', 'x-list': ['a', 'b'], missing: undefined },
-      url: '/fastify',
-      method: 'post'
-    }
-    // @ts-expect-error - minimal structural mock of FastifyRequest
-    const request = createFastifyRequest(raw)
-
-    expect(await request.getBody()).toEqual({ name: 'Aster' })
-    expect(request.getHeaders()).toEqual({ 'x-test': 'yes', 'x-list': 'a, b' })
-    expect(request.getPathname()).toBe('/fastify')
-    expect(request.getMethod()).toBe('POST')
-  })
-
-  test('rejects a missing request', () => {
-    // @ts-expect-error - runtime validation for a missing request
-    expect(() => createFastifyRequest(undefined)).toThrow()
-  })
-})
-
 describe('Node request adapter', () => {
   test('reads JSON body and metadata', async () => {
     const request = createNodeRequest(nodeRequest(
@@ -141,6 +86,15 @@ describe('Node request adapter', () => {
     expect(request.getHeaders()).toEqual({ 'content-type': 'application/json', 'x-test': 'yes' })
     expect(request.getPathname()).toBe('/node')
     expect(request.getMethod()).toBe('POST')
+  })
+
+  test('defaults to empty object and URL; joins repeated headers', async () => {
+    // @ts-expect-error - minimal structural mock of IncomingMessage
+    const request = createNodeRequest({ headers: { 'x-list': ['a', 'b'], missing: undefined }, method: 'get' })
+    expect(await request.getBody()).toEqual({})
+    expect(request.getHeaders()).toEqual({ 'x-list': 'a, b' })
+    expect(request.getPathname()).toBe('/')
+    expect(request.getMethod()).toBe('GET')
   })
 
   test('reads urlencoded and plain bodies', async () => {

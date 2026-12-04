@@ -18,8 +18,6 @@ import { describe, expect, test } from 'tstyche'
 describe('Adapter server lifecycle types', () => {
   test('adapter.server is the runtime native server', () => {
     expect(adapters.node.server).type.toBe<HttpServer | undefined>()
-    expect(adapters.express.server).type.toBe<HttpServer | undefined>()
-    expect(adapters.fastify.server).type.toBe<HttpServer | undefined>()
     expect(adapters.bun.server).type.toBe<BunServer<unknown> | undefined>()
     expect(adapters.node.handle).type.toBe<ServerHandle<Runtime.Node> | undefined>()
   })
@@ -50,7 +48,7 @@ describe('Adapter server lifecycle types', () => {
 
   test('UpgradeContext is discriminated by runtime', () => {
     expect<UpgradeContext<Runtime.Bun>['runtime']>().type.toBe<Runtime.Bun>()
-    expect<UpgradeContext<Runtime.Express>['request']>().type.toBe<Request<Runtime.Node>>()
+    expect<UpgradeContext<Runtime.Node>['request']>().type.toBe<Request<Runtime.Node>>()
     expect<UpgradeContext['runtime']>().type.toBe<Runtime>()
   })
 

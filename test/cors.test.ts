@@ -91,7 +91,7 @@ async function call(app: App, path: string, init: Init = {}) {
   return { response, status: Number(response.getStatus()), header: response.context.header, web: response.toResponse() }
 }
 
-/** Sends through the Node/Express transport path (`toServerResponse`) and captures what reaches the socket. */
+/** Sends through the Node transport path (`toServerResponse`) and captures what reaches the socket. */
 async function callNode(app: App, path: string, init: Init = {}) {
   const heads: Array<{ status: number, headers: Record<string, unknown> }> = []
   const bodies: unknown[] = []

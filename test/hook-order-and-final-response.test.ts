@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { request as httpRequest, type IncomingHttpHeaders, type Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
@@ -61,20 +59,6 @@ const runtimes = {
     driver: adapters.node,
     async listen(app: App) {
       await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  express: {
-    driver: adapters.express,
-    async listen(app: App) {
-      await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  fastify: {
-    driver: adapters.fastify,
-    async listen(app: App) {
-      await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
       return httpUrl(app.driver.server as HttpServer)
     }
   },
@@ -358,20 +342,8 @@ describe('maxBodyBytes', () => {
         return response.status(413).send(BodyTooLargeError.is(err) ? 'too large' : 'other')
       }
     })
-    for (const runtime of ['node', 'express', 'fastify'] as const) {
-      const app = makeApp(runtimes[runtime].driver, { maxBodyBytes: 8 }).controller(route)
-      let url: string
-      if (runtime === 'fastify') {
-        // No body parser: the raw stream reaches the route intact.
-        const server = fastify()
-        server.removeAllContentTypeParsers()
-        server.addContentTypeParser('*', (_req, _payload, done) => done(null))
-        apps.push(app as unknown as App)
-        await Reflect.apply(app.listen, app, [server, { port: 0, host: '127.0.0.1' }, () => {}])
-        url = httpUrl(app.driver.server as HttpServer)
-      } else {
-        url = await start(app, runtime)
-      }
+    for (const runtime of ['node', 'bun'] as const) {
+      const url = await start(makeApp(runtimes[runtime].driver, { maxBodyBytes: 8 }).controller(route), runtime)
       expect((await raw(`${url}/raw`, { method: 'POST', chunks: ['1234'] })).body).toBe('1234')
       expect((await raw(`${url}/raw`, { method: 'POST', chunks: ['12345', '67890'] })).body).toBe('too large')
       expect((await raw(`${url}/raw`, { method: 'POST', headers: { 'content-length': '10' }, chunks: ['1234567890'] })).body).toBe('too large')
@@ -472,14 +444,5 @@ describe('response null-body statuses', () => {
       expect(empty.status).toBe(204)
       expect(await empty.text()).toBe('')
     }
-  })
-})
-
-describe('express adapter', () => {
-  test('x-powered-by is disabled', async () => {
-    const app = makeApp(adapters.express).controller(new Method({ path: '/p' }).handler(({ response }) => response.success('p')))
-    const url = await start(app, 'express')
-    const res = await fetch(`${url}/p`)
-    expect(res.headers.get('x-powered-by')).toBeNull()
   })
 })

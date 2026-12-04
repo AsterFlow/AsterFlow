@@ -126,8 +126,8 @@ export class Adapter<Type extends Runtime> {
    * @typeParam T - Result of the native `send`.
    * @param request - Incoming request.
    * @param send - Writes the final response to the runtime; it also receives `request`.
-   * @param refusal - Response already decided (e.g. the host framework refused the
-   * request): `onRequest` is skipped, `onSend` and `onFinal` still run.
+   * @param refusal - Response already decided (e.g. a WebSocket handshake was refused):
+   * `onRequest` is skipped, `onSend` and `onFinal` still run.
    * @returns What `send` returned, or `undefined` when nothing could be sent.
    */
   async dispatch<T>(request: Request<Type>, send: (response: AsterResponse, request: Request<Type>) => T | Promise<T>, refusal?: AsterResponse): Promise<T | undefined> {
@@ -237,8 +237,8 @@ export class Adapter<Type extends Runtime> {
 
   /**
    * Logs a streaming body failure (headers already sent): client abort at
-   * `debug`, source failure at `error`. The Fetch adapters (Bun, Fastify) pass it
-   * as the `onStreamError` of `toResponse()`.
+   * `debug`, source failure at `error`. The Bun adapter passes it as the
+   * `onStreamError` of `toResponse()`.
    */
   reportStreamError(err: ResponseStreamError): void {
     if (err.aborted) this.logger?.debug('Client closed the connection while streaming the response')

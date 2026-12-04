@@ -90,7 +90,7 @@ describe('invalid middlewares', () => {
   const js = { Method: Method as never, Router: Router as never, Middleware: Middleware as never } as { Method: any, Router: any, Middleware: any }
 
   test.each([
-    ['an Express style function', () => new js.Method({ path: '/a' }).use(() => {}), /Method\.use\(\.\.\.\): the middleware at position 0 is function.*new Middleware\(\{ name, onRun \}\)/],
+    ['a plain function', () => new js.Method({ path: '/a' }).use(() => {}), /Method\.use\(\.\.\.\): the middleware at position 0 is function.*new Middleware\(\{ name, onRun \}\)/],
     ['undefined in a list', () => new js.Method({ path: '/a' }).use([guard, undefined]), /position 1 is undefined \(a circular import\?\)/],
     ['undefined', () => new js.Method({ path: '/a' }).use(undefined), /position 0 is undefined/],
     ['null', () => new js.Method({ path: '/a' }).use(null), /position 0 is null/],

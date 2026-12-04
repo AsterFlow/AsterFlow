@@ -28,7 +28,7 @@ export class PackageGenerator {
       ...asterflowPackages.map((packageName) => resolveAsterflowVersion(packageName))
     ])
 
-    const onNode = adapter.runCommand === 'node'
+    const onNode = adapter.id === 'node'
     const pkg = {
       name,
       version: '0.1.0',
@@ -43,11 +43,10 @@ export class PackageGenerator {
         ...usesFs && { prebuild: FS_SCRIPTS.prebuild },
         build: 'tsdown',
         typecheck: 'tsc --noEmit',
-        start: `${adapter.runCommand} dist/index.mjs`
+        start: `${adapter.id} dist/index.mjs`
       },
       dependencies: PackageGenerator.#sorted({
         ...Object.fromEntries(asterflowPackages.map((packageName, index) => [packageName, versions[index]!])),
-        ...adapter.dependencies,
         zod: ProjectPlan.EXTERNAL_VERSIONS.zod!
       }),
       devDependencies: PackageGenerator.#sorted({
@@ -56,7 +55,6 @@ export class PackageGenerator {
         '@types/node': 'latest',
         tsdown: tsdownVersion,
         ...onNode && { tsx: '^4.20.0' },
-        ...adapter.devDependencies,
         ...cliVersion !== undefined && { '@asterflow/cli': cliVersion }
       })
     }

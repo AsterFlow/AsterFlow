@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
@@ -16,7 +14,7 @@ class QuietLogger extends Logger {
 }
 
 type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, driver: AnyAdapter }
-type Runtime = 'node' | 'bun' | 'express' | 'fastify'
+type Runtime = 'node' | 'bun'
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
@@ -31,8 +29,6 @@ async function serve(runtime: Runtime): Promise<string> {
   const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger() }).controller(route) as unknown as App
   apps.push(app)
   if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
     return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
@@ -41,7 +37,7 @@ async function serve(runtime: Runtime): Promise<string> {
 }
 
 describe('AsterRequest.getOrigin', () => {
-  for (const runtime of ['node', 'bun', 'express', 'fastify'] as const) {
+  for (const runtime of ['node', 'bun'] as const) {
     test(`${runtime}: Host only unless trustProxy`, async () => {
       const url = await serve(runtime)
       const host = new URL(url).host

@@ -1,6 +1,5 @@
 import { IncomingMessage, type ServerResponse } from 'http'
 import type { BodySettings, MessageDrainOptions } from '../types/bodyLimit'
-import type { FrameworkBody } from '../types/parsedBody'
 import type { BaseBodyOptions } from '../types/request'
 import { BodyAbortedError, BodyTooLargeError } from '../controllers/BodyReadError'
 import { BodyLimit, DEFAULT_MAX_BODY_BYTES } from './BodyLimit'
@@ -24,24 +23,21 @@ function isBodyless(message: IncomingMessage): boolean {
 }
 
 /**
- * Body of an `IncomingMessage` for the Node, Express and Fastify requests: the bytes are read
- * once, parsed by `BodyParser` and kept, so `getBodyStream()` can hand them over again. A body
- * that a framework parser already produced is used as it is.
+ * Body of an `IncomingMessage`: the bytes are read once, parsed by `BodyParser` and kept, so
+ * `getBodyStream()` can hand them over again.
  */
 export class MessageBody {
   #bytes: Promise<Uint8Array> | undefined = undefined
   #size: number | undefined = undefined
   readonly #message: IncomingMessage
   readonly #output: ServerResponse | undefined
-  readonly #framework: (() => FrameworkBody) | undefined
 
-  constructor(message: IncomingMessage, output?: ServerResponse, framework?: () => FrameworkBody) {
+  constructor(message: IncomingMessage, output?: ServerResponse) {
     this.#message = message
     this.#output = output
-    this.#framework = framework
   }
 
-  /** Bytes read, or of an already parsed `string`/`Buffer` body; `undefined` when unknown. */
+  /** Bytes read; `undefined` before that. */
   get size(): number | undefined {
     return this.#size
   }
@@ -50,8 +46,6 @@ export class MessageBody {
   async read(settings: BodySettings, options?: BaseBodyOptions): Promise<unknown> {
     const message = this.#message
     const limit = options?.limit ?? settings.limits?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
-    const parsed = this.#framework?.()
-    if (parsed?.body !== undefined && parsed.body !== null) return this.#check(parsed, limit)
     if (isBodyless(message)) {
       this.#bytes = NO_BODY
       this.#size = 0
@@ -59,8 +53,8 @@ export class MessageBody {
     }
     if (IncomingBody.isClaimed(message)) throw new Error('The request body was already taken by getBodyStream(); call getBody() before it')
     if (message.destroyed && message.complete === false) throw new BodyAbortedError()
-    // Read by a framework parser (`null` is a valid JSON body) or by foreign code.
-    if (IncomingBody.isConsumed(message)) return parsed?.body === null ? null : {}
+    // Read by foreign code.
+    if (IncomingBody.isConsumed(message)) return {}
 
     this.#bytes = this.#collect(limit, settings)
     const bytes = await this.#bytes
@@ -71,13 +65,6 @@ export class MessageBody {
   /** Raw body: the bytes already read, or the live stream (`null` when something else consumed it). */
   stream(settings: BodySettings): ReadableStream<Uint8Array> | null {
     return this.#bytes ? IncomingBody.fromBuffer(this.#bytes) : IncomingBody.stream(this.#message, this.#drainOptions(settings))
-  }
-
-  #check({ body, rawBody }: FrameworkBody, limit: number): unknown {
-    BodyLimit.checkDeclared(this.#message.headers['content-length'], limit)
-    this.#size = BodyLimit.sizeOf(rawBody ?? body)
-    if (this.#size !== undefined && this.#size > limit) throw new BodyTooLargeError(limit)
-    return body
   }
 
   #drainOptions(settings: BodySettings): MessageDrainOptions {

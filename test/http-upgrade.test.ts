@@ -1,14 +1,11 @@
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
-import type { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import { Runtime, type AnyAdapter, type NodeUpgradeContext, type UpgradeContext } from '../packages/adapter/src/types/adapter'
+import { Runtime, type NodeUpgradeContext, type UpgradeContext } from '../packages/adapter/src/types/adapter'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
@@ -56,87 +53,69 @@ function rawUpgrade(port: number, expect?: string): Promise<string> {
 }
 
 /** Handler that takes over the upgrade by writing a 101 and an echo with the mixin marker. */
-function accept(ctx: NodeUpgradeContext<Runtime.Node | Runtime.Express | Runtime.Fastify>): boolean {
+function accept(ctx: NodeUpgradeContext): boolean {
   const tagged = (ctx.request as unknown as { tagged?: () => string }).tagged?.() ?? 'plain'
   ctx.socket.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test-protocol\r\n\r\nhello:${tagged}:${ctx.request.getPathname()}:${ctx.runtime}`)
   return true
 }
 
-/** App seen without the concrete runtime (the tests go through the three Node adapters). */
-interface LooseApp {
-  listen(...args: unknown[]): Promise<void>
-  driver: Adapter<Runtime.Node>
-}
-
-interface NodeTarget {
-  name: string
-  driver: AnyAdapter
-  listen(app: LooseApp): Promise<void>
-}
-
-const nodeTargets: NodeTarget[] = [
-  { name: 'node', driver: adapters.node, listen: (app) => Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }]) },
-  { name: 'express', driver: adapters.express, listen: (app) => Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1']) },
-  { name: 'fastify', driver: adapters.fastify, listen: (app) => Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}]) }
-]
-
 const tagRequests = () => Plugin.create({ name: 'tag' }).mixin(Mixin.into(AsterRequest).add({ tagged() { return 'mixed' } }))
 
-describe.each(nodeTargets)('upgrade on $name', (target) => {
+describe('upgrade on node', () => {
   function makeApp(logger = new MemoryLogger()) {
-    const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger })
+    const app = new AsterFlow({ driver: adapters.node, logger })
     apps.push(app)
     return app
   }
-  const port = (app: LooseApp) => ((app.driver.server as HttpServer).address() as AddressInfo).port
+  const port = (app: { driver: { server?: HttpServer } }) => (app.driver.server!.address() as AddressInfo).port
 
   test('a handler registered in beforeInitialize receives the app Request class', async () => {
     const app = makeApp()
       .use(tagRequests())
       .use(Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
-        instance.driver.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext<Runtime.Node>))
+        instance.driver.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext))
       }))
-    await target.listen(app as unknown as LooseApp)
+    await app.listen({ port: 0, host: '127.0.0.1' })
 
-    expect((app.driver.server as HttpServer).listenerCount('upgrade')).toBe(1)
-    const reply = await rawUpgrade(port(app as unknown as LooseApp), 'hello:')
+    expect(app.driver.server!.listenerCount('upgrade')).toBe(1)
+    const reply = await rawUpgrade(port(app), 'hello:')
     expect(reply).toStartWith('HTTP/1.1 101')
-    expect(reply).toContain(`hello:mixed:/socket:${target.name}`)
+    expect(reply).toContain('hello:mixed:/socket:node')
   })
 
   test('no handler means no upgrade listener; a later registration attaches exactly once', async () => {
     const app = makeApp()
-    await target.listen(app as unknown as LooseApp)
-    const server = app.driver.server as HttpServer
+    await app.listen({ port: 0, host: '127.0.0.1' })
+    const server = app.driver.server!
     expect(server.listenerCount('upgrade')).toBe(0)
 
     app.driver.onUpgrade(() => false)
-    app.driver.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext<Runtime.Node>))
+    app.driver.onUpgrade((ctx) => accept(ctx))
     expect(server.listenerCount('upgrade')).toBe(1)
-    expect(await rawUpgrade(port(app as unknown as LooseApp), 'hello:')).toContain('hello:plain')
+    expect(await rawUpgrade(port(app), 'hello:')).toContain('hello:plain')
   })
 
   test('an unclaimed upgrade answers 426 and closes; a failing handler is logged and destroys the socket', async () => {
     const logger = new MemoryLogger()
     const app = makeApp(logger)
     const off = app.driver.onUpgrade(() => false)
-    await target.listen(app as unknown as LooseApp)
+    await app.listen({ port: 0, host: '127.0.0.1' })
 
-    const refused = await rawUpgrade(port(app as unknown as LooseApp))
+    const refused = await rawUpgrade(port(app))
     expect(refused).toStartWith('HTTP/1.1 426 Upgrade Required\r\n')
     expect(refused).toContain('Connection: close')
 
     off()
     app.driver.onUpgrade(async () => { throw new Error('upgrade failed') })
-    expect(await rawUpgrade(port(app as unknown as LooseApp))).toBe('')
+    expect(await rawUpgrade(port(app))).toBe('')
     expect(logger.lines).toContain('error:Upgrade handler failed (upgrade failed)')
   })
 
   test('close() detaches the upgrade listener', async () => {
     const app = makeApp()
     app.driver.onUpgrade(() => true)
-    await target.listen(app as unknown as LooseApp)
-    const server = app.driver.server as HttpServer
+    await app.listen({ port: 0, host: '127.0.0.1' })
+    const server = app.driver.server!
     await app.close({ force: true })
     expect(server.listenerCount('upgrade')).toBe(0)
   })

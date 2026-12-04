@@ -1,14 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify, { type FastifyInstance } from 'fastify'
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
+import { Readable } from 'stream'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { ClassRegistry, Mixin, Plugin, PluginConfigError } from '../packages/plugin/src/index'
-import { BodyTooLargeError, createBunRequest, createExpressRequest, createFastifyRequest, createNodeRequest, Request } from '../packages/request/src/index'
-import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
+import { BodyTooLargeError, createBunRequest, createNodeRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 
@@ -26,7 +24,7 @@ class MemoryLogger extends Logger {
   }
 }
 
-type Runtime = 'node' | 'express' | 'fastify' | 'bun'
+type Runtime = 'node' | 'bun'
 type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
 
 const apps: App[] = []
@@ -36,22 +34,12 @@ afterEach(async () => {
   for (const server of servers.splice(0)) server.close()
 })
 
-const RUNTIMES: Runtime[] = ['node', 'express', 'fastify', 'bun']
+const RUNTIMES: Runtime[] = ['node', 'bun']
 
-/** Fastify sem parser de corpo: o payload chega cru ao AsterFlow. */
-function bareFastify(): FastifyInstance {
-  const server = fastify()
-  server.removeAllContentTypeParsers()
-  server.addContentTypeParser('*', (_req, _payload, done) => done(null))
-  return server
-}
-
-async function listen(app: unknown, runtime: Runtime, server?: unknown): Promise<string> {
+async function listen(app: unknown, runtime: Runtime): Promise<string> {
   const target = app as App
   apps.push(target)
   if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(target.listen, target, [server ?? express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(target.listen, target, [server ?? bareFastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
     return (target.driver.server as unknown as Bun.Server<unknown>).url.origin
@@ -117,17 +105,11 @@ describe('per-call body limit does not poison the shared read', () => {
   })
 
   test('getBodySize per base', async () => {
-    expect(BodyLimit.sizeOf('é')).toBe(2)
-    expect(BodyLimit.sizeOf(new Uint8Array(3))).toBe(3)
-    expect(BodyLimit.sizeOf({ a: 1 })).toBeUndefined()
-    // Express with a body already parsed as a string: the size comes from it.
-    const express1 = createExpressRequest({ headers: {}, body: 'hello', url: '/', method: 'POST' } as never)
-    expect(await express1.getBody()).toBe('hello')
-    await expect(express1.getBody({ maxBytes: 3 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
-    // Fastify estrutural (sem raw).
-    const structural = createFastifyRequest({ headers: {}, body: 'hello', url: '/', method: 'POST' } as never)
-    await expect(structural.getBody({ maxBytes: 3 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
-    expect(await structural.getBody()).toBe('hello')
+    // Node: the size is the one of the bytes, not of the text.
+    const node = createNodeRequest(Object.assign(Readable.from([Buffer.from('é')]), { headers: {}, url: '/', method: 'POST' }) as never)
+    expect(await node.getBody()).toBe('é')
+    expect(await node.getBody({ maxBytes: 2 })).toBe('é')
+    await expect(node.getBody({ maxBytes: 1 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     // Bun sem limite global: tamanho do texto.
     const bun = createBunRequest(new globalThis.Request('http://x/', { method: 'POST', body: 'abcdef' }))
     expect(await bun.getBody()).toBe('abcdef')
@@ -138,22 +120,6 @@ describe('per-call body limit does not poison the shared read', () => {
     await expect(limited.getBody({ maxBytes: 3 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     expect(await limited.getBody()).toBe('abcdef')
     expect(await new Response(limited.getBodyStream()).text()).toBe('abcdef')
-  })
-
-  test('Express parsed body with a limit records the parsed size', async () => {
-    const request = createExpressRequest({ headers: {}, body: Buffer.from('xyz'), url: '/', method: 'POST' } as never)
-    request.limits = { maxBodyBytes: 10 }
-    expect(await request.getBody({ maxBytes: 5 })).toEqual(Buffer.from('xyz'))
-    await expect(request.getBody({ maxBytes: 2 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
-  })
-})
-
-describe('real Fastify with a parsed JSON body over the limit', () => {
-  test('answers 413', async () => {
-    const app = makeApp(adapters.fastify as AnyAdapter, 5).controller(new Method({ path: '/j', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody() as never)))
-    const url = await listen(app, 'fastify', fastify())
-    const res = await send(`${url}/j`, { method: 'POST', headers: { 'content-type': 'application/json' }, chunks: ['{"a":123456}'] })
-    expect(res.status).toBe(413)
   })
 })
 

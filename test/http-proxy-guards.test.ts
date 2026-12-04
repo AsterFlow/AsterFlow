@@ -1,8 +1,6 @@
 import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { createServer, type Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
-import express from 'express'
-import fastify from 'fastify'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
@@ -76,8 +74,6 @@ const route = (path: string) => new Method({ path, methods: ['get', 'post', 'del
 
 const targets: Array<{ name: string, driver: AnyAdapter, args: () => unknown[] }> = [
   { name: 'node', driver: adapters.node, args: () => [{ port: 0, host: '127.0.0.1' }] },
-  { name: 'express', driver: adapters.express, args: () => [express(), 0, '127.0.0.1'] },
-  { name: 'fastify', driver: adapters.fastify, args: () => [fastify(), { port: 0, host: '127.0.0.1' }, () => {}] },
   { name: 'bun', driver: adapters.bun, args: () => [{ port: 0, hostname: '127.0.0.1' }] }
 ]
 

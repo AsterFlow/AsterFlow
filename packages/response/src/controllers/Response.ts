@@ -515,7 +515,7 @@ export class AsterResponse<
   }
 
   /**
-   * Fetch API `Response` (Bun and Fastify adapters). `options.method`: with
+   * Fetch API `Response` (Bun adapter). `options.method`: with
    * `HEAD`, a streaming body is released without being read and goes out without a body
    * (an empty stream when the size of the `GET` is unknown, so no `Content-Length` is sent).
    * `options.onStreamError`: receives the failure of a source in the middle
@@ -569,7 +569,7 @@ export class AsterResponse<
     const outgoing = Outgoing.from(this.serialize())
     const { status, body } = outgoing
     const writeHead = () => {
-      // A Set-Cookie already set on the `ServerResponse` (e.g. an Express middleware `res.cookie()`) is kept before ours.
+      // A Set-Cookie already set on the `ServerResponse` (by the code that owns it) is kept before ours.
       const existing = output.getHeader?.('set-cookie')
       const previous = existing === undefined ? [] : Array.isArray(existing) ? existing : [String(existing)]
       // Plain record straight to `writeHead` (no `Headers` round trip unless a plugin read it).

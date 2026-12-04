@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { EventEmitter } from 'events'
-import express from 'express'
-import fastify from 'fastify'
 import { writeFileSync } from 'fs'
 import { open } from 'fs/promises'
 import type { Server as HttpServer } from 'http'
@@ -31,7 +29,7 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
 })
 
-type Runtime = 'bun' | 'express' | 'fastify'
+type Runtime = 'bun' | 'node'
 
 async function serve(runtime: Runtime, make: () => Promise<FileBody>, bodies: FileBody[]): Promise<string> {
   const route = new Method({ path: '/file', methods: ['get', 'head'] }).handler(async ({ response }) => {
@@ -45,8 +43,7 @@ async function serve(runtime: Runtime, make: () => Promise<FileBody>, bodies: Fi
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
     return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
   }
-  if (runtime === 'express') await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-  else await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
+  await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
   return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 
@@ -66,7 +63,7 @@ const big = join(dir, 'big.bin')
 writeFileSync(big, Buffer.alloc(32 * 1024 * 1024, 'a'))
 
 describe('FileBody on real servers (port 0)', () => {
-  for (const runtime of ['bun', 'express', 'fastify'] as const) {
+  for (const runtime of ['bun', 'node'] as const) {
     test(`${runtime}: full GET sends the bytes and closes the fd`, async () => {
       const bodies: FileBody[] = []
       const url = await serve(runtime, () => FileBody.open(small), bodies)

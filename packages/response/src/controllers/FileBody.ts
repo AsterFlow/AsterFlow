@@ -8,7 +8,7 @@ import type { FileBodyOptions } from '../types/fileBody'
  * client abort or when the response discards the body (`HEAD`, 204/304),
  * without reopening by path. It is an `AsyncIterable<Uint8Array>` with `destroy()`, so
  * `response.stream(body, { length: body.size })` works on every adapter
- * (Node/Express/Fastify: `pipeline`; Bun: becomes a `ReadableStream`).
+ * (Node: `pipeline`; Bun: becomes a `ReadableStream`).
  *
  * Bun: `Bun.serve` sendfile only applies to `Bun.file(path)`; an already open fd
  * is sent by a streaming read. For sendfile on Bun, use

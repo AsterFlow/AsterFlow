@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
@@ -17,9 +14,7 @@ const ping = () => new Method({ path: '/ping' }).handler(({ response }) => respo
 
 const CASES = [
   { name: 'node', driver: adapters.node, args: (port: number) => [{ port }] },
-  { name: 'bun', driver: adapters.bun, args: (port: number) => [{ port }] },
-  { name: 'express', driver: adapters.express, args: (port: number) => [express(), port] },
-  { name: 'fastify', driver: adapters.fastify, args: (port: number) => [fastify(), { port, host: '::' }] }
+  { name: 'bun', driver: adapters.bun, args: (port: number) => [{ port }] }
 ] satisfies { name: string, driver: AnyAdapter, args: (port: number) => unknown[] }[]
 
 const start = (app: { listen: (...args: never) => Promise<void> }, args: unknown[]): Promise<void> => Reflect.apply(app.listen, app, args)
@@ -64,15 +59,13 @@ describe('listen()', () => {
     })
   }
 
-  for (const { name, driver, args } of CASES.filter(({ name }) => name === 'bun' || name === 'fastify')) {
-    test(`${name}: a callback that throws is called once and does not leave the server up`, async () => {
-      let calls = 0
-      const app = new AsterFlow({ driver, logger: new QuietLogger() }).controller(ping())
-      await expect(start(app, [...args(0), () => { calls++; throw new Error('callback') }])).rejects.toThrow('callback')
-      expect(calls).toBe(1)
-      expect(app.driver.server).toBeUndefined()
-    })
-  }
+  test('bun: a callback that throws is called once and does not leave the server up', async () => {
+    let calls = 0
+    const app = new AsterFlow({ driver: adapters.bun, logger: new QuietLogger() }).controller(ping())
+    await expect(app.listen({ port: 0 }, () => { calls++; throw new Error('callback') })).rejects.toThrow('callback')
+    expect(calls).toBe(1)
+    expect(app.driver.server).toBeUndefined()
+  })
 
   test('a failure to stop the server is logged and the hook error is still the one reported', async () => {
     const errors: string[] = []
@@ -150,12 +143,4 @@ describe('close()', () => {
     await app.close()
     expect(closed).toBe(1)
   })
-})
-
-test('asterflow and the adapters load without express and fastify installed', () => {
-  const build = Bun.spawnSync([process.execPath, 'build', join(import.meta.dir, '../core/src/index.ts'), '--target=node', '--packages=external'])
-  const output = build.stdout.toString()
-  // Booleans on purpose: a failed match would print the whole bundle.
-  expect(build.exitCode).toBe(0)
-  expect(/(?:from|import|require\()\s*["'](?:express|fastify)["']/.test(output)).toBe(false)
 })

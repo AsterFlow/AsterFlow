@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { createFastifyRequest, createNodeRequest, Request } from '../packages/request/src/index'
+import { createNodeRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, RouteInspector } from '../packages/router/src/index'
 import {
@@ -491,17 +491,9 @@ describe('rate-limit plugin', () => {
       expect(request.rateLimit?.key).toBe('4.4.4.4')
     })
 
-    test('fastify: the key is the socket address, not request.ip (Fastify trustProxy has no effect)', async () => {
+    test('node: X-Forwarded-For does not change the key', async () => {
       const app = await listen(makeApp({ limit: 1 }))
-      const fastifyRequest = {
-        ip: '9.9.9.9',
-        raw: { socket: { remoteAddress: '4.4.4.5' } },
-        socket: { remoteAddress: '4.4.4.5' },
-        headers: { 'x-forwarded-for': '9.9.9.9' },
-        method: 'GET',
-        url: '/hello'
-      }
-      const request = createFastifyRequest(fastifyRequest as never, app.classes.get(Request))
+      const request = createNodeRequest({ socket: { remoteAddress: '4.4.4.5' }, headers: { 'x-forwarded-for': '9.9.9.9' }, method: 'GET', url: '/hello' } as never, app.classes.get(Request))
       const response = (await app.driver.dispatch(request as never, (sent) => sent))!
       expect(response.body).toEqual({ remaining: 0, key: '4.4.4.5' })
     })

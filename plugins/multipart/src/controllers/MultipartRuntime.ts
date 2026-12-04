@@ -75,8 +75,7 @@ export class MultipartRuntime {
 
   /** `true` while a Node message is still being received; the Bun server ends refused uploads by itself. */
   static #isUnfinished(raw: unknown): boolean {
-    const message = raw as Partial<IncomingMessage> & { raw?: Partial<IncomingMessage> }
-    return (message.raw ?? message).complete === false // Fastify keeps the message in `raw`.
+    return (raw as Partial<IncomingMessage>).complete === false
   }
 
   /** Removes the temporary files written while parsing the request, if any. */

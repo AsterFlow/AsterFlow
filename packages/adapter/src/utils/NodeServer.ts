@@ -2,8 +2,7 @@ import { createNodeRequest, Request } from '@asterflow/request'
 import type { IncomingMessage, Server, ServerOptions, ServerResponse } from 'http'
 import type { Duplex } from 'stream'
 import { DEFAULT_GRACE_MS, type Adapter } from '../controllers/Adapter'
-import type { CloseOptions, ServerHandle } from '../types/adapter'
-import type { NodeRuntime } from '../types/nodeServer'
+import type { CloseOptions, Runtime, ServerHandle } from '../types/adapter'
 
 /** Raw response for an upgrade no handler took over (the socket did not go through Node's HTTP). */
 const UPGRADE_REQUIRED = 'HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'
@@ -11,7 +10,7 @@ const UPGRADE_REQUIRED = 'HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\n
 /** How often (ms) a closing server drops the keep-alive connections that became idle. */
 const IDLE_SWEEP_MS = 50
 
-/** Lifecycle of an `http.Server` shared by the Node, Express and Fastify adapters. */
+/** Lifecycle of the `http.Server` of the Node adapter. */
 export class NodeServer {
   /**
    * `http.createServer` options of the Node adapter. On Node with
@@ -20,14 +19,14 @@ export class NodeServer {
    * `h2c` (`curl --http2` sends it over plain HTTP). The rest goes through normal
    * routing, as on Bun. Versions without the option ignore it.
    */
-  static serverOptions<Type extends NodeRuntime>(adapter: Adapter<Type>): ServerOptions {
+  static serverOptions(adapter: Adapter<Runtime.Node>): ServerOptions {
     const options = {
       shouldUpgradeCallback: (request: IncomingMessage) => adapter.upgrades.size > 0 && !NodeServer.isH2c(request)
     }
     return options as ServerOptions
   }
 
-  /** `true` for `Upgrade: h2c` (cleartext HTTP/2, which the framework does not treat as an upgrade). */
+  /** `true` for `Upgrade: h2c` (cleartext HTTP/2, which AsterFlow does not treat as an upgrade). */
   static isH2c(request: IncomingMessage): boolean {
     return /^\s*h2c\s*$/i.test(String(request.headers.upgrade ?? ''))
   }
@@ -49,13 +48,8 @@ export class NodeServer {
    * accepted socket, including in-flight requests and upgraded sockets
    * (Bun's `node:http` `closeAllConnections()` does not drop in-flight
    * requests, so the sockets are tracked here).
-   * `close`: the framework's own close (e.g. `fastify.close()`).
    */
-  static handle<Type extends NodeRuntime>(
-    adapter: Adapter<Type>,
-    server: Server,
-    close: () => Promise<void> = () => NodeServer.closeServer(server)
-  ): ServerHandle<Type> {
+  static handle(adapter: Adapter<Runtime.Node>, server: Server): ServerHandle<Runtime.Node> {
     const detach = NodeServer.bindUpgrades(adapter, server)
     const sockets = new Set<Duplex>()
     const track = (socket: Duplex) => {
@@ -70,7 +64,7 @@ export class NodeServer {
         detach()
         const refuseReuse = (_request: IncomingMessage, output: ServerResponse) => NodeServer.endConnection(output)
         server.prependListener('request', refuseReuse)
-        const closing = close()
+        const closing = NodeServer.closeServer(server)
         const destroyAll = () => {
           server.closeAllConnections()
           for (const socket of sockets) socket.destroy()
@@ -109,7 +103,7 @@ export class NodeServer {
    * normal routing; on Node that only holds where `shouldUpgradeCallback` exists
    * and for `h2c` (see `serverOptions`).
    */
-  static bindUpgrades<Type extends NodeRuntime>(adapter: Adapter<Type>, server: Server): () => void {
+  static bindUpgrades(adapter: Adapter<Runtime.Node>, server: Server): () => void {
     const registry = adapter.upgrades
     const listener = (raw: IncomingMessage, socket: Duplex, head: Buffer) => {
       socket.on('error', (err) => {
@@ -118,8 +112,7 @@ export class NodeServer {
       })
       const run = async (): Promise<boolean> => {
         const request = createNodeRequest(raw, adapter.classes.get(Request))
-        // The context is the same on the three runtimes (only `runtime` changes); TS does not narrow a generic `Type`.
-        return adapter.upgrade({ runtime: adapter.runtime, request, raw, socket, head, server } as Parameters<Adapter<Type>['upgrade']>[0])
+        return adapter.upgrade({ runtime: adapter.runtime, request, raw, socket, head, server })
       }
       run()
         .then((handled) => { if (!handled) NodeServer.refuse(socket) })

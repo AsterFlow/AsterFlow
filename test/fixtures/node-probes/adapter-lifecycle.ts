@@ -1,5 +1,3 @@
-import express from 'express'
-import fastify from 'fastify'
 import { Agent, get } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../../../core/src/index'
@@ -7,7 +5,7 @@ import { adapters } from '../../../packages/adapter/src/index'
 import { Method } from '../../../packages/router/src/index'
 import { AdapterMatrix, type MatrixRow } from './adapter-matrix'
 
-/** Measurements of one adapter on real Node. */
+/** Measurements of the Node adapter on real Node. */
 export interface LifecycleResult {
   /** Status answered after a client reset its upgrade while the handler was pending. */
   afterReset: number
@@ -29,22 +27,10 @@ class QuietLogger extends Logger {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-const starters = {
-  async node(slowMs: number) {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).controller(slow(slowMs))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    return app
-  },
-  async express(slowMs: number) {
-    const app = new AsterFlow({ driver: adapters.express, logger: new QuietLogger() }).controller(slow(slowMs))
-    await app.listen(express(), 0, '127.0.0.1')
-    return app
-  },
-  async fastify(slowMs: number) {
-    const app = new AsterFlow({ driver: adapters.fastify, logger: new QuietLogger() }).controller(slow(slowMs))
-    await app.listen(fastify(), { port: 0, host: '127.0.0.1' })
-    return app
-  }
+async function start(slowMs: number) {
+  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).controller(slow(slowMs))
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  return app
 }
 
 function slow(ms: number) {
@@ -54,8 +40,8 @@ function slow(ms: number) {
   })
 }
 
-async function upgradeReset(name: keyof typeof starters) {
-  const app = await starters[name](0)
+async function upgradeReset() {
+  const app = await start(0)
   const { port } = app.driver.server!.address() as AddressInfo
   let upgraded = false
   app.driver.onUpgrade(async () => {
@@ -80,8 +66,8 @@ async function timeClose(app: { close(options: { graceMs: number }): Promise<voi
   return performance.now() - start
 }
 
-async function closeInFlight(name: keyof typeof starters) {
-  const app = await starters[name](150)
+async function closeInFlight() {
+  const app = await start(150)
   const { port } = app.driver.server!.address() as AddressInfo
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   const connection = new Promise<string | undefined>((resolve, reject) => {
@@ -96,8 +82,8 @@ async function closeInFlight(name: keyof typeof starters) {
   return { closeMs, connection: header }
 }
 
-async function closeBusy(name: keyof typeof starters): Promise<number> {
-  const app = await starters[name](20)
+async function closeBusy(): Promise<number> {
+  const app = await start(20)
   const { port } = app.driver.server!.address() as AddressInfo
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
   let running = true
@@ -120,14 +106,11 @@ async function closeBusy(name: keyof typeof starters): Promise<number> {
   return elapsed
 }
 
-const results: Record<string, LifecycleResult> = {}
-for (const name of ['node', 'express', 'fastify'] as const) {
-  results[name] = {
-    ...await upgradeReset(name),
-    ...await closeInFlight(name),
-    busyCloseMs: await closeBusy(name),
-    matrix: await AdapterMatrix.run(name)
-  }
+const result: LifecycleResult = {
+  ...await upgradeReset(),
+  ...await closeInFlight(),
+  busyCloseMs: await closeBusy(),
+  matrix: await AdapterMatrix.run('node')
 }
-console.log(JSON.stringify(results))
+console.log(JSON.stringify(result))
 process.exit(0)

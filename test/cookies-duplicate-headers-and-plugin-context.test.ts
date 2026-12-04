@@ -6,7 +6,7 @@ import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { ClassRegistry, Mixin, Plugin, PluginConfigError } from '../packages/plugin/src/index'
-import { BodyTooLargeError, createBunRequest, createExpressRequest, createFastifyRequest, createNodeRequest, Request } from '../packages/request/src/index'
+import { BodyTooLargeError, createBunRequest, createNodeRequest, Request } from '../packages/request/src/index'
 import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal'
 import { HeaderMap } from '../packages/request/src/utils/headers'
 import { AsterResponse, CookieError, CookieSerializer } from '../packages/response/src/index'
@@ -102,12 +102,10 @@ describe('duplicate request headers', () => {
     expect(request.getHeaderAll('Cookie')).toEqual(['a=1', 'b=2, c'])
     expect(request.getRawHeaders()).toContainEqual(['x-a', '1'])
     expect(request.getHeaderAll('missing')).toEqual([])
-    expect(createExpressRequest(message as never).getHeaderAll('cookie')).toHaveLength(2)
-    expect(createFastifyRequest({ raw: message, headers: message.headers, url: '/x', method: 'GET' } as never).getHeaderAll('cookie')).toHaveLength(2)
   })
 
   test('structural requests without rawHeaders fall back to getHeaders()', () => {
-    const request = createFastifyRequest({ headers: { 'x-a': '1' }, url: '/', method: 'GET' } as never)
+    const request = createNodeRequest({ headers: { 'x-a': '1' }, url: '/', method: 'GET' } as never)
     expect(request.getRawHeaders()).toEqual([['x-a', '1']])
     expect(request.getHeaderAll('X-A')).toEqual(['1'])
   })
@@ -161,9 +159,9 @@ describe('per-call body limit', () => {
     expect(sync.getBody({ maxBytes: 5 })).toBe('v')
   })
 
-  test('Fastify (real raw) checks the declared Content-Length of an already-parsed body', async () => {
+  test('Node checks the declared Content-Length of a real message', async () => {
     const message = await capture('POST /x HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{"a":123}')
-    const request = createFastifyRequest({ raw: message, body: { a: 123 }, headers: message.headers, url: '/x', method: 'POST' } as never)
+    const request = createNodeRequest(message)
     request.limits = { maxBodyBytes: 5 }
     await expect(request.getBody() as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
   })

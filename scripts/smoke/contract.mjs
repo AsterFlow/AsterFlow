@@ -46,19 +46,13 @@ async function start(adapter) {
     await app.listen({ port: 0, hostname: host })
     return { origin: `http://${host}:${app.driver.server.port}`, close: () => app.close({ force: true }) }
   }
-  if (adapter === 'node') await app.listen({ port: 0, host })
-  if (adapter === 'fastify') await app.listen((await import('fastify')).default(), { port: 0, host })
-  if (adapter === 'express') await new Promise((resolve) => app.listen(express(), 0, resolve))
-  const { server } = app.driver
-  const { port } = (server.server ?? server).address()
-  return { origin: `http://${host}:${port}`, close: () => app.close({ force: true }) }
+  await app.listen({ port: 0, host })
+  return { origin: `http://${host}:${app.driver.server.address().port}`, close: () => app.close({ force: true }) }
 }
-
-const { default: express } = await import('express')
 
 const post = (origin, body) => fetch(`${origin}/echo`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
 
-for (const adapter of process.versions.bun ? ['bun', 'node'] : ['node', 'express', 'fastify']) {
+for (const adapter of process.versions.bun ? ['bun', 'node'] : ['node']) {
   const { origin, close } = await start(adapter)
   try {
     const user = await fetch(`${origin}/users/42`)

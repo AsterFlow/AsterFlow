@@ -27,8 +27,6 @@ const answer = await fetch('http://localhost:3000/notes', {
 console.assert(answer.status === 413)
 ```
 
-A parser you mount on Express (`express.json()`) reads the body first: set its own `limit`.
-
 ## Uploads
 
 `@asterflow/multipart` has its own limits, independent of `maxBodyBytes`: 50 MiB for the whole body (`limits.bodyBytes`), 10 MiB per file and 10 files. Files stay in memory unless `fileHandling.keepInMemory` is `false`. The [README](../plugins/multipart/README.md#limits) lists all of them.

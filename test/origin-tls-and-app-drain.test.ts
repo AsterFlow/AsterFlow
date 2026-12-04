@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer, IncomingMessage } from 'http'
 import { createServer as createHttpsServer } from 'https'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { AsterRequest, createBunRequest, createExpressRequest, createFastifyRequest, createNodeRequest } from '../packages/request/src/index'
+import { AsterRequest, createBunRequest, createNodeRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
 import { ForwardedHeader } from '../packages/request/src/utils/Forwarded'
@@ -48,15 +46,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
 
-type Runtime = 'node' | 'bun' | 'express' | 'fastify'
+type Runtime = 'node' | 'bun'
 type Options = ConstructorParameters<typeof AsterFlow>[0]
-
-function rawFastify() {
-  const instance = fastify()
-  instance.removeAllContentTypeParsers()
-  instance.addContentTypeParser('*', (_request, _payload, done) => done(null))
-  return instance
-}
 
 async function serve(runtime: Runtime, build: (app: AsterFlow) => unknown, options: Options = {}): Promise<string> {
   const base = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })
@@ -67,8 +58,6 @@ async function serve(runtime: Runtime, build: (app: AsterFlow) => unknown, optio
     return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
   }
   if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(app.listen, app, [rawFastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 
@@ -81,28 +70,24 @@ const chunked = (size: number) => new ReadableStream<Uint8Array>({
 })
 
 describe('getBody() 413 uses the app drain settings on every adapter', () => {
-  for (const runtime of ['node', 'express', 'fastify'] as const) {
-    test(`${runtime}: IncomingBody.drain receives the app cap and timeout`, async () => {
-      const spy = spyOn(IncomingBody, 'drain')
-      try {
-        const route = new Method({ path: '/up', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
-        const a = await serve(runtime, (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 4096, drainTimeoutMs: 40 } })
-        const b = await serve(runtime, (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 2048, drainTimeoutMs: 30 } })
-        for (const url of [a, b]) {
-          const res = await fetch(`${url}/up`, { method: 'POST', body: chunked(200_000), duplex: 'half' } as RequestInit)
-          expect(res.status).toBe(413)
-          await res.arrayBuffer().catch(() => undefined)
-        }
-        // Express/Fastify drenam pelo cancelamento do stream, depois do 413 sair.
-        for (let i = 0; i < 50 && spy.mock.calls.length < 2; i++) await Bun.sleep(10)
-        const args = spy.mock.calls.map((call) => call[1])
-        expect(args).toContainEqual(expect.objectContaining({ cap: 4096, timeoutMs: 40 }))
-        expect(args).toContainEqual(expect.objectContaining({ cap: 2048, timeoutMs: 30 }))
-      } finally {
-        spy.mockRestore()
+  test('node: IncomingBody.drain receives the app cap and timeout', async () => {
+    const spy = spyOn(IncomingBody, 'drain')
+    try {
+      const route = new Method({ path: '/up', methods: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody()))
+      const a = await serve('node', (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 4096, drainTimeoutMs: 40 } })
+      const b = await serve('node', (app) => app.controller(route), { maxBodyBytes: 10, body: { drainCap: 2048, drainTimeoutMs: 30 } })
+      for (const url of [a, b]) {
+        const res = await fetch(`${url}/up`, { method: 'POST', body: chunked(200_000), duplex: 'half' } as RequestInit)
+        expect(res.status).toBe(413)
+        await res.arrayBuffer().catch(() => undefined)
       }
-    })
-  }
+      const args = spy.mock.calls.map((call) => call[1])
+      expect(args).toContainEqual(expect.objectContaining({ cap: 4096, timeoutMs: 40 }))
+      expect(args).toContainEqual(expect.objectContaining({ cap: 2048, timeoutMs: 30 }))
+    } finally {
+      spy.mockRestore()
+    }
+  })
 
   test('bun: BodyLimit.drain receives the app cap after a getBody() 413', async () => {
     const spy = spyOn(BodyLimit, 'drain')
@@ -157,42 +142,20 @@ describe('getOrigin() uses the socket protocol on a direct TLS server', () => {
     expect(await (await fetch(`https://127.0.0.1:${server.port}/`, insecure)).text()).toBe(`https://127.0.0.1:${server.port}`)
   })
 
-  test('express on https.createServer: https:// without trustProxy', async () => {
-    const app = express()
-    app.get('/', (req, res) => { res.send(String(createExpressRequest(req).getOrigin())) })
-    const server = createHttpsServer(TLS, app)
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    cleanups.push(() => new Promise((resolve) => server.close(resolve)))
-    const { port } = server.address() as AddressInfo
-    expect(await (await fetch(`https://127.0.0.1:${port}/`, insecure)).text()).toBe(`https://127.0.0.1:${port}`)
-  })
-
-  test('fastify({ https }): https:// without trustProxy', async () => {
-    const app = fastify({ https: TLS })
-    app.get('/', (req, reply) => reply.send(String(createFastifyRequest(req).getOrigin())))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    cleanups.push(() => app.close())
-    const { port } = app.server.address() as AddressInfo
-    expect(await (await fetch(`https://127.0.0.1:${port}/`, insecure)).text()).toBe(`https://127.0.0.1:${port}`)
-  })
-
   test('plain http servers stay http; an explicit protocol option wins', async () => {
     const route = new Method({ path: '/o', methods: ['get'] }).handler(({ request, response }) => response.success(`${request.getOrigin()} ${request.getOrigin({ protocol: 'https' })}`))
-    for (const runtime of ['node', 'bun', 'express', 'fastify'] as const) {
+    for (const runtime of ['node', 'bun'] as const) {
       const url = await serve(runtime, (app) => app.controller(route))
       const host = url.slice('http://'.length)
       expect(await (await fetch(`${url}/o`)).text()).toBe(`http://${host} https://${host}`)
     }
   })
 
-  test('express and fastify read socket.encrypted', () => {
+  test('node reads socket.encrypted', () => {
     const headers = { host: 'a.test' }
     const tlsReq = { headers, method: 'GET', url: '/', socket: { encrypted: true } }
-    expect(createExpressRequest(tlsReq as never).getOrigin()).toBe('https://a.test')
-    expect(createExpressRequest({ ...tlsReq, socket: {} } as never).getOrigin()).toBe('http://a.test')
-    expect(createExpressRequest({ headers, method: 'GET', url: '/' } as never).getOrigin()).toBe('http://a.test')
-    expect(createFastifyRequest({ headers, method: 'GET', url: '/', raw: tlsReq } as never).getOrigin()).toBe('https://a.test')
-    expect(createFastifyRequest({ headers, method: 'GET', url: '/' } as never).getOrigin()).toBe('http://a.test')
+    expect(createNodeRequest(tlsReq as never).getOrigin()).toBe('https://a.test')
+    expect(createNodeRequest({ ...tlsReq, socket: {} } as never).getOrigin()).toBe('http://a.test')
     expect(createNodeRequest({ headers, method: 'GET', url: '/' } as never).getOrigin()).toBe('http://a.test')
   })
 })

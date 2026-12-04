@@ -44,9 +44,7 @@ export type AsterFlowOptions<Drive extends AnyAdapter> = {
   /**
    * Request body limit in bytes (default: 1 MiB; `Infinity` turns it off). Enforced
    * while reading (chunked included) by `getBody()` and `getBodyStream()` on every
-   * adapter; above it the route answers 413 (`PAYLOAD_TOO_LARGE`). A body that an
-   * Express parser of yours (`express.json()`) already turned into an object is only
-   * checked by its `Content-Length`: set the parser's own `limit` too.
+   * adapter; above it the route answers 413 (`PAYLOAD_TOO_LARGE`).
    */
   maxBodyBytes?: number
   /**

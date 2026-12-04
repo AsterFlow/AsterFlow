@@ -1,5 +1,3 @@
-import express from 'express'
-import fastify from 'fastify'
 import { createReadStream } from 'node:fs'
 import { connect } from 'node:net'
 import { Readable } from 'node:stream'
@@ -75,7 +73,7 @@ const SOURCES = {
 
 /** Runs the same failing streams on one adapter. */
 export class StreamFailures {
-  static async run(name: 'bun' | 'node' | 'express' | 'fastify'): Promise<FailureResult> {
+  static async run(name: 'bun' | 'node'): Promise<FailureResult> {
     const logger = new Recorder()
     let release: () => void = () => undefined
     const released = new Promise<boolean>((resolve) => { release = () => resolve(true) })
@@ -98,8 +96,7 @@ export class StreamFailures {
     }))
     app.controller(new Method({ path: '/events' }).handler(({ response }) => response.stream(new ReadableStream({ pull: () => new Promise<void>(() => undefined) }), { contentType: 'text/event-stream' })))
     app.controller(new Method({ path: '/failed-events' }).handler(({ response }) => response.stream(throwingLater(), { immediate: true })))
-    const args = { bun: [{ port: 0 }], node: [{ port: 0 }], express: [express(), 0], fastify: [fastify(), { port: 0 }] }[name]
-    await Reflect.apply(app.listen, app, args)
+    await app.listen({ port: 0 })
     const server = app.driver.server as unknown as { port?: number, address?: () => { port: number } }
     const port = server.port ?? server.address!().port
     const rows: Record<string, FailureRow> = {}

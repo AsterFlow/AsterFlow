@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import type { Server as HttpServer, ServerResponse } from 'http'
+import type { ServerResponse } from 'http'
 import type { IncomingMessage } from 'http'
 import { PassThrough } from 'stream'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
@@ -141,34 +140,5 @@ describe('IncomingBody.drain with the response it belongs to', () => {
     ;(done as unknown as PassThrough).write('abcdef')
     if (!done.destroyed) await closed
     expect(done.destroyed).toBe(true)
-  })
-})
-
-describe('Express adapter maxBodyBytes + body parser', () => {
-  test('warns when a body parser is mounted and maxBodyBytes is set', async () => {
-    const logger = new QuietLogger()
-    const app = new AsterFlow({ driver: adapters.express, logger, maxBodyBytes: 10 })
-    const instance = express()
-    instance.use(express.json())
-    await Reflect.apply(app.listen, app, [instance, 0, '127.0.0.1'])
-    cleanup.push(() => app.close())
-    expect(logger.lines.some((line) => line.includes('Express body parser is active'))).toBe(true)
-    expect(app.driver.server as HttpServer).toBeDefined()
-  })
-
-  test('without a logger the warning goes to the console', async () => {
-    const instance = express()
-    instance.use(express.json())
-    const driver = Object.assign(Object.create(Object.getPrototypeOf(adapters.express) as object) as typeof adapters.express, adapters.express, { logger: undefined, limits: { maxBodyBytes: 10 }, handle: undefined })
-    const original = console.warn
-    const warned: unknown[] = []
-    console.warn = (...args: unknown[]) => { warned.push(args[0]) }
-    try {
-      await Reflect.apply(driver.listen, driver, [instance, 0, '127.0.0.1'])
-      cleanup.push(() => driver.close())
-    } finally {
-      console.warn = original
-    }
-    expect(String(warned[0])).toContain('Express body parser is active')
   })
 })

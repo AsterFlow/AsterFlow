@@ -8,7 +8,7 @@ const DRAIN_CAP = 64 * 1024
 /** Deadline (ms) of `drain()` without an explicit `timeoutMs`. */
 const DRAIN_TIMEOUT_MS = 1000
 
-/** Raw body of an `IncomingMessage` (Node, Express, Fastify) as a Web stream, delivered once. */
+/** Raw body of an `IncomingMessage` as a Web stream, delivered once. */
 export class IncomingBody {
   static readonly #claimed = new WeakSet<IncomingMessage>()
 

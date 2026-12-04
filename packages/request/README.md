@@ -10,7 +10,7 @@
 
 </div>
 
-> Wraps the native request object of Bun, Node, Express, or Fastify into one typed `AsterRequest`, so the rest of AsterFlow reads requests the same way regardless of runtime.
+> Wraps the native request object of Bun or Node into one typed `AsterRequest`, so the rest of AsterFlow reads requests the same way regardless of runtime.
 
 ## 📦 Installation
 
@@ -19,8 +19,6 @@
 ```bash
 bun add @asterflow/request@next
 ```
-
-The types of `createExpressRequest` and `createFastifyRequest` come from `express` (`@types/express`) and `fastify`, which are optional peer dependencies.
 
 ## ❓ How to use
 
@@ -36,7 +34,7 @@ Bun.serve({
 })
 ```
 
-`createNodeRequest`, `createExpressRequest` and `createFastifyRequest` take the native request of their runtime and give the same `AsterRequest`.
+`createNodeRequest` takes the `IncomingMessage` of `node:http` and gives the same `AsterRequest`.
 
 | Member | Gives |
 | --- | --- |
@@ -66,8 +64,6 @@ On Bun the headers were already merged before the request arrives, so `getHeader
 | `application/json`, `application/*+json` | The JSON value |
 | `application/x-www-form-urlencoded` | An object; repeated fields become arrays |
 | anything else, or none | The text |
-
-When Express or Fastify already parsed the body (`express.json()`), that value is used.
 
 In an AsterFlow app the core calls `getBody()` before the middlewares and passes the validated value as `schema`. A body that cannot be read never reaches the handler.
 
@@ -148,7 +144,7 @@ export default RouteInspector
 
 - After `getBody()`, the stream replays the bytes.
 - After `getBodyStream()`, `getBody()` rejects: the bytes belong to the stream.
-- It is `null` when something else read the body, such as `express.json()`.
+- It is `null` when something else read the body from the native request.
 - Over the limit, or when the client leaves, the stream fails with a `BodyReadError`. Let it out of the handler and the app answers 413, as for `getBody()`.
 - Cancelling it keeps the connection usable, so you can still answer.
 

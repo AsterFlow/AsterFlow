@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { createServer, type IncomingMessage, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { PassThrough } from 'stream'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createExpressRequest } from '../packages/request/src/adapters/express'
-import { createFastifyRequest } from '../packages/request/src/adapters/fastify'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import type { BodyReadError } from '../packages/request/src/controllers/BodyReadError'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
@@ -110,6 +106,10 @@ describe('Node request body stream', () => {
     expect(await post(url, '{oops')).toEqual({ code: 'INVALID_BODY', status: 400 })
   })
 
+  test('a request that is not a stream (structural mock) has none', () => {
+    expect(createNodeRequest({ headers: {}, url: '/', method: 'GET' } as never).getBodyStream()).toBeNull()
+  })
+
   test('getIp() is the socket peer address', async () => {
     const url = await nodeServer(async (raw) => ({ ip: createNodeRequest(raw).getIp() }))
     expect(((await (await fetch(url)).json()) as Json).ip).toContain('127.0.0.1')
@@ -145,63 +145,6 @@ describe('Bun request body stream', () => {
     } finally {
       await server.stop(true)
     }
-  })
-})
-
-describe('Express request body stream', () => {
-  async function expressServer(app: express.Express): Promise<string> {
-    app.all('/{*path}', async (req, res) => {
-      const request = createExpressRequest(req)
-      const stream = await text(request.getBodyStream())
-      res.json({ stream, body: stream === null ? await request.getBody() : undefined, ip: request.getIp() })
-    })
-    const server = app.listen(0, '127.0.0.1')
-    servers.push(server)
-    await new Promise<void>((resolve) => server.once('listening', resolve))
-    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  }
-
-  test('without a body parser the raw body streams', async () => {
-    const url = await expressServer(express())
-    const result = await post(url, '{"raw":true}')
-    expect(result.stream).toBe('{"raw":true}')
-    expect(result.ip).toContain('127.0.0.1')
-  })
-
-  test('after express.json() consumed the body the stream is null', async () => {
-    const app = express()
-    app.use(express.json())
-    const url = await expressServer(app)
-    expect(await post(url, '{"parsed":true}')).toEqual(expect.objectContaining({ stream: null, body: { parsed: true } }))
-  })
-})
-
-describe('Fastify request body stream', () => {
-  test('streams request.raw when a pass-through content parser is registered', async () => {
-    const app = fastify()
-    app.removeAllContentTypeParsers()
-    app.addContentTypeParser('*', (_req, _payload, done) => done(null))
-    app.post('/', async (req) => {
-      const request = createFastifyRequest(req)
-      return { stream: await text(request.getBodyStream()), ip: request.getIp() }
-    })
-
-    const result = await app.inject({ method: 'POST', url: '/', payload: 'streamed', headers: { 'content-type': 'text/plain' } })
-    expect(result.json<Json>()).toEqual({ stream: 'streamed', ip: '127.0.0.1' })
-    await app.close()
-  })
-
-  test('a body parsed by Fastify is not streamed again', async () => {
-    const app = fastify()
-    app.post('/', async (req) => ({ stream: createFastifyRequest(req).getBodyStream(), body: req.body }))
-    const result = await app.inject({ method: 'POST', url: '/', payload: { a: 1 } })
-    expect(result.json<Json>()).toEqual({ stream: null, body: { a: 1 } })
-    await app.close()
-  })
-
-  test('a request without raw (structural mock) has no stream', () => {
-    const request = createFastifyRequest({ headers: {}, url: '/', method: 'GET' } as never)
-    expect(request.getBodyStream()).toBeNull()
   })
 })
 

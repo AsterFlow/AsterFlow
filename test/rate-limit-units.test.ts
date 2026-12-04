@@ -196,12 +196,11 @@ describe('MemoryStore', () => {
 })
 
 describe('ClientAddress', () => {
-  test('fromRaw prefers socket.remoteAddress over the framework-computed ip', () => {
+  test('fromRaw reads socket.remoteAddress and nothing else', () => {
     expect(ClientAddress.fromRaw(null)).toBeUndefined()
     expect(ClientAddress.fromRaw('text')).toBeUndefined()
     expect(ClientAddress.fromRaw({ ip: '1.1.1.1', socket: { remoteAddress: '2.2.2.2' } })).toBe('2.2.2.2')
-    expect(ClientAddress.fromRaw({ ip: '1.1.1.1', socket: { remoteAddress: '' } })).toBe('1.1.1.1')
-    expect(ClientAddress.fromRaw({ ip: '', socket: {} })).toBeUndefined()
+    expect(ClientAddress.fromRaw({ ip: '1.1.1.1', socket: {} })).toBeUndefined()
     expect(ClientAddress.fromRaw({ socket: { remoteAddress: '' } })).toBeUndefined()
     expect(ClientAddress.fromRaw({})).toBeUndefined()
   })
@@ -293,7 +292,7 @@ describe('ClientAddress', () => {
     expect(ClientAddress.resolve(makeRequest(raw, headers), { trustProxy: true, ipv6Subnet: 56, proxyHeader: 'forwarded' })).toBe('1.1.1.1')
     expect(ClientAddress.resolve(makeRequest(raw, { 'forwarded': 'for=unknown', 'x-forwarded-for': '2.2.2.2' }), { trustProxy: 1, ipv6Subnet: 56, proxyHeader: 'forwarded' })).toBe('9.9.9.9')
     expect(ClientAddress.resolve(makeRequest(raw, { 'forwarded': 'for=_hidden', 'x-forwarded-for': 'junk' }), { trustProxy: true, ipv6Subnet: 56 })).toBe('9.9.9.9')
-    expect(ClientAddress.resolve(makeRequest({ ip: '::ffff:3.3.3.3' }), { trustProxy: true, ipv6Subnet: 56 })).toBe('3.3.3.3')
+    expect(ClientAddress.resolve(makeRequest({ socket: { remoteAddress: '::ffff:3.3.3.3' } }), { trustProxy: true, ipv6Subnet: 56 })).toBe('3.3.3.3')
     expect(ClientAddress.resolve(makeRequest(new globalThis.Request('http://local/')), { trustProxy: false, ipv6Subnet: 56 })).toBeUndefined()
   })
 })
@@ -514,7 +513,7 @@ describe('RateLimiter', () => {
     const { limiter } = makeLimiter({ limit: 1 })
     await RateLimiter.reset({})
     await expect(RateLimiter.reset({ rateLimit: await limiter.consume('x') })).rejects.toThrow('no owning limiter')
-    const request = makeRequest({ ip: '1.1.1.1' })
+    const request = makeRequest({ socket: { remoteAddress: '1.1.1.1' } })
     const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
     expect(await limiter.handle({ request, response: new AsterResponse(), logger: logger as never })).toBeUndefined()
     await RateLimiter.reset(request)
@@ -586,7 +585,7 @@ describe('RateLimiter', () => {
     const { limiter } = makeLimiter()
     expect(RateLimiter.ownerOf(await limiter.consume('k'))).toBeUndefined()
 
-    const request = makeRequest({ ip: '1.1.1.1' })
+    const request = makeRequest({ socket: { remoteAddress: '1.1.1.1' } })
     const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
     expect(await limiter.handle({ request, response: new AsterResponse(), logger: logger as never })).toBeUndefined()
     expect(RateLimiter.ownerOf(request.rateLimit!)).toBe(limiter)
@@ -649,7 +648,7 @@ describe('RateLimiter', () => {
     expect(makeLimiter({ store }).limiter.store).toBe(store)
     expect(makeLimiter().limiter.store).toBeInstanceOf(MemoryStore)
     expect(new RateLimiter(RateLimitPolicy.DEFAULTS).store).toBeInstanceOf(MemoryStore)
-    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).resolveKey(makeRequest({ ip: '1.1.1.1' }))).toBe('1.1.1.1')
+    expect(new RateLimiter(RateLimitPolicy.DEFAULTS).resolveKey(makeRequest({ socket: { remoteAddress: '1.1.1.1' } }))).toBe('1.1.1.1')
     expect(makeLimiter().limiter.headerOptions).toEqual({ headers: 'draft-11', legacyHeaders: false })
   })
 

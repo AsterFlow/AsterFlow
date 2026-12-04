@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { ErrorLog } from 'url-ast'
-import express from 'express'
-import fastify from 'fastify'
 import { EventEmitter } from 'events'
 import { writeFileSync } from 'fs'
-import type { Server as HttpServer, ServerResponse } from 'http'
+import { createServer, type Server as HttpServer, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
@@ -31,7 +29,7 @@ class MemoryLogger extends Logger {
   }
 }
 
-type RuntimeName = 'node' | 'express' | 'fastify' | 'bun'
+type RuntimeName = 'node' | 'bun'
 type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
 const apps: App[] = []
 afterEach(async () => {
@@ -42,7 +40,7 @@ function makeApp(runtime: RuntimeName, logger: Logger = new MemoryLogger()) {
   return new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger })
 }
 
-async function listen(app: unknown, runtime: RuntimeName, server?: unknown): Promise<string> {
+async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
   const target = app as App
   apps.push(target)
   if (runtime === 'bun') {
@@ -50,8 +48,6 @@ async function listen(app: unknown, runtime: RuntimeName, server?: unknown): Pro
     return `http://127.0.0.1:${(target.driver.server as Bun.Server<unknown>).port}`
   }
   if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(target.listen, target, [server ?? express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(target.listen, target, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 
@@ -199,16 +195,15 @@ describe('appendHeader framing headers and pre-set Set-Cookie', () => {
     }
   })
 
-  test('express: res.cookie() from a middleware survives next to appendCookie()', async () => {
-    const server = express()
-    server.use((_req, res, next) => {
-      res.cookie('mw', '1')
-      next()
+  test('a cookie that the owner of the ServerResponse already set survives next to appendCookie()', async () => {
+    const server = createServer((_req, res) => {
+      res.setHeader('Set-Cookie', 'mw=1; Path=/')
+      void new AsterResponse().appendCookie('sid=a; Path=/a').appendCookie('sid=b; Path=/b').send('ok').toServerResponse(res)
     })
-    const app = makeApp('express').controller(new Method({ path: '/c', methods: ['get'] }).handler(({ response }) => response.appendCookie('sid=a; Path=/a').appendCookie('sid=b; Path=/b').send('ok')))
-    const base = await listen(app, 'express', server)
-    const res = await fetch(`${base}/c`)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
     expect(res.headers.getSetCookie()).toEqual(['mw=1; Path=/', 'sid=a; Path=/a', 'sid=b; Path=/b'])
+    await new Promise((resolve) => server.close(resolve))
   })
 })
 

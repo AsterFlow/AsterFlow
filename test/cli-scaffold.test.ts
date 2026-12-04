@@ -30,10 +30,10 @@ const CASES: Case[] = [
   { name: 'security-plain', plugins: SECURITY, fs: false },
   { name: 'all-fs', plugins: ALL, fs: true },
   { name: 'all-plain', plugins: ALL.filter((id) => id !== 'fs'), fs: false },
-  // Other runtimes: entry with its own preamble/listen + plugins.
+  // The other runtime.
   { name: 'node-plain', plugins: ['cors', 'cookie', 'jwt', 'websocket', 'multipart'], fs: false, adapter: 'node' },
-  { name: 'express-fs', plugins: ['fs', 'helmet', 'auth', 'csrf', 'openapi'], fs: true, adapter: 'express' },
-  { name: 'fastify-plain', plugins: ['cors', 'session', 'rate-limit', 'static'], fs: false, adapter: 'fastify' }
+  { name: 'node-fs', plugins: ['fs', 'helmet', 'auth', 'csrf', 'openapi'], fs: true, adapter: 'node' },
+  { name: 'node-session-plain', plugins: ['cors', 'session', 'rate-limit', 'static'], fs: false, adapter: 'node' }
 ]
 
 /** Same mapping as `packages/tsconfig.base.json`, but absolute. */
@@ -384,17 +384,17 @@ describe('generated app boots in controller mode (no fs, many plugins)', () => {
   })
 })
 
-describe.each(['node', 'express', 'fastify'])('generated %s app, bundled and started with its own script', (adapter) => {
+describe('generated node app, bundled and started with its own script', () => {
   const app = new BootedApp()
 
   beforeAll(async () => {
-    await app.start(`boot-${adapter}`, ['cors', 'cookie', 'jwt', 'multipart'], '/', {}, adapter)
+    await app.start('boot-node', ['cors', 'cookie', 'jwt', 'multipart'], '/', {}, 'node')
   }, 30_000)
 
   afterAll(() => app.stop())
 
   test('runs on Node and answers its example routes', async () => {
-    const { scripts } = JSON.parse(await readFile(join(root, `boot-${adapter}/package.json`), 'utf-8')) as { scripts: { start: string } }
+    const { scripts } = JSON.parse(await readFile(join(root, 'boot-node/package.json'), 'utf-8')) as { scripts: { start: string } }
     expect(scripts.start).toBe('node dist/index.mjs')
     const set = await fetch(`${app.base}/cookies/set`)
     expect((await json(await fetch(`${app.base}/cookies/read`, { headers: { cookie: cookiesOf(set) } }))).data.greeting).toBe('hello')
@@ -402,7 +402,7 @@ describe.each(['node', 'express', 'fastify'])('generated %s app, bundled and sta
   })
 
   test('the dev script runs the sources on Node', async () => {
-    const dir = join(root, `boot-${adapter}`)
+    const dir = join(root, 'boot-node')
     const { scripts } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')) as { scripts: { dev: string } }
     const [command, ...args] = scripts.dev.split(' ')
     const port = freePort()
@@ -435,12 +435,12 @@ describe.each(['node', 'express', 'fastify'])('generated %s app, bundled and sta
 })
 
 describe('only the declared packages are needed', () => {
-  test.each(['node', 'express', 'fastify'])('a %s project typechecks without anything else installed', async (adapter) => {
+  test('a node project typechecks without anything else installed', async () => {
     const isolated = await mkdtemp(join(tmpdir(), 'asterflow-cli-declared-'))
     const out = spyOn(process.stdout, 'write').mockImplementation(() => true)
     try {
       const dir = join(isolated, 'app')
-      await runInit({ directory: dir, name: 'demo-app', adapter, plugins: 'cors', install: false, git: false, yes: true, packageManager: 'npm' })
+      await runInit({ directory: dir, name: 'demo-app', adapter: 'node', plugins: 'cors', install: false, git: false, yes: true, packageManager: 'npm' })
       const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')) as { dependencies: Record<string, string>, devDependencies: Record<string, string> }
       for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
         const installed = join(REPO, 'node_modules', name)

@@ -214,7 +214,7 @@ export class MultipartParser {
             )
 
           this.events.onError?.(err)
-          // We do not destroy the request stream: on Node/Express it shares the
+          // We do not destroy the request stream: on Node it shares the
           // socket with the response, and destroying it becomes ECONNRESET on the client.
           if (source.kind === 'node') {
             source.stream.off('data', countBody)

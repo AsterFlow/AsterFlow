@@ -6,7 +6,7 @@ function isReadable(value: unknown): value is Readable {
 }
 
 /**
- * Where a multipart body comes from: a Node `Readable` (Node, Express, Fastify)
+ * Where a multipart body comes from: a Node `Readable`
  * that is piped into busboy, or a Web `Request` (Bun) whose body is pumped
  * directly by {@link pumpWebBody}, skipping the `Readable.fromWeb` bridge.
  */
@@ -25,18 +25,14 @@ export interface PumpOptions {
 }
 
 /**
- * Resolves the raw request object handed to `AsterRequest` (which differs per
- * adapter - Node, Express, Fastify, Bun) into a {@link BodySource}. Returns
+ * Resolves the raw request of the adapter (Node or Bun) into a {@link BodySource}. Returns
  * `null` when the request has no body to read (e.g. a Bun `Request` with a null body).
  *
  * @throws {MultipartError} When the request shape is not supported.
  */
 export function resolveBody(raw: unknown): BodySource | null {
-  // Node & Express: `raw` is (or extends) http.IncomingMessage
+  // Node: `raw` is an http.IncomingMessage
   if (isReadable(raw)) return { kind: 'node', stream: raw }
-
-  // Fastify: `raw` is a FastifyRequest, whose real IncomingMessage lives at `.raw`
-  if (typeof raw === 'object' && raw !== null && 'raw' in raw && isReadable(raw.raw)) return { kind: 'node', stream: raw.raw }
 
   // Bun: `raw` is a Web API Request, whose body is a ReadableStream<Uint8Array> | null
   if (raw instanceof Request) return raw.body ? { kind: 'web', request: raw, body: raw.body } : null

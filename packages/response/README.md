@@ -124,7 +124,7 @@ The source can be a `ReadableStream`, an `AsyncIterable` of bytes or text (a gen
 - `Content-Type` is `options.contentType`, else the type of the blob, else the one already set, else `application/octet-stream`. `Content-Length` is `options.length`, else the size of the blob.
 - The source is read as fast as the client reads.
 - When the client leaves, the source is destroyed, even if it is idle.
-- The headers go out with the first chunk. `stream(source, { immediate: true })` sends them at once, for a stream that may stay idle; it is the default for `text/event-stream`. A source that fails before its first chunk then cuts the connection instead of answering 500. `Bun.serve`, and Fastify running on Bun, always send the headers with the first chunk: start an event stream with a comment (`': open\n\n'`).
+- The headers go out with the first chunk. `stream(source, { immediate: true })` sends them at once, for a stream that may stay idle; it is the default for `text/event-stream`. A source that fails before its first chunk then cuts the connection instead of answering 500. `Bun.serve` always sends the headers with the first chunk: start an event stream with a comment (`': open\n\n'`).
 - `HEAD` requests and statuses without a body (204, 304) release the source and send no body. `HEAD` declares a `Content-Length` only when the `GET` has one.
 - A chunk must be text or bytes. An object-mode `Readable` (a database cursor) type-checks but fails when it is sent: map each row to text first, such as `JSON.stringify(row) + '\n'`.
 - In an app, a source that fails before its first chunk (a missing file, a refused query) becomes a 500. One that fails later gives the client a cut response.

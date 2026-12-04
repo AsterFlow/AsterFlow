@@ -6,6 +6,8 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 
 ### Breaking
 
+- The Express and Fastify adapters were removed: `adapters.express`, `adapters.fastify`, `Runtime.Express`, `Runtime.Fastify`, `createExpressRequest` and `createFastifyRequest`. Use `adapters.node` or `adapters.bun`; the [migration guide](docs/migration/2.x-to-3.0.md#the-express-and-fastify-adapters-were-removed) shows how to move an application route by route.
+- `@asterflow/rate-limit` no longer reads the client address from `ip` of the raw request.
 - The route table is `app.routes`, a `Routes` of `@asterflow/router`: `app.routes()` is `app.routes.list()`, `app.findRoute()` is `app.routes.find()` and `app.matchRoute()` is `app.routes.match()`. `app.reminist` was removed.
 - `RouteMatch` is `Match`. It and `RouteEntry` are exported by `@asterflow/router` instead of `asterflow`. `match.route` is `match.entry.route`, `match.isTemplated` is `match.templated`, `match.isDynamic` is `match.entry.url.ast.isDynamic`, and `match.tryParams()` is a `try` around `match.params`.
 - `InferReministContext<typeof app.reminist>` is `InferRoutesContext<typeof app.routes>`.

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
+import { Readable } from 'node:stream'
 import { AsterFlow, ErrorLog, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { AsterRequest, BodyTooLargeError, createFastifyRequest } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError, createNodeRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Match, Method } from '../packages/router/src/index'
 
@@ -43,21 +44,23 @@ describe('getHeaders() cache is on by default', () => {
   })
 })
 
-describe('structural Fastify applies the declared Content-Length', () => {
-  const structural = (contentLength?: string) => ({ headers: contentLength ? { 'content-length': contentLength } : {}, body: { a: 1 }, method: 'POST', url: '/' })
+describe('Node applies the declared Content-Length', () => {
+  const structural = (contentLength?: string) => Object.assign(Readable.from([Buffer.from('{"a":1}')]), {
+    headers: { 'content-type': 'application/json', ...contentLength && { 'content-length': contentLength } }, method: 'POST', url: '/'
+  })
 
   test('a declared length over maxBodyBytes is a 413', async () => {
-    const request = createFastifyRequest(structural('5000') as never)
+    const request = createNodeRequest(structural('5000') as never)
     request.limits = { maxBodyBytes: 100 }
     const err = await (request.getBody() as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err)).toBe(true)
   })
 
   test('under the limit, or without Content-Length, the parsed body is returned', async () => {
-    const small = createFastifyRequest(structural('7') as never)
+    const small = createNodeRequest(structural('7') as never)
     small.limits = { maxBodyBytes: 100 }
     expect(await small.getBody()).toEqual({ a: 1 })
-    const none = createFastifyRequest(structural() as never)
+    const none = createNodeRequest(structural() as never)
     none.limits = { maxBodyBytes: 100 }
     expect(await none.getBody()).toEqual({ a: 1 })
   })

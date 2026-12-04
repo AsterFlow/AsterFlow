@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { readlinkSync, writeFileSync } from 'fs'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
@@ -21,8 +19,8 @@ class QuietLogger extends Logger {
 }
 
 type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean, graceMs?: number }): Promise<void>, driver: AnyAdapter, classes: AsterFlow['classes'] }
-type Runtime = 'node' | 'bun' | 'express' | 'fastify'
-const RUNTIMES = ['node', 'bun', 'express', 'fastify'] as const
+type Runtime = 'node' | 'bun'
+const RUNTIMES = ['node', 'bun'] as const
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
@@ -33,8 +31,6 @@ async function serve(runtime: Runtime, build: (app: AsterFlow) => unknown, optio
   const app = (build(base) ?? base) as unknown as App
   apps.push(app)
   if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
     return { url: (app.driver.server as unknown as Bun.Server<unknown>).url.origin, app }
@@ -256,25 +252,23 @@ describe('Bun close() is bounded by default', () => {
     expect(performance.now() - started).toBeLessThan(4500)
   }, 10_000)
 
-  for (const runtime of ['node', 'express', 'fastify'] as const) {
-    test(`${runtime}: close({ graceMs }) force-closes a request that never finishes`, async () => {
-      let entered!: () => void
-      const inside = new Promise<void>((resolve) => { entered = resolve })
-      const route = new Method({ path: '/never', methods: ['get'] }).handler(async ({ response }) => {
-        entered()
-        await new Promise(() => {})
-        return response.success('never')
-      })
-      const { app, url } = await serve(runtime, (base) => base.controller(route))
-      apps.splice(apps.indexOf(app), 1)
-      const client = fetch(`${url}/never`).then(() => 'answered', () => 'reset')
-      await inside
-      const started = performance.now()
-      await app.close({ graceMs: 100 })
-      expect(performance.now() - started).toBeLessThan(1500)
-      expect(await client).toBe('reset')
-    }, 10_000)
-  }
+  test('node: close({ graceMs }) force-closes a request that never finishes', async () => {
+    let entered!: () => void
+    const inside = new Promise<void>((resolve) => { entered = resolve })
+    const route = new Method({ path: '/never', methods: ['get'] }).handler(async ({ response }) => {
+      entered()
+      await new Promise(() => {})
+      return response.success('never')
+    })
+    const { app, url } = await serve('node', (base) => base.controller(route))
+    apps.splice(apps.indexOf(app), 1)
+    const client = fetch(`${url}/never`).then(() => 'answered', () => 'reset')
+    await inside
+    const started = performance.now()
+    await app.close({ graceMs: 100 })
+    expect(performance.now() - started).toBeLessThan(1500)
+    expect(await client).toBe('reset')
+  }, 10_000)
 
   test('a handler that never resolves: close({ graceMs }) returns within graceMs + 1000 ms', async () => {
     let entered!: () => void

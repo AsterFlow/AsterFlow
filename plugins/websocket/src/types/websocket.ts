@@ -46,7 +46,7 @@ export interface WebSocketConfig {
   protocols?: readonly string[]
   /** Maximum message size in bytes (closes with 1009). Default 1 MiB. */
   maxPayload: number
-  /** Ping/pong interval in ms (Node/Express/Fastify); `0` turns it off. Default 30000. */
+  /** Ping/pong interval in ms (Node); `0` turns it off. Default 30000. */
   heartbeatInterval: number
   /** Bun: seconds without traffic before closing (with `sendPings`). Default 120. */
   idleTimeout: number
@@ -125,7 +125,7 @@ export interface WebSocketRouteOptions<
   origins?: WebSocketOriginPolicy
   /**
    * Message limit of this route (bytes); never above the plugin limit.
-   * Node/Express/Fastify refuse the frame already on read; on Bun the native
+   * Node refuses the frame already on read; on Bun the native
    * limit is the plugin one and the route one is checked after the frame is received.
    */
   maxPayload?: number

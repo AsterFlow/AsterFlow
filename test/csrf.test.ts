@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:te
 import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
-import { AsterRequest, BodyTooLargeError, Request, createBunRequest, createExpressRequest, createFastifyRequest, createNodeRequest } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError, Request, createBunRequest, createNodeRequest } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, RouteInspector, type AnyRouter, type MethodClass } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/index'
@@ -471,7 +471,7 @@ describe('adapters', () => {
     return { token, cookie, Ctor, dispatch }
   }
 
-  // A repeated header arrives as an array (Node/Express/Fastify) and becomes `a, b`.
+  // A repeated header arrives as an array (Node) and becomes `a, b`.
   const incoming = (token: string, cookie: string, extra: Record<string, unknown> = {}) => ({
     method: 'POST',
     url: '/submit',
@@ -494,15 +494,6 @@ describe('adapters', () => {
       'content-type': 'application/x-www-form-urlencoded', 'content-length': String(payload.length)
     }))
     expect(await dispatch(createNodeRequest(raw as never, Ctor))).toBe('ok')
-  })
-
-  test('Express and Fastify: body pre-parsed by the framework; duplicated header', async () => {
-    const { token, cookie, Ctor, dispatch } = await prepared()
-    for (const create of [createExpressRequest, createFastifyRequest]) {
-      const parsed = { ...incoming('', cookie, { 'content-type': 'application/json', 'content-length': '80' }), body: { _csrf: token }, routeOptions: {}, hostname: HOST }
-      expect(await dispatch(create(parsed as never, Ctor))).toBe('ok')
-      expect(await dispatch(create(incoming(token, cookie, { 'x-csrf-token': [token, token] }) as never, Ctor))).toBe('CSRF_TOKEN_MALFORMED')
-    }
   })
 
   test('Bun: Web Request with header or JSON body', async () => {
@@ -812,11 +803,6 @@ describe('round-2 hardening', () => {
     const node = () => Object.assign(Readable.from([Buffer.from(big)]), { method: 'POST', url: '/submit', originalUrl: '/submit', socket: {}, routeOptions: {}, hostname: HOST, headers })
     const factories = [
       () => createNodeRequest(node() as never, Ctor),
-      () => createExpressRequest(node() as never, Ctor),
-      () => {
-        const raw = node()
-        return createFastifyRequest({ ...raw, raw } as never, Ctor)
-      },
       () => createBunRequest(new globalThis.Request(`${ORIGIN}/submit`, {
         method: 'POST', headers,
         body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close() } })
@@ -832,26 +818,23 @@ describe('round-2 hardening', () => {
     }
   })
 
-  test('a body pre-parsed by the framework is read through the core limit', async () => {
-    const app = await standard({ maxBodyBytes: 10 })
+  test('a JSON body is read through the core limit', async () => {
+    const app = await standard({ maxBodyBytes: 300 })
     const { token, cookie } = await issue(app)
     const Ctor = app.classes.get(Request) as never
-    for (const create of [createExpressRequest, createFastifyRequest]) {
-      const parsed = {
-        method: 'POST', url: '/submit', originalUrl: '/submit', socket: {}, routeOptions: {}, hostname: HOST,
-        headers: { host: HOST, origin: ORIGIN, cookie, 'content-type': 'application/json' },
-        body: { _csrf: token }
-      }
-      const res = await app.driver.dispatch(create(parsed as never, Ctor) as never, (r) => r) as AsterResponse
-      expect(statusOf(res)).toBe(200)
-      // Negative: the same pre-parsed body with a wrong token proves the body was inspected.
-      const wrong = { ...parsed, body: { _csrf: 'wrong' } }
-      const bad = await app.driver.dispatch(create(wrong as never, Ctor) as never, (r) => r) as AsterResponse
-      expect(json(bad).code).toBe('CSRF_TOKEN_INVALID')
+    const { Readable } = await import('node:stream')
+    const headers = { host: HOST, origin: ORIGIN, cookie, 'content-type': 'application/json' }
+    const factories = [
+      (body: string, extra: object) => createNodeRequest(Object.assign(Readable.from([Buffer.from(body)]), { method: 'POST', url: '/submit', socket: {}, headers: { ...headers, ...extra } }) as never, Ctor),
+      (body: string, extra: object) => createBunRequest(new globalThis.Request(`${ORIGIN}/submit`, { method: 'POST', body, headers: { ...headers, ...extra } }), Ctor)
+    ]
+    for (const create of factories) {
+      const send = async (value: string, extra: object = {}) => await app.driver.dispatch(create(JSON.stringify({ _csrf: value }), extra) as never, (r) => r) as AsterResponse
+      expect(statusOf(await send(token))).toBe(200)
+      // Negative: the same body with a wrong token proves the body was inspected.
+      expect(json(await send('wrong')).code).toBe('CSRF_TOKEN_INVALID')
       // Content-Length above the limit: the core checks the declared value in both (body not inspected).
-      const over = { ...parsed, headers: { ...parsed.headers, 'content-length': '5000' } }
-      const big = await app.driver.dispatch(create(over as never, Ctor) as never, (r) => r) as AsterResponse
-      expect(outcome(big)).toBe('CSRF_TOKEN_MISSING')
+      expect(outcome(await send(token, { 'content-length': '5000' }))).toBe('CSRF_TOKEN_MISSING')
     }
   })
 

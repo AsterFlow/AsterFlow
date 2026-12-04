@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { createBunRequest, InvalidBodyError } from '../packages/request/src/index'
@@ -59,23 +57,11 @@ describe('wrong arguments say what to pass', () => {
   afterEach(async () => { await Promise.all(opened.splice(0).map((app) => app.close())) })
 
   test('driver', () => {
-    for (const driver of ['bun', {}]) expect(() => create({ driver })).toThrow('driver must be an adapter, such as adapters.bun')
+    for (const driver of ['bun', {}, () => undefined]) expect(() => create({ driver })).toThrow('driver must be an adapter, such as adapters.bun')
   })
 
   test('app.use()', () => {
-    for (const plugin of [undefined, {}, express.json()]) expect(() => call(new AsterFlow(), 'use', plugin)).toThrow(new TypeError('app.use() expects a plugin created with Plugin.create()'))
-  })
-
-  test('listen() of Express and Fastify', async () => {
-    const errors: unknown[] = []
-    const onListen = (err: unknown) => { errors.push(err) }
-    for (const args of [[{ port: 0 }], [undefined], [{ port: 0 }, onListen]]) {
-      await expect(call(new AsterFlow({ driver: adapters.express }), 'listen', ...args)).rejects.toThrow('adapters.express needs your app: app.listen(express(), 3000)')
-    }
-    expect(errors).toEqual([expect.any(TypeError)])
-    for (const args of [[{ port: 0 }], [undefined], [fastify(), 0]]) {
-      await expect(call(new AsterFlow({ driver: adapters.fastify }), 'listen', ...args)).rejects.toThrow('app.listen(fastify(), { port: 3000 })')
-    }
+    for (const plugin of [undefined, {}, () => undefined]) expect(() => call(new AsterFlow(), 'use', plugin)).toThrow(new TypeError('app.use() expects a plugin created with Plugin.create()'))
   })
 
   test.skipIf(NodeProbe.skip)('adapters.bun on Node', async () => {

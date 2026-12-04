@@ -10,7 +10,7 @@
 
 </div>
 
-> Wires a runtime's native server (Bun.serve, Node's `http`, Express, Fastify) into AsterFlow, converting native requests to `Request` and sending back `AsterResponse` the same way regardless of runtime.
+> Wires a runtime's native server (`Bun.serve`, Node's `http`) into AsterFlow, converting native requests to `Request` and sending back `AsterResponse` the same way regardless of runtime.
 
 ## 📦 Installation
 
@@ -18,16 +18,14 @@
 bun add @asterflow/adapter@next
 ```
 
-`express` and `fastify` are optional peers: install one only to use its adapter. The package never imports them at runtime.
-
 ### ✨ Features
 
-- **`adapters`** - a ready-made `Adapter` instance for each runtime: `adapters.bun`, `adapters.node`, `adapters.express`, `adapters.fastify`
-- **`Runtime`** - the enum (`Bun`, `Node`, `Express`, `Fastify`) that types requests, listen arguments, and adapters to their runtime
+- **`adapters`** - a ready-made `Adapter` instance for each runtime: `adapters.bun`, `adapters.node`
+- **`Runtime`** - the enum (`Bun`, `Node`) that types requests, listen arguments, and adapters to their runtime
 - **`Adapter`** - a small class holding a `runtime`, a `listen(...)` function typed to that runtime's native `listen`/`serve` signature, and an `onRequest` hook that AsterFlow assigns to route native requests into its handler
-- **Request conversion per runtime** - each adapter calls the matching `create*Request` factory from `@asterflow/request` (`createBunRequest`, `createNodeRequest`, `createExpressRequest`, `createFastifyRequest`) before handing the request to `onRequest`
+- **Request conversion per runtime** - each adapter calls the matching `create*Request` factory from `@asterflow/request` (`createBunRequest`, `createNodeRequest`) before handing the request to `onRequest`
 - **Fallback response** - if `listen()` is called before `onRequest` is set, every adapter responds with a 500 instead of crashing
-- **Native server and lifecycle** - after `listen()`, `adapter.server` is the runtime's server (`http.Server` for Node/Express/Fastify, `Bun.Server` for Bun) and `adapter.close({ force? })` stops it
+- **Native server and lifecycle** - after `listen()`, `adapter.server` is the runtime's server (`http.Server` for Node, `Bun.Server` for Bun) and `adapter.close({ force? })` stops it
 - **Upgrade / WebSocket hooks** - `adapter.onUpgrade(handler)` and `adapter.upgrades` let a plugin take over HTTP upgrade requests on every runtime
 - **`onSend`** - a per-app callback that sees every outgoing response (route, 404, short-circuit, 422, thrown errors, adapter errors) right before it is sent; the core wires it to the plugins' `onSend` hooks
 - **Error-to-response conversion** - `Adapter.dispatch` turns a thrown value (an `Error`, an already-built `AsterResponse`, or anything else) into the standard JSON 500, built with the app's effective `AsterResponse` class (mixins apply), instead of hanging the connection
@@ -45,29 +43,7 @@ const app = new AsterFlow({ driver: adapters.bun }) // or adapters.node
 await app.listen({ port: 3000 })
 ```
 
-Express and Fastify need their own instance passed through `listen`, since AsterFlow mounts itself on it rather than starting its own server:
-
-```ts
-import { AsterFlow } from 'asterflow'
-import { adapters } from '@asterflow/adapter'
-import express from 'express'
-
-const app = new AsterFlow({ driver: adapters.express })
-
-await app.listen(express(), 3000)
-```
-
-```ts
-import { AsterFlow } from 'asterflow'
-import { adapters } from '@asterflow/adapter'
-import fastify from 'fastify'
-
-const app = new AsterFlow({ driver: adapters.fastify })
-
-await app.listen(fastify(), { port: 3000 })
-```
-
-`listen()` behaves the same on the four adapters: it resolves when the server accepts connections and rejects when it cannot start (port in use, second `listen()` without `close()`). The optional callback is called in both cases, before the promise settles.
+`listen()` behaves the same on both adapters: it resolves when the server accepts connections and rejects when it cannot start (port in use, second `listen()` without `close()`). The optional callback is called in both cases, before the promise settles.
 
 ## 🔌 Server, close and upgrades
 
@@ -82,21 +58,14 @@ await app.close() // plugin beforeClose -> driver.close() -> plugin onClose
 await app.close({ force: true }) // also drops in-flight requests, keep-alive and upgraded sockets
 ```
 
-`close()` without `force` waits for in-flight requests and open WebSockets, up to `graceMs`; a WebSocket plugin should close its sockets in `beforeClose`. On Node, Express and Fastify, responses sent while closing carry `Connection: close` and keep-alive connections are dropped as they become idle, so a client that reuses its connection does not hold the shutdown.
+`close()` without `force` waits for in-flight requests and open WebSockets, up to `graceMs`; a WebSocket plugin should close its sockets in `beforeClose`. On Node, responses sent while closing carry `Connection: close` and keep-alive connections are dropped as they become idle, so a client that reuses its connection does not hold the shutdown.
 
 - **Grace period** - `close({ graceMs })` bounds the graceful close: after it, the remaining connections (in-flight requests, SSE, slow downloads, WebSockets) are closed as with `force`. The default is **3000 ms** on every adapter (Bun waits at most 1000 ms more for handlers that never settle). Pass a larger value, or `Infinity` to wait without a limit, when your requests take longer.
 - `adapter.close()` clears `handle` only after the server stopped. If stopping fails, the promise rejects, `handle` stays set and `close()` can be retried. Concurrent calls share one promise (`adapter.closing`).
 
-### On Express and Fastify
-
-AsterFlow reads and parses the body itself, with the same parser as on Node and Bun, so `getBody()` and `getBodyStream()` need no configuration there.
-
-- **Express** - mounted with `app.use()`, after the middlewares you added before `listen()`. If one of them parsed the body (`express.json()`), AsterFlow uses its result and `getBodyStream()` is `null`. An error raised by an earlier middleware that no error handler of yours took is answered in the AsterFlow format (a malformed body is 400 `INVALID_BODY`, above the parser's `limit` is 413 `PAYLOAD_TOO_LARGE`) and goes through `onSend` and `onFinal`. `X-Powered-By` is disabled.
-- **Fastify** - mounted as `'*'` in its own encapsulated scope: the content-type parsers and the error handler of your instance keep working for your Fastify routes and do not run for the AsterFlow ones. Your hooks (`onRequest`, `preHandler`...) still run; their errors go to your error handler. A URL that Fastify cannot decode (`GET /%`) is answered by Fastify (400 `FST_ERR_BAD_URL`) before any plugin runs: change that with the `frameworkErrors` option of `fastify()`. Fastify also answers 404 by itself to methods it does not know (`PROPFIND`...), even with an `'all'` route: add them before `listen()` with `instance.addHttpMethod('PROPFIND', { hasBody: true })`. A failing stream never reaches your error handler before the headers: AsterFlow answers it (see below).
-
 ### Streams that fail
 
-The answer is the same on the four adapters. The headers are sent with the first chunk, except for `text/event-stream` and `stream(source, { immediate: true })` on Node, Express and Fastify (not on Bun, see `@asterflow/response`), which send them at once:
+The answer is the same on both adapters. The headers are sent with the first chunk, except for `text/event-stream` and `stream(source, { immediate: true })` on Node (not on Bun, see `@asterflow/response`), which send them at once:
 
 - A source that fails before it (a missing file, a refused query, a chunk that is neither text nor bytes) is logged and answers the standard 500, through `onSend`.
 - A later failure is logged and cuts the connection, so the client does not take the body as complete.
@@ -106,7 +75,7 @@ The answer is the same on the four adapters. The headers are sent with the first
 
 `adapter.onUpgrade(handler)` registers a handler and returns a function that removes it. Handlers run in order and the first one that returns `true` owns the request.
 
-- **Node / Express / Fastify** - the context is `{ runtime, request, raw: IncomingMessage, socket, head, server }`. The `'upgrade'` listener is only attached to the `http.Server` when a handler exists (also when the first one is added after `listen()`), so apps without WebSockets keep Node's default behaviour. An upgrade no handler claims gets a raw `HTTP/1.1 426 Upgrade Required` with `Connection: close`; one whose handler throws has its socket destroyed. A client that drops the connection while a handler is still pending is logged at debug level; the handler should check `socket.destroyed` after it awaits. Difference from Bun: there an unclaimed upgrade falls through to normal routing. On Node versions with the `shouldUpgradeCallback` server option (24.9+), the Node adapter (not Express/Fastify, which create their own server) uses it so `Upgrade: h2c` (sent by `curl --http2` on plain HTTP) and any upgrade while no handler is registered go through normal routing as well.
+- **Node** - the context is `{ runtime, request, raw: IncomingMessage, socket, head, server }`. The `'upgrade'` listener is only attached to the `http.Server` when a handler exists (also when the first one is added after `listen()`), so apps without WebSockets keep Node's default behaviour. An upgrade no handler claims gets a raw `HTTP/1.1 426 Upgrade Required` with `Connection: close`; one whose handler throws has its socket destroyed. A client that drops the connection while a handler is still pending is logged at debug level; the handler should check `socket.destroyed` after it awaits. Difference from Bun: there an unclaimed upgrade falls through to normal routing. On Node versions with the `shouldUpgradeCallback` server option (24.9+), the adapter uses it so `Upgrade: h2c` (sent by `curl --http2` on plain HTTP) and any upgrade while no handler is registered go through normal routing as well.
 - **Bun** - the context is `{ runtime, request, raw: Request, server }`; the handler calls `server.upgrade(raw, { data })` and **must return its boolean result** (returning `true` when the upgrade did not happen leaves Bun without a response). If a handler returns `true` while no Bun websocket handler is registered, the upgrade cannot have happened: the adapter logs an error and routes the request normally. Bun needs the socket handlers in `Bun.serve({ websocket })`: register them with `adapter.upgrades.setBunWebSocket({ open, message, close })` before `listen()` (for example in the plugin's `beforeInitialize`). A registration after `listen()` reloads the server; passing `websocket` to `listen()` as well is a conflict and `listen()` rejects. A declined upgrade falls through to normal routing, so a route can answer `426`.
 
 ```ts
@@ -125,7 +94,7 @@ Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
 - `onSend(request, response)` is the last step before sending, for every response. The core wires it to the `onSend` hooks.
 - `onFinal(request, response, error?)` runs once per request, after sending, with the response that was sent. Its errors are logged.
 - `send(response, request)` gets the request too: pass it to `response.toResponse(options, request)`, which then waits for the first chunk of a stream.
-- `refusal` is a response already decided by the host framework: `onRequest` is skipped, `onSend` and `onFinal` still run.
+- `refusal` is a response already decided, such as a refused WebSocket handshake: `onRequest` is skipped, `onSend` and `onFinal` still run.
 - `adapter.limits` (`maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs`, `trustProxy`) becomes `request.limits`, by reference. A value the request already has wins, and what is left out keeps the default of `@asterflow/request` (1 MiB for `maxBodyBytes`).
 - `adapter.clone(settings)` is the copy each app works on: it inherits from the adapter and has its own `upgrades`, `handle` and `closing`.
 - `HEAD`: after the `onSend` hooks the response is marked with `asHead()` and goes out without a body, with the headers and `Content-Length` of the `GET`.

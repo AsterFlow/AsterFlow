@@ -1,6 +1,6 @@
 import type { BunServerSocketLike, NodeSocketLike, NodeTransportListener, WebSocketTransport } from '../types/websocketTransport'
 
-/** Socket of the `ws` package (Node, Express, Fastify), with the heartbeat state. */
+/** Socket of the `ws` package (Node), with the heartbeat state. */
 export class NodeTransport implements WebSocketTransport {
   /** Answered the last ping (see `Heartbeat`). */
   isAlive = true

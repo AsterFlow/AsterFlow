@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { EventEmitter } from 'events'
 import { writeFileSync } from 'fs'
 import { open, type FileHandle } from 'fs/promises'
@@ -36,8 +34,8 @@ class MemoryLogger extends Logger {
   }
 }
 
-type RuntimeName = 'node' | 'express' | 'fastify' | 'bun'
-const RUNTIMES: RuntimeName[] = ['node', 'express', 'fastify', 'bun']
+type RuntimeName = 'node' | 'bun'
+const RUNTIMES: RuntimeName[] = ['node', 'bun']
 type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
 const apps: App[] = []
 afterEach(async () => {
@@ -56,8 +54,6 @@ async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
     return `http://127.0.0.1:${(target.driver.server as Bun.Server<unknown>).port}`
   }
   if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  if (runtime === 'express') await Reflect.apply(target.listen, target, [express(), 0, '127.0.0.1'])
-  if (runtime === 'fastify') await Reflect.apply(target.listen, target, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
   return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
 }
 

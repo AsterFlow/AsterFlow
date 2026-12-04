@@ -135,7 +135,7 @@ export class AsterRequest<
   }
   /**
    * Header lines as received (`[lowercase name, value]`), without joining
-   * duplicates, when the adapter has access to them (Node, Express, Fastify).
+   * duplicates, when the adapter has access to them (Node).
    * Bun/Fetch: the Fetch API already joined the duplicates, so it becomes one pair per
    * name from `getHeaders()`. Cached after the first call.
    */
@@ -144,8 +144,8 @@ export class AsterRequest<
     return this.#rawHeaders
   }
   /**
-   * Every value of `name`, one per received line (Node, Express,
-   * Fastify). Bun/Fetch join repeated lines (standard Fetch with `', '`,
+   * Every value of `name`, one per received line (Node).
+   * Bun/Fetch join repeated lines (standard Fetch with `', '`,
    * which breaks `Cookie`: RFC 6265bis §4.2.1 requires `'; '`): for
    * `cookie`, the joined value is split again by the heuristic of
    * `HeaderMap.splitMergedCookie`; other names come back as a single value.
@@ -160,7 +160,7 @@ export class AsterRequest<
   /**
    * Effective origin of the request (`https://example.com:8443`), or `undefined` without
    * a valid `Host`. The default protocol is `options.protocol`, otherwise the socket one
-   * (`RequestAbstract.getProtocol()`: TLS on Node/Express/Fastify, URL on
+   * (`RequestAbstract.getProtocol()`: TLS on Node, URL on
    * Bun), otherwise `'http'`. With `trustProxy: true` it uses **either** `Forwarded` (RFC
    * 7239, first element, quoted-strings respected) when it carries
    * `proto`/`host`, **or** the `X-Forwarded-Proto`/`X-Forwarded-Host` pair

@@ -1,7 +1,7 @@
 {
   "name": "@asterflow/websocket",
   "version": "3.0.0-beta.1",
-  "description": "WebSocket support for AsterFlow routes on Node, Bun, Express and Fastify, with typed messages and per-route handlers.",
+  "description": "WebSocket support for AsterFlow routes on Node and Bun, with typed messages and per-route handlers.",
   "keywords": [
     "asterflow",
     "plugin",

@@ -1,8 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { createHash } from 'crypto'
 import { EventEmitter } from 'events'
-import express from 'express'
-import fastify from 'fastify'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { gzipSync } from 'zlib'
@@ -963,24 +961,16 @@ describe('plugin over a real Node app', () => {
 
 interface AdapterTarget {
   name: string
-  driver: Adapter<Runtime.Fastify> | Adapter<Runtime.Bun> | Adapter<Runtime.Express>
+  driver: Adapter<Runtime.Node> | Adapter<Runtime.Bun>
   listen(app: LooseApp): Promise<string>
 }
 
 const adapterTargets: AdapterTarget[] = [
   {
-    name: 'express',
-    driver: adapters.express,
+    name: 'node',
+    driver: adapters.node,
     async listen(app) {
-      await app.listen(express(), 0, '127.0.0.1')
-      return `http://127.0.0.1:${((app.driver.server as unknown as Server).address() as AddressInfo).port}`
-    }
-  },
-  {
-    name: 'fastify',
-    driver: adapters.fastify,
-    async listen(app) {
-      await app.listen(fastify(), { port: 0, host: '127.0.0.1' }, () => {})
+      await app.listen({ port: 0, host: '127.0.0.1' })
       return `http://127.0.0.1:${((app.driver.server as unknown as Server).address() as AddressInfo).port}`
     }
   },
@@ -1005,7 +995,6 @@ describe.each(adapterTargets)('plugin over $name', (target) => {
 
   test('streams a POST body to the upstream (sha) and back', async () => {
     const url = await start()
-    // Fastify rejects types without a parser (415): plain text is accepted by all.
     const data = new TextEncoder().encode('abcdefghij'.repeat(100_000))
     const echo = await json(await fetch(`${url}/api/upload?x=1`, { method: 'POST', body: data, headers: { 'content-type': 'text/plain' } }))
     expect(echo).toMatchObject({ method: 'POST', url: '/upload?x=1' })

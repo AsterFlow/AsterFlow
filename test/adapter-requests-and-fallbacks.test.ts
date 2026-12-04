@@ -9,8 +9,6 @@ import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegi
 import { AdapterErrors } from '../packages/adapter/src/utils/errorHandler'
 import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createExpressRequest } from '../packages/request/src/adapters/express'
-import { createFastifyRequest } from '../packages/request/src/adapters/fastify'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { Request as AsterRequest } from '../packages/request/src/controllers/Request'
 import { HeaderMap } from '../packages/request/src/utils/headers'
@@ -80,8 +78,8 @@ describe('Bun request adapter', () => {
   })
 })
 
-describe('Node-based request adapters', () => {
-  test('every accessor works on node, express and fastify', async () => {
+describe('Node request adapter', () => {
+  test('every accessor works', async () => {
     const node = createNodeRequest(fakeMessage({ 'set-cookie': ['a=1', 'b=2'] }))
     expect(node.getHeaders()).toEqual({ 'set-cookie': 'a=1, b=2' })
     expect(node.getMethod()).toBe('GET')
@@ -90,23 +88,18 @@ describe('Node-based request adapters', () => {
 
     const message = fakeMessage({ 'x-a': 'b' })
     message.end()
-    const express = createExpressRequest(Object.assign(message, { body: undefined }) as never)
-    expect(await express.getBody()).toEqual({})
-    expect(express.getIp()).toBe('10.0.0.1')
-    expect(express.getHeaders()).toEqual({ 'x-a': 'b' })
-    expect(express.getMethod()).toBe('GET')
-    expect(express.getPathname()).toBe('/')
-    expect(await readAll(express.getBodyStream()!)).toBe('')
+    const empty = createNodeRequest(message)
+    expect(await empty.getBody()).toEqual({})
+    expect(await readAll(empty.getBodyStream()!)).toBe('')
 
-    const raw = fakeMessage({ 'x-f': 'y' })
+    const raw = Object.assign(fakeMessage({ 'x-f': 'y' }), { method: 'get', url: '/f' })
     raw.end('form=1')
-    const fastify = createFastifyRequest({ raw, headers: raw.headers, body: undefined, method: 'get', url: '/f' } as never)
-    expect(await fastify.getBody()).toBe('form=1')
-    expect(fastify.getIp()).toBe('10.0.0.1')
-    expect(fastify.getHeaders()).toEqual({ 'x-f': 'y' })
-    expect(fastify.getMethod()).toBe('GET')
-    expect(fastify.getPathname()).toBe('/f')
-    expect(await readAll(fastify.getBodyStream()!)).toBe('form=1')
+    const request = createNodeRequest(raw)
+    expect(await request.getBody()).toBe('form=1')
+    expect(request.getHeaders()).toEqual({ 'x-f': 'y' })
+    expect(request.getMethod()).toBe('GET')
+    expect(request.getPathname()).toBe('/f')
+    expect(await readAll(request.getBodyStream()!)).toBe('form=1')
   })
 
   test('HeaderMap.flatten joins repeated headers of a real Node request', async () => {

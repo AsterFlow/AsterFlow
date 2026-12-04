@@ -183,24 +183,12 @@ describe('generators', () => {
     expect(pkg.engines).toBeUndefined()
   })
 
-  test('package.json declares what each adapter imports, types included', async () => {
-    const express = await manifest('express', ['cors'])
-    expect(express.dependencies.express).toBe('^5.1.0')
-    expect(express.devDependencies['@types/express']).toBe('^5.0.6')
-    const fastify = await manifest('fastify', ['cors'])
-    expect(fastify.dependencies.fastify).toBe('^5.12.1')
-    expect(fastify.devDependencies['@types/express']).toBeUndefined()
-    expect((await manifest('node', ['cors'])).dependencies).not.toHaveProperty('express')
-  })
-
   test('the Node start script uses no flag that Node 20 rejects', async () => {
-    for (const adapter of ['node', 'express', 'fastify']) {
-      const pkg = await manifest(adapter, ['jwt'])
-      expect(pkg.scripts.start).toBe('node dist/index.mjs')
-      expect(pkg.engines).toEqual({ node: '>=20.12.0' })
-      expect(pkg.scripts.dev).toBe('tsx watch src/index.ts')
-      expect(pkg.devDependencies.tsx).toBeString()
-    }
+    const pkg = await manifest('node', ['jwt'])
+    expect(pkg.scripts.start).toBe('node dist/index.mjs')
+    expect(pkg.engines).toEqual({ node: '>=20.12.0' })
+    expect(pkg.scripts.dev).toBe('tsx watch src/index.ts')
+    expect(pkg.devDependencies.tsx).toBeString()
   })
 })
 

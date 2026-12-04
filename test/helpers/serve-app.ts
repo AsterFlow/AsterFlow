@@ -1,12 +1,10 @@
-import express from 'express'
-import fastify from 'fastify'
 import type { AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../../core/src/index'
 import { adapters } from '../../packages/adapter/src/index'
 import type { AnyAdapter } from '../../packages/adapter/src/types/adapter'
 
 /** Adapters an app can be served with. */
-export const ADAPTER_NAMES = ['bun', 'node', 'express', 'fastify'] as const
+export const ADAPTER_NAMES = ['bun', 'node'] as const
 export type AdapterName = typeof ADAPTER_NAMES[number]
 
 /** Logger that prints nothing. */
@@ -30,9 +28,7 @@ export async function serveApp(name: AdapterName, setup: (app: AsterFlow) => unk
   const app = new AsterFlow({ ...options, driver: adapters[name] as never, logger: new SilentLogger() })
   setup(app as never)
   const target = app as unknown as ListeningApp
-  const address = { port: 0, host: '127.0.0.1', hostname: '127.0.0.1' }
-  const args = { bun: [address], node: [address], express: [express(), 0, '127.0.0.1'], fastify: [fastify(), address] }[name]
-  await Reflect.apply(target.listen, target, args)
+  await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1', hostname: '127.0.0.1' }])
   const server = target.driver.server as unknown as { port?: number, address?: () => AddressInfo }
   const port = typeof server.address === 'function' ? server.address().port : server.port!
   return { port, url: `http://127.0.0.1:${port}`, close: () => target.close({ force: true }) }

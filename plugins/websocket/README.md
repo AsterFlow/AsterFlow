@@ -10,7 +10,7 @@
 
 </div>
 
-> WebSocket routes for AsterFlow on Node, Bun, Express and Fastify, with typed and validated messages, rooms, broadcast, heartbeat and graceful shutdown.
+> WebSocket routes for AsterFlow on Node and Bun, with typed and validated messages, rooms, broadcast, heartbeat and graceful shutdown.
 
 ## 📦 Installation
 
@@ -30,7 +30,7 @@ const app = new AsterFlow()
 
 ### ✨ Features
 
-- **One API, four runtimes** - Node, Express and Fastify accept through the `ws` package (`noServer` + `handleUpgrade`); Bun uses its native `Bun.serve` websocket handlers. Your handlers see the same `WebSocketConnection` everywhere.
+- **One API, two runtimes** - Node accepts through the `ws` package (`noServer` + `handleUpgrade`); Bun uses its native `Bun.serve` websocket handlers. Your handlers see the same `WebSocketConnection` on both.
 - **Route extension** - `.ws({ open, message, close, error, drain })` on `Method`; the path params (`/chat/:room`) and the request headers are available on `open`.
 - **Typed messages** - pass a [kfg](https://www.npmjs.com/package/kfg) (`c`) or zod 3/4 `schema` and `message` receives the parsed value, typed. Text that is not JSON closes with `1007` and the reason `Invalid JSON`, and a schema failure with `1007` and `Invalid message` (or, with `invalidMessage: 'error'`, sends `{ error, message, issues? }` where `issues` is `{ path, message, code }[]`, without the received value); the issues are also logged at debug level; a binary frame on a JSON route closes with `1003`.
 - **Handshake security** - RFC 6455 validation (`400`/`426` with a JSON error body), an `Origin` allowlist against cross-site WebSocket hijacking (same-origin by default) and an `upgrade` hook for authentication (only `true` or an object accepts; anything else answers `401` with `WWW-Authenticate: Bearer`, a thrown `WebSocketError` answers with its own status, an object becomes `conn.data`).
@@ -125,7 +125,7 @@ The defaults are exported as `DEFAULT_CONFIG` (frozen, `Readonly<WebSocketConfig
 | `trustProxy` | `false` | Use the first `X-Forwarded-Host` instead of `Host` for the same-origin check |
 | `protocols` | none | Supported subprotocols in preference order |
 | `maxPayload` | `1 MiB` | Maximum message size; routes may only lower it |
-| `heartbeatInterval` | `30000` | Ping interval in ms on Node/Express/Fastify (`0` disables) |
+| `heartbeatInterval` | `30000` | Ping interval in ms on Node (`0` disables) |
 | `idleTimeout` | `120` | Bun idle timeout in seconds, up to `960` |
 | `maxQueuedMessages` | `1024` | Received messages waiting for the (serial) handler; above it the connection closes with `1008` |
 | `maxQueuedBytes` | `4 MiB` | Bytes of the received messages waiting for the handler, the running one included; a message that would go over it closes the connection with `1008`. A message that finds nothing waiting always passes |
@@ -139,13 +139,13 @@ The defaults are exported as `DEFAULT_CONFIG` (frozen, `Readonly<WebSocketConfig
 
 - On Bun the plugin registers the `Bun.serve` websocket handlers itself; do not also pass `websocket` to `app.listen()` (the core rejects the conflict). Each app registers its own handler (`upgrades.replaceBunWebSocket`) and `app.close()` removes it, unless another party replaced it in the meantime.
 - A handler that throws (or rejects) calls `error` and closes with `1011`; it never becomes an unhandled rejection. `close`, `error` and `drain` may be async too; a failure there is only logged.
-- `conn.send()` returns `'queued'` when the outgoing buffer did not flush at once; the route `drain` handler fires when it empties (Bun natively; Node/Express/Fastify through the `ws` write callback).
+- `conn.send()` returns `'queued'` when the outgoing buffer did not flush at once; the route `drain` handler fires when it empties (Bun natively; Node through the `ws` write callback).
 - `open` and `message` run in order per connection: messages wait for an async `open` and for the previous message.
 - Same-origin compares only the host of `Origin` with `Host` (the scheme is ignored). Behind a TLS-terminating proxy that rewrites `Host`, set `trustProxy: true` or list the public origins. A function policy only receives present origins: a missing `Origin` is decided by `allowMissingOrigin` first.
 - Message queue: `open` and `message` run serially. Messages still queued are dropped when the connection closes or when `open` throws, so `message` never runs after `close`.
-- Payload limits: on Node/Express/Fastify the route `maxPayload` is enforced by `ws` while the frame is received (one internal server per distinct limit). On Bun the native `maxPayloadLength` is the plugin-wide limit; a stricter route limit is checked after the frame arrives, so memory per frame is bounded by the plugin `maxPayload`.
+- Payload limits: on Node the route `maxPayload` is enforced by `ws` while the frame is received (one internal server per distinct limit). On Bun the native `maxPayloadLength` is the plugin-wide limit; a stricter route limit is checked after the frame arrives, so memory per frame is bounded by the plugin `maxPayload`.
 - A client that breaks the protocol (a frame over `maxPayload`, invalid UTF-8) is logged at debug level. On Node the route `error` hook receives it, the client sees the proper code (`1009`, `1007`...) and the `close` hook reports `1006`, because the client never answered the close. Bun drops the socket over its native limit without calling `error`, and the client may see `1006`.
-- An upgrade to a path without a `.ws()` route is not taken by the plugin: on Node/Express/Fastify the core answers `426` and closes the socket, on Bun the request continues as normal HTTP (`404` for unknown paths).
+- An upgrade to a path without a `.ws()` route is not taken by the plugin: on Node the core answers `426` and closes the socket, on Bun the request continues as normal HTTP (`404` for unknown paths).
 
 ## 🔗 Related Packages
 

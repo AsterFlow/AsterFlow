@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import { readdir } from 'node:fs/promises'
 import { mkdir, rename, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
@@ -675,22 +673,6 @@ const targets: { name: string, start(): Promise<{ origin: string, close(): Promi
     async start() {
       const app = withStatic(adapters.node)
       await app.listen({ port: 0, host: '127.0.0.1' })
-      return { origin: httpUrl(app.driver.server as HttpServer), close: () => app.close() }
-    }
-  },
-  {
-    name: 'express',
-    async start() {
-      const app = withStatic(adapters.express)
-      await app.listen(express(), 0, '127.0.0.1')
-      return { origin: httpUrl(app.driver.server as HttpServer), close: () => app.close() }
-    }
-  },
-  {
-    name: 'fastify',
-    async start() {
-      const app = withStatic(adapters.fastify)
-      await app.listen(fastify(), { port: 0, host: '127.0.0.1' }, () => {})
       return { origin: httpUrl(app.driver.server as HttpServer), close: () => app.close() }
     }
   },

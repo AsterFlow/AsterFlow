@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import express from 'express'
-import fastify from 'fastify'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
@@ -43,7 +41,7 @@ function closeRecorder(events: string[]) {
     .on('onClose', ({ instance }) => { events.push(`onClose:${instance.driver.server ? 'up' : 'down'}`) })
 }
 
-/** App seen without the concrete runtime (the tests go through the four adapters). */
+/** App seen without the concrete runtime (the tests go through both adapters). */
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   driver: Adapter<Runtime.Node>
@@ -64,22 +62,6 @@ const targets: Target[] = [
     driver: adapters.node,
     async listen(app) {
       await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'express',
-    driver: adapters.express,
-    async listen(app) {
-      await Reflect.apply(app.listen, app, [express(), 0, '127.0.0.1'])
-      return httpUrl(app.driver.server as HttpServer)
-    }
-  },
-  {
-    name: 'fastify',
-    driver: adapters.fastify,
-    async listen(app) {
-      await Reflect.apply(app.listen, app, [fastify(), { port: 0, host: '127.0.0.1' }, () => {}])
       return httpUrl(app.driver.server as HttpServer)
     }
   },
@@ -282,13 +264,5 @@ describe('app.close() semantics', () => {
     await expect(node.listen({ port, host: '127.0.0.1' }, (err) => errors.push(err))).rejects.toThrow()
     expect(errors[0]).toBeInstanceOf(Error)
     expect(node.driver.server).toBeUndefined()
-
-    const instance = fastify()
-    const app = new AsterFlow({ driver: adapters.fastify, logger: new QuietLogger() })
-    const reported: Array<Error | null> = []
-    await expect(app.listen(instance, { port, host: '127.0.0.1' }, (err) => reported.push(err))).rejects.toThrow()
-    expect(reported[0]).toBeInstanceOf(Error)
-    expect(app.driver.server).toBeUndefined()
-    await instance.close()
   })
 })
