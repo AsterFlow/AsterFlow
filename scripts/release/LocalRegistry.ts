@@ -26,6 +26,8 @@ export class LocalRegistry {
   readonly published: string[] = []
   /** Packages whose publish is refused, to rehearse a failure in the middle. */
   readonly refused = new Set<string>()
+  /** Packages served strictly from memory (never read from `upstream`, so an already-published version does not shadow the rehearsal). */
+  readonly shadowed = new Set<string>()
 
   private readonly packages = new Map<string, StoredPackage>()
   private readonly server: Bun.Server<undefined>
@@ -68,6 +70,11 @@ export class LocalRegistry {
     const stored = this.packages.get(name)
     const tarball = file && stored?.tarballs.get(file.split('/').at(-1)!)
     if (tarball) return new Response(tarball)
+    if (this.shadowed.has(name)) {
+      return stored && file === undefined
+        ? Response.json(LocalRegistry.merge(stored.document))
+        : Response.json({ error: 'not found' }, { status: 404 })
+    }
 
     const answer = this.upstream
       ? await fetch(`${this.upstream}/${path.replace(/^(@[^/]+)\//, '$1%2f')}`, { headers: { accept: request.headers.get('accept') ?? '*/*' } })

@@ -25,6 +25,7 @@ const { values } = parseArgs({ options: { with: { type: 'string', multiple: true
 
 const workspace = new Workspace()
 const registry = new LocalRegistry('https://registry.npmjs.org')
+for (const pkg of workspace.packages) registry.shadowed.add(pkg.name)
 const project = mkdtempSync(join(tmpdir(), 'asterflow-smoke-'))
 const env = { ...process.env, NODE_ENV: 'production', ...registry.env, npm_config_audit: 'false', npm_config_fund: 'false' }
 
