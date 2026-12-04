@@ -61,8 +61,10 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   constructor(...args: [options?: MethodOptions]) {
     LegacyForm.checkMethod(args)
     const options = args[0] ?? {}
-    const { path = '', name, methods = ['get'], schema } = options
+    const { path = '', name, methods = ['get'], schema, query, params } = options
     if (schema !== undefined) SchemaValidator.kind(schema)
+    if (query !== undefined) SchemaValidator.kind(query)
+    if (params !== undefined) SchemaValidator.kind(params)
     // Route groups (`(protected)`) are organizational: they never go into the URL.
     RouteState.setRoute(this, {
       path: stripRouteGroups(path),
@@ -71,7 +73,9 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
       middlewares: MiddlewareList.option('new Method({ use })', options),
       extensions: {},
       handler: undefined,
-      schema
+      schema,
+      query,
+      params
     })
   }
 
@@ -102,6 +106,33 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   schema(schema: AnySchema): unknown {
     SchemaValidator.kind(schema)
     return RouteState.derive(this, { schema })
+  }
+
+  /**
+   * Validates the query string: the handler receives the parsed value as `query`, and an
+   * invalid query is answered with 422 before it runs.
+   *
+   * @param query - zod 3, zod 4 or kfg (`c`) schema.
+   * @throws {TypeError} When the schema is none of them.
+   */
+  query<const Q extends AnySchema>(query: Q): MethodClass<MergeProps<Props, { query: Q }>>
+  query(query: AnySchema): unknown {
+    SchemaValidator.kind(query)
+    return RouteState.derive(this, { query })
+  }
+
+  /**
+   * Validates the path params: the handler receives the parsed value as `params`, and invalid
+   * params are answered with 422 before it runs. Works with `@asterflow/fs` routes whose path
+   * comes from the filename.
+   *
+   * @param params - zod 3, zod 4 or kfg (`c`) schema.
+   * @throws {TypeError} When the schema is none of them.
+   */
+  params<const P extends AnySchema>(params: P): MethodClass<MergeProps<Props, { params: P }>>
+  params(params: AnySchema): unknown {
+    SchemaValidator.kind(params)
+    return RouteState.derive(this, { params })
   }
 
   /** Closes the chain: returns the finalized view, without the builders. */

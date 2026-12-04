@@ -14,7 +14,7 @@ export class LegacyForm {
     if (typeof options === 'string' || args.length > 1) {
       throw new TypeError(`new Method('${verb}', { ... }) is the 2.x form. Use ${form}. ${LegacyForm.#guide}`)
     }
-    LegacyForm.#checkOptions('Method', options, ['path', 'name', 'methods', 'use', 'schema'], form)
+    LegacyForm.#checkOptions('Method', options, ['path', 'name', 'methods', 'use', 'schema', 'query', 'params'], form)
   }
 
   /**

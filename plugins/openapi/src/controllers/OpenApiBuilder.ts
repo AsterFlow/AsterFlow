@@ -168,12 +168,13 @@ export class OpenApiBuilder {
   /** Body, responses, security and parameters from `meta`: computed once per route. */
   #parts(state: BuildState, entry: OpenApiRouteSource, meta: OpenApiRouteMeta, query: ParameterObject[]): RouteParts {
     const schema = entry.definition.schema
+    const hasValidation = schema !== undefined || entry.definition.query !== undefined || entry.definition.params !== undefined
     return {
       meta,
       name: meta.summary ?? entry.definition.name,
       parameters: this.#parameters(state, entry, meta, query),
       requestBody: this.#requestBody(state, entry, meta, schema),
-      responses: this.#responses(state, meta, schema !== undefined),
+      responses: this.#responses(state, meta, hasValidation),
       security: this.#security(state, entry, meta),
       csrfHeader: this.#csrfHeader(entry)
     }
@@ -260,11 +261,13 @@ export class OpenApiBuilder {
     return id === verb ? `${verb}Root` : id
   }
 
-  /** Template query, cookies from `.cookies()`, `meta.query`/`meta.headers` and `meta.parameters` (copied), in order. */
+  /** Template query, `.params()`/`.query()`, cookies from `.cookies()`, `meta.query`/`meta.headers` and `meta.parameters` (copied), in order. */
   #parameters(state: BuildState, entry: OpenApiRouteSource, meta: OpenApiRouteMeta, query: ParameterObject[]): ParameterObject[] {
     const cookies = entry.definition.extensions.cookies as { schema?: unknown } | undefined
     return [
       ...query,
+      ...entry.definition.params === undefined ? [] : this.#objectParameters(state, entry.definition.params, 'path'),
+      ...entry.definition.query === undefined ? [] : this.#objectParameters(state, entry.definition.query, 'query'),
       ...cookies?.schema === undefined ? [] : this.#objectParameters(state, cookies.schema, 'cookie'),
       ...meta.query ? this.#objectParameters(state, meta.query, 'query') : [],
       ...meta.headers ? this.#objectParameters(state, meta.headers, 'header') : [],
@@ -283,7 +286,7 @@ export class OpenApiBuilder {
     return [...merged.values()].map((parameter) => parameter.schema || parameter.content ? parameter : { ...parameter, schema: { type: 'string' } })
   }
 
-  #objectParameters(state: BuildState, schema: unknown, location: 'query' | 'header' | 'cookie'): ParameterObject[] {
+  #objectParameters(state: BuildState, schema: unknown, location: 'path' | 'query' | 'header' | 'cookie'): ParameterObject[] {
     const json = state.converter.convert(schema)
     if (json.type !== 'object' || !json.properties) {
       this.logger.warn('OpenAPI parameters schema must be an object; ignored', { In: location })
@@ -295,7 +298,7 @@ export class OpenApiBuilder {
         this.logger.warn('OpenAPI ignores Accept, Content-Type and Authorization header parameters', { Header: name })
         continue
       }
-      parameters.push({ name, in: location, required: json.required?.includes(name) ?? false, schema: property })
+      parameters.push({ name, in: location, required: location === 'path' ? true : (json.required?.includes(name) ?? false), schema: property })
     }
     return parameters
   }

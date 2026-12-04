@@ -15,7 +15,7 @@ type Named<T> = Exclude<keyof T, symbol>
  * tstyche program). New plugin with an extension: add it here.
  */
 type PluginExtKeys = 'auth' | 'compression' | 'cookies' | 'cors' | 'csrf' | 'helmet' | 'jwt' | 'multipart' | 'openapi' | 'proxy' | 'rateLimit' | 'ws'
-type Allowed = 'type' | 'use' | 'schema' | 'handler' | PluginExtKeys
+type Allowed = 'type' | 'use' | 'schema' | 'query' | 'params' | 'handler' | PluginExtKeys
 type Internal = 'extensions' | 'methods' | 'middlewares' | 'path' | 'name' | 'getHandler' | 'getSchema' | 'mount' | 'extend' | 'prefix' | 'routes' | 'description'
 
 const base = new Method()

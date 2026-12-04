@@ -2,6 +2,15 @@
 
 All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSIONING.md), and the code for every breaking change is in the [migration guide](docs/migration/2.x-to-3.0.md).
 
+## 3.0.0-beta.1
+
+Published with the npm tag `next`.
+
+### Added
+
+- `Method.query(schema)` and `Method.params(schema)` (and `{ query, params }` options on `new Method(...)`) in `@asterflow/router` and `asterflow`: validate and type query strings and path params with zod 3, zod 4 or `kfg`, returning `422 VALIDATION_FAILED` with `details.issues` on error. Works natively with `@asterflow/fs` routes whose path comes from the filename.
+- `@asterflow/openapi`: automatically documents `.params()` and `.query()` schemas as OpenAPI `path` and `query` parameters and adds the `422` response.
+
 ## 3.0.0-beta.0
 
 Published with the npm tag `next`.

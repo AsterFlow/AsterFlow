@@ -10,9 +10,9 @@ const two = () => 'two' as never
 describe('immutable route builders', () => {
   test('every step returns a new route and leaves the previous one as it was', () => {
     const base = new Method({ path: '/a' })
-    const steps = [base.type('post'), base.use(guard), base.schema(z.string()), base.handler(one), RouteInspector.extend(base, { tag: 1 })]
-    expect(new Set([base, ...steps] as object[]).size).toBe(6)
-    expect(RouteInspector.inspect(base)).toEqual({ path: '/a', name: undefined, methods: ['get'], middlewares: [], extensions: {}, handler: undefined, schema: undefined })
+    const steps = [base.type('post'), base.use(guard), base.schema(z.string()), base.query(z.object({})), base.params(z.object({})), base.handler(one), RouteInspector.extend(base, { tag: 1 })]
+    expect(new Set([base, ...steps] as object[]).size).toBe(8)
+    expect(RouteInspector.inspect(base)).toEqual({ path: '/a', name: undefined, methods: ['get'], middlewares: [], extensions: {}, handler: undefined, schema: undefined, query: undefined, params: undefined })
   })
 
   test('two handlers on the same base are two routes', () => {

@@ -58,6 +58,8 @@ export interface MethodProps {
   drive: Runtime
   methods: readonly MethodKeys[]
   schema: AnySchema
+  query: AnySchema | undefined
+  params: AnySchema | undefined
   middlewares: readonly AnyMiddleware[]
   requestExt: Record<string, unknown>
   /** Supertype of every handler: keeps the `H` captured in `.handler(fn)`. */
@@ -67,6 +69,8 @@ export interface MethodProps {
 /** Props of a newly created route: `GET`, without middlewares or handler. */
 export interface DefaultMethodProps extends MethodProps {
   methods: readonly ['get']
+  query: undefined
+  params: undefined
   middlewares: []
   requestExt: {}
   handler: undefined
@@ -82,6 +86,8 @@ export type MethodOptions = {
   methods?: readonly MethodKeys[]
   use?: UseInput
   schema?: AnySchema
+  query?: AnySchema
+  params?: AnySchema
 }
 
 /** Props inferred from the literal options of `new Method({...})`. */
@@ -90,15 +96,26 @@ export type OptionsProps<O extends MethodOptions> = Route<{
   methods: O extends { methods: infer M extends readonly MethodKeys[] } ? M : readonly ['get']
   middlewares: O extends { use: infer U extends UseInput } ? FlattenUse<[U]> : []
   schema: O extends { schema: infer S extends AnySchema } ? S : AnySchema
+  query: O extends { query: infer Q extends AnySchema } ? Q : undefined
+  params: O extends { params: infer P extends AnySchema } ? P : undefined
 }>
+
+/** Handler base keys that middleware `next()` cannot overwrite. */
+type BaseHandlerKeys<Props extends MethodProps> =
+  | 'instance' | 'request' | 'response' | 'url' | 'schema' | 'plugins'
+  | (Props['query'] extends AnySchema ? 'query' : never)
+  | (Props['params'] extends AnySchema ? 'params' : never)
 
 /**
  * Spreads the middleware context directly into the handler args. The base
  * keys are omitted: a middleware does not overwrite `response` through `next()`.
  */
-export type SpreadMiddlewareContext<Context> =
+export type SpreadMiddlewareContext<
+  Context,
+  Reserved extends PropertyKey = 'instance' | 'request' | 'response' | 'url' | 'schema' | 'plugins'
+> =
   Context extends Record<string, unknown>
-    ? Omit<Context, 'instance' | 'request' | 'response' | 'url' | 'schema' | 'plugins'>
+    ? Omit<Context, Reserved>
     : unknown
 
 /**
@@ -124,7 +141,10 @@ export type MethodHandler<Props extends MethodProps> = (args: {
    * `use()` wins). For the context of one plugin without collision: `instance.plugin(plugin)`.
    */
   plugins: [keyof PluginContexts] extends [never] ? Record<string, unknown> : PluginContexts
-} & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>>) =>
+}
+  & (Props['query'] extends AnySchema ? { query: InferSchema<Props['query']> } : {})
+  & (Props['params'] extends AnySchema ? { params: InferSchema<Props['params']> } : {})
+  & SpreadMiddlewareContext<MiddlewareOutput<Props['middlewares']>, BaseHandlerKeys<Props>>) =>
   | Promise<AsterResponse<Props['responder']>>
   | AsterResponse<Props['responder']>
 

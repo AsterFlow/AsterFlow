@@ -28,6 +28,10 @@ export interface RouteDefinition<Props extends MethodProps = MethodProps> {
   readonly handler: Props['handler']
   /** Schema of `.schema()`. */
   readonly schema: Props['schema'] | undefined
+  /** Query schema of `.query()`. */
+  readonly query: Props['query'] | undefined
+  /** Path params schema of `.params()`. */
+  readonly params: Props['params'] | undefined
 }
 
 /** Internal state of a `Router`. */

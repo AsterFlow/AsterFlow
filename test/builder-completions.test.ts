@@ -69,7 +69,7 @@ class CompletionProbe {
 describe('builder autocomplete (LanguageService)', () => {
   const probeService = new CompletionProbe()
   // `cookies`: `@asterflow/csrf` loads `@asterflow/cookie` (transitive augmentation).
-  const builder = ['cookies', 'csrf', 'handler', 'jwt', 'multipart', 'openapi', 'schema', 'type', 'use']
+  const builder = ['cookies', 'csrf', 'handler', 'jwt', 'multipart', 'openapi', 'params', 'query', 'schema', 'type', 'use']
 
   test('new Method(). only offers operations', () => {
     expect(probeService.after('base')).toEqual(builder)

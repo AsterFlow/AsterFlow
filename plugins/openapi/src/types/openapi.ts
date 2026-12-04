@@ -333,6 +333,8 @@ export interface OpenApiRouteSource {
     readonly middlewares: readonly { readonly name: string }[]
     readonly extensions: { readonly openapi?: OpenApiRouteMeta, readonly multipart?: unknown, readonly [key: string]: unknown }
     readonly schema?: unknown
+    readonly query?: unknown
+    readonly params?: unknown
   }
 }
 

@@ -699,7 +699,23 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       context = outcome.context
     }
 
-    // The handler receives the parsed value (with `trim`/`transform` applied), as `InferSchema` types it.
+    // The handler receives the parsed values (with `trim`/`transform` applied), as `InferSchema` types them.
+    let paramsData: unknown
+    if (def.params) {
+      const raw = request.url.getParams()
+      const input = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}
+      const result = SchemaValidator.validate(def.params, input)
+      if (!result.success) return response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
+      paramsData = result.data
+    }
+
+    let queryData: unknown
+    if (def.query) {
+      const result = SchemaValidator.validate(def.query, AsterFlowInstance.#readQuery(request))
+      if (!result.success) return response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
+      queryData = result.data
+    }
+
     let data = body
     const schema = rawBody ? undefined : def.schema
     if (schema) {
@@ -712,9 +728,42 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     // `url` stays lazy (see `HandlerUrl`): a handler that never reads it does not pay for the URL parse.
     // Without middlewares there is no context to spread: one literal, no spread copy.
     const plugins = this.#context
-    return handler(HandlerUrl.define(context === undefined
+    const args: {
+      instance: AsterFlowInstance<Def>
+      request: Request<Runtime>
+      response: AsterResponse
+      schema: unknown
+      plugins: Record<string, unknown>
+      params?: unknown
+      query?: unknown
+      [key: string]: unknown
+    } = context === undefined
       ? { instance: this, request, response, schema: data, plugins }
-      : { ...context, instance: this, request, response, schema: data, plugins }))
+      : { ...context, instance: this, request, response, schema: data, plugins }
+    if (def.params) args.params = paramsData
+    if (def.query) args.query = queryData
+    return handler(HandlerUrl.define(args))
+  }
+
+  /**
+   * Plain query object from `request.getSearch()`: single keys become strings,
+   * repeated keys (`?a=1&a=2`) become `string[]`. Uses `Object.defineProperty` so
+   * reserved keys such as `__proto__` cannot mutate the prototype.
+   */
+  static #readQuery(request: Request<Runtime>): Record<string, string | string[]> {
+    const search = request.getSearch()
+    if (!search) return {}
+    const out: Record<string, string | string[]> = {}
+    for (const [key, value] of new URLSearchParams(search)) {
+      if (!Object.hasOwn(out, key)) {
+        Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true })
+      } else {
+        const existing = out[key]
+        if (Array.isArray(existing)) existing.push(value)
+        else if (existing !== undefined) out[key] = [existing, value]
+      }
+    }
+    return out
   }
 }
 
