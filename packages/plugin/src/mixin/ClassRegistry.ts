@@ -268,7 +268,7 @@ export class ClassRegistry {
       const original = ClassRegistry.#method(proto, base, { method: name, owner: list[0]?.owner ?? '' })
       const before = list.filter(ClassRegistry.#isBefore).map(ClassRegistry.#fnOf)
       const after = list.filter(ClassRegistry.#isAfter).map(ClassRegistry.#fnOf).reverse()
-      Reflect.set(proto, name, ClassRegistry.#inject(name, original, before, after))
+      Reflect.set(proto, name, ClassRegistry.#inject(name, original, before, after, ClassRegistry.#isAsync(base, name)))
     }
 
     // 4. accessor and 5. add.
@@ -399,18 +399,29 @@ export class ClassRegistry {
   }
 
   /**
+   * @param base - Target class, before its mixins (an `around` layer is a plain function).
+   * @param name - Method name.
+   * @returns `true` when the method is declared `async`.
+   */
+  static #isAsync(base: AnyClass, name: string): boolean {
+    return (Reflect.get(base.prototype, name) as Fn | undefined)?.constructor.name === 'AsyncFunction'
+  }
+
+  /**
    * Builds the method that runs the `inject` callbacks around `original`.
    *
    * @param name - Method name.
    * @param original - Current implementation.
    * @param before - `before` callbacks.
    * @param after - `after` callbacks.
+   * @param isAsync - Whether the method is declared `async`.
    * @returns The injected method.
    */
-  static #inject(name: string, original: Fn, before: Fn[], after: Fn[]): Fn {
+  static #inject(name: string, original: Fn, before: Fn[], after: Fn[], isAsync: boolean): Fn {
+    const method = { run: original, isAsync }
     return function injected(this: unknown, ...args: unknown[]): unknown {
       const info = new CallbackInfo(typeof this === 'object' && this !== null ? this : {}, name, args)
-      return new InjectedCall(this, info, original, before, after).run()
+      return new InjectedCall(this, info, method, before, after).run()
     }
   }
 }
@@ -420,23 +431,26 @@ export class ClassRegistry {
  * a promise; from the first one on, every callback is awaited before the next step.
  */
 class InjectedCall {
+  /** Promise given to the caller once a `before` callback returned one. */
+  #pending: Promise<unknown> | undefined = undefined
+
   /**
    * @param self - Instance the method was called on.
    * @param info - Call state.
-   * @param original - Current implementation.
+   * @param method - Current implementation, shared by its calls. `isAsync` is also set once it returns a promise.
    * @param before - `before` callbacks.
    * @param after - `after` callbacks.
    */
-  constructor(readonly self: unknown, readonly info: CallbackInfo, readonly original: Fn, readonly before: readonly Fn[], readonly after: readonly Fn[]) {}
+  constructor(readonly self: unknown, readonly info: CallbackInfo, readonly method: { run: Fn, isAsync: boolean }, readonly before: readonly Fn[], readonly after: readonly Fn[]) {}
 
   /** @returns What the caller of the method receives. */
   run(): unknown {
     for (let index = 0; index < this.before.length; index++) {
       const returned = this.before[index]!.call(this.self, this.info)
-      if (isThenable(returned)) return this.#resume(returned, index + 1)
+      if (isThenable(returned)) return this.#pending = this.#resume(returned, index + 1)
       if (this.info.cancelled) return this.info.returnValue
     }
-    const result = this.original.apply(this.self, this.info.args)
+    const result = this.#original()
     if (this.after.length === 0) return result
     return isThenable(result) ? Promise.resolve(result).then((value) => this.#settleAsync(value)) : this.#settle(result)
   }
@@ -448,12 +462,32 @@ class InjectedCall {
    * @param next - Index of the following callback.
    */
   async #resume(pending: PromiseLike<unknown>, next: number): Promise<unknown> {
-    await pending
-    for (let index = next; index < this.before.length && !this.info.cancelled; index++) await this.before[index]!.call(this.self, this.info)
-    if (this.info.cancelled) return this.info.returnValue
-    const result = this.original.apply(this.self, this.info.args)
-    if (!isThenable(result)) throw this.#asyncOnSync('before')
+    let result: unknown
+    try {
+      await pending
+      for (let index = next; index < this.before.length && !this.info.cancelled; index++) await this.before[index]!.call(this.self, this.info)
+      if (this.info.cancelled) return this.info.returnValue
+      result = this.#original()
+      if (!isThenable(result)) {
+        this.method.isAsync = false
+        throw this.#asyncOnSync('before')
+      }
+    } catch (err) {
+      this.#report(err)
+      throw err
+    }
     return await this.#settleAsync(await result)
+  }
+
+  /**
+   * Logs a failure the caller may never see: nobody awaits a synchronous method, and the
+   * unhandled rejection would end the process. Who awaits still gets the rejection.
+   *
+   * @param err - Why the call failed.
+   */
+  #report(err: unknown): void {
+    if (this.method.isAsync) return
+    this.#pending?.catch(() => console.error(`An async inject(before) callback failed on ${this.#owner()}.${this.info.method}():`, err))
   }
 
   /**
@@ -489,7 +523,17 @@ class InjectedCall {
   }
 
   #asyncOnSync(at: 'before' | 'after'): TypeError {
-    const owner = (this.self as object | undefined)?.constructor.name ?? 'the target'
-    return new TypeError(`An async inject(${at}) callback was used on ${owner}.${this.info.method}(), which is synchronous: make the callback synchronous or use around()`)
+    return new TypeError(`An async inject(${at}) callback was used on ${this.#owner()}.${this.info.method}(), which is synchronous: make the callback synchronous or use around()`)
+  }
+
+  /** Runs the method and learns whether it returns a promise. */
+  #original(): unknown {
+    const result = this.method.run.apply(this.self, this.info.args)
+    if (isThenable(result)) this.method.isAsync = true
+    return result
+  }
+
+  #owner(): string {
+    return (this.self as object | undefined)?.constructor.name ?? 'the target'
   }
 }

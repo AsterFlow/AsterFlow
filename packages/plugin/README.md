@@ -200,12 +200,13 @@ export const stampPlugin = Plugin.create({ name: 'stamp' }).mixin(
 | --- | --- |
 | `overwrite(method, fn)` | Replaces the method. The highest priority wins; equal priorities throw on `listen()`. |
 | `around(method, fn)` | `fn(proceed, ...args)` wraps the call. Higher priority is the outer layer. |
-| `inject(method, 'before', fn)` | Runs first. It may change `info.args` or stop the call with `info.cancel(value)`. |
-| `inject(method, 'after', fn)` | Runs after. It may replace `info.returnValue`. |
+| `inject(method, 'before', fn)` | Runs first, higher priority before. It may change `info.args` or stop the call with `info.cancel(value)`. |
+| `inject(method, 'after', fn)` | Runs after, higher priority last. It may replace `info.returnValue`. |
 | `accessor(property, field)` | Exposes a field (TypeScript `private` and `protected` included, not `#private`) under another, unused name. |
 | `add(members)` | Adds members. A name that already exists throws (use `overwrite`). |
 
-- An `inject` callback may be async only on a method that returns a promise. It is awaited: a rejection or a `cancel()` after an `await` keeps the original from running. On a synchronous method it throws a `TypeError`; use `around` there.
+- The priority of a mixin is `Mixin.into(Class, { priority })` or `@Mixin.target(Class, { priority })`, 1000 by default. With equal priorities, the mixin registered first is the outer `around` layer, runs first in `before` and last in `after`.
+- An `inject` callback may be async only on a method that returns a promise. It is awaited: a rejection or a `cancel()` after an `await` keeps the original from running. On a synchronous method it is an error: `after` throws a `TypeError`, and `before` logs it and rejects the promise the caller gets instead of the value. A `cancel()` there cannot be told from a valid one: the caller gets a promise and no error. A method that returns a promise without being declared `async` counts as synchronous until it returns the first one. Use `around` there.
 - `Mixin.context(this, plugin)` inside a mixin method returns the context of the plugin in the app that owns the object.
 - TypeScript does not see the added members: declare them with `declare module`, as in the chain method above.
 - Decorators are the standard ones (TypeScript 5, without `experimentalDecorators`).

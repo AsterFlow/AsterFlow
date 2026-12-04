@@ -169,7 +169,8 @@ export class Mixin<T extends object = object> {
    * Runs before (may change the arguments or cancel) or after (may replace the
    * return value) the method. The callback may only be async when the method returns
    * a promise: it is awaited before the method (or the next callback) runs. On a
-   * synchronous method an async callback throws; use `around` there.
+   * synchronous method an async callback is an error (thrown by `after`, logged and rejected by
+   * `before`); use `around` there.
    *
    * @param method - Method name.
    * @param at - Injection point.
