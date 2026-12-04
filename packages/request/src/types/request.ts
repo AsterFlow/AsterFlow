@@ -30,7 +30,7 @@ export interface RequestAbstract {
    * Request target: the path WITH the query string (`/users?page=2`).
    * Use `AsterRequest.getPath()`/`getSearch()`/`getQuery()` for the parts.
    */
-  getPathname(): string
+  getTarget(): string
 
   /**
    * Raw request body as a Web stream, without parsing. Optional: adapters

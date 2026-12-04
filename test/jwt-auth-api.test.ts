@@ -150,7 +150,7 @@ describe('auth APIs through an app', () => {
         getBody: () => undefined,
         getHeaders: () => headers,
         getMethod: () => 'GET',
-        getPathname: () => '/custom'
+        getTarget: () => '/custom'
       })
       return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
     }

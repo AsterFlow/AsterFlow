@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { BodyAbortedError, BodyReadError, BodyTimeoutError, BodyTooLargeError, InvalidBodyError } from '../packages/request/src/controllers/BodyReadError'
 import { createBunRequest, createNodeRequest, DEFAULT_MAX_BODY_BYTES } from '../packages/request/src/index'
 import { BodyParser } from '../packages/request/src/utils/BodyParser'
-import { requestTarget } from '../packages/request/src/utils/RequestTarget'
+import { requestTarget } from '../packages/request/src/utils/requestTarget'
 import { Method, RouteInspector } from '../packages/router/src/index'
 import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
 

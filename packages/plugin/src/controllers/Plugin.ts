@@ -8,15 +8,18 @@ import type {
   ExtensionFn,
   InferRequiredProps,
   OptionalDependency,
+  OptionalDependencyOptions,
   OptionalKeys,
   PatchProps,
   PluginBuildOptions,
   PluginContext,
+  PluginCreateOptions,
+  PluginDefinition,
   PluginMixin,
   PluginProps,
+  PluginRef,
   Resolver
 } from '../types/plugin'
-import type { OptionalDependencyOptions, PluginCreateOptions, PluginDefinition, PluginRef } from '../types/pluginOptions'
 import { mergeDefined } from '../utils'
 
 /** Empty hook table: one empty list per event. */

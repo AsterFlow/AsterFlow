@@ -107,7 +107,7 @@ function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
     getBody: async () => raw.headers.get('content-type') === 'application/json' ? raw.json() : undefined,
     getHeaders: () => Object.fromEntries(raw.headers),
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
 }
 
@@ -300,10 +300,10 @@ describe('helmet plugin: headers on every response', () => {
 
   test('short-circuits by plugins before and after helmet', async () => {
     const before = Plugin.create({ name: 'gate' }).on('onRequest', ({ instance, request }) => {
-      if (request.getPathname() === '/custom') return new (instance.classes.get(AsterResponse))().status(401).send('no')
+      if (request.getTarget() === '/custom') return new (instance.classes.get(AsterResponse))().status(401).send('no')
     })
     const after = Plugin.create({ name: 'late' }).on('onRequest', ({ request, response }) => {
-      if (request.getPathname() === '/hello') return response.status(429).send('slow')
+      if (request.getTarget() === '/hello') return response.status(429).send('slow')
     })
     const app = await listen(makeApp({}, { before: [before as AnyPlugin], after: [after as AnyPlugin] }))
     const gated = await call(app, '/custom')

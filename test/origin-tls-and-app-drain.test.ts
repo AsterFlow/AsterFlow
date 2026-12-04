@@ -8,7 +8,7 @@ import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { AsterRequest, createBunRequest, createNodeRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
-import { ForwardedHeader } from '../packages/request/src/utils/Forwarded'
+import { ForwardedHeader } from '../packages/request/src/utils/ForwardedHeader'
 import { Method } from '../packages/router/src/index'
 
 // Self-signed certificate (CN=localhost, valid for 100 years), only for the TLS tests.
@@ -164,7 +164,7 @@ describe('Forwarded parsing (RFC 7239) and host allowlist', () => {
   const origin = (headers: Record<string, string>) => new AsterRequest({} as never, {
     getHeaders: () => ({ host: 'direct.test', ...headers }),
     getMethod: () => 'GET',
-    getPathname: () => '/',
+    getTarget: () => '/',
     getBody: () => ({})
   }).getOrigin({ trustProxy: true })
 

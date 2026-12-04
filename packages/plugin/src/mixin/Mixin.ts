@@ -1,7 +1,6 @@
 import { CallbackInfo } from './CallbackInfo'
 import { FrameworkClasses } from './FrameworkClasses'
-import type { InferPluginContext } from '../types/plugin'
-import type { PluginRef } from '../types/pluginOptions'
+import type { InferPluginContext, PluginRef } from '../types/plugin'
 import type { AnyClass, ArgsOf, ContextSource, DecoratedMethod, FrameworkClassName, InjectAt, InjectResult, MethodName, MixinFn, MixinOperation, MixinOptions, ReturnOf } from '../types/mixin'
 
 const DEFAULT_PRIORITY = 1000

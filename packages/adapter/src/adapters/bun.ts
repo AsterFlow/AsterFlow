@@ -1,18 +1,15 @@
 import { createBunRequest, Request } from '@asterflow/request'
-import type { AsterResponse, ResponseClient, ResponseStreamError } from '@asterflow/response'
+import type { ResponseStreamError } from '@asterflow/response'
 import type { Server } from 'bun'
 import { Adapter, DEFAULT_GRACE_MS } from '../controllers/Adapter'
 import { Runtime } from '../types/adapter'
-import type { ServeOptions } from '../types/bun'
-import { AdapterErrors } from '../utils/errorHandler'
+import type { Sender, ServeOptions } from '../types/bun'
+import { AdapterErrors } from '../utils/AdapterErrors'
 
 /** How long `close()` waits for `stop(true)` after the grace period. */
 const BUN_FORCE_SETTLE_MS = 1000
 /** Distinct HTTP methods whose `send` callback is cached per `listen()`. */
 const MAX_CACHED_METHODS = 32
-
-/** Converts the final response to the Fetch API. */
-type Sender = (response: AsterResponse, client: ResponseClient) => Response | Promise<Response>
 
 export default new Adapter({
   runtime: Runtime.Bun,

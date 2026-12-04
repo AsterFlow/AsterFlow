@@ -124,7 +124,7 @@ function kitchenPlugin(events: KitchenEvents) {
     .on('afterInitialize', () => { events.record('afterInitialize') })
     .on('onRequest', ({ request, response }) => {
       events.record('onRequest')
-      if (request.getPathname() === '/kitchen/blocked') return response.forbidden({ blocked: true })
+      if (request.getTarget() === '/kitchen/blocked') return response.forbidden({ blocked: true })
     })
     .on('onResponse', ({ response }) => {
       events.record('onResponse')

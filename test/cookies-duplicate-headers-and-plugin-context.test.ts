@@ -8,7 +8,7 @@ import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { ClassRegistry, Mixin, Plugin, PluginConfigError } from '../packages/plugin/src/index'
 import { BodyTooLargeError, createBunRequest, createNodeRequest, Request } from '../packages/request/src/index'
 import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal'
-import { HeaderMap } from '../packages/request/src/utils/headers'
+import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import { AsterResponse, CookieError, CookieSerializer } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 
@@ -150,12 +150,12 @@ describe('per-call body limit', () => {
   test('other failures stay memoized; maxBytes >= maxBodyBytes uses the normal path; sync bases', async () => {
     const boom = new Error('boom')
     let calls = 0
-    const request = new Request({} as never, { getBody: () => { calls++; return Promise.reject(boom) }, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/' })
+    const request = new Request({} as never, { getBody: () => { calls++; return Promise.reject(boom) }, getHeaders: () => ({}), getMethod: () => 'POST', getTarget: () => '/' })
     request.limits = { maxBodyBytes: 10 }
     await expect(request.getBody({ maxBytes: 5 }) as Promise<unknown>).rejects.toBe(boom)
     await expect(request.getBody({ maxBytes: 50 }) as Promise<unknown>).rejects.toBe(boom)
     expect(calls).toBe(1)
-    const sync = new Request({} as never, { getBody: () => 'v', getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/' })
+    const sync = new Request({} as never, { getBody: () => 'v', getHeaders: () => ({}), getMethod: () => 'POST', getTarget: () => '/' })
     expect(sync.getBody({ maxBytes: 5 })).toBe('v')
   })
 

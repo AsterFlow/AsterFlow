@@ -61,7 +61,7 @@ async function start(config: Partial<SessionConfig>, routes: Record<string, Hand
       getBody: () => undefined,
       getHeaders: (): Record<string, string> => cookie ? { cookie } : {},
       getMethod: () => 'GET',
-      getPathname: () => path
+      getTarget: () => path
     })
     const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
     const lines = response.serialize().headers.getSetCookie()

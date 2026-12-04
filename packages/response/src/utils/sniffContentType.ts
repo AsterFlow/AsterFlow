@@ -1,4 +1,4 @@
-import type { Signature } from '../types/sniffContentType'
+import type { Signature } from '../types/content'
 
 // Ordered by how likely an API is to actually return them; checked top to
 // bottom, first match wins.

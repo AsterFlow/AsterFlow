@@ -16,7 +16,7 @@ function makeRequest(acceptEncoding: string): Request<Runtime.Bun> {
     getBody: async () => undefined,
     getHeaders: () => ({ 'accept-encoding': acceptEncoding }),
     getMethod: () => 'GET',
-    getPathname: () => '/'
+    getTarget: () => '/'
   })
 }
 

@@ -94,7 +94,7 @@ async function call(app: App, path = '/hello', init: CallInit = {}): Promise<Ast
     getBody: () => init.body,
     getHeaders: () => init.headers ?? {},
     getMethod: () => init.method ?? 'GET',
-    getPathname: () => path,
+    getTarget: () => path,
     ...('ip' in init ? { getIp: () => init.ip } : {})
   })
   return (await app.driver.dispatch(request as never, (response) => response))!
@@ -461,13 +461,13 @@ describe('rate-limit plugin', () => {
 
     test('resetRateLimit() is a no-op on a request without a result', async () => {
       const app = await listen(makeApp({ limit: 1 }))
-      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' })
+      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' })
       expect(await request.resetRateLimit?.()).toBeUndefined()
     })
 
     test('resetRateLimit() rejects a forged rateLimit result', async () => {
       const app = await listen(makeApp({ limit: 1 }))
-      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' })
+      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' })
       request.rateLimit = { limit: 1, remaining: 0, resetMs: 1000, key: 'x', policy: 'default' } as never
       expect(request.resetRateLimit?.()).rejects.toThrow('no owning limiter')
     })
@@ -614,7 +614,7 @@ describe('route without path (fs style)', () => {
     const send = async () => {
       const raw = { socket: { remoteAddress: '10.9.9.9' } }
       const request = new (app.classes.get(Request))(raw as never, {
-        getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/login'
+        getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'POST', getTarget: () => '/login'
       })
       return (await app.driver.dispatch(request as never, (response) => response))!.getStatus()
     }

@@ -53,3 +53,15 @@ export interface SchemaIssue {
 export type SchemaResult<Output = unknown> =
   | { success: true, data: Output }
   | { success: false, issues: SchemaIssue[] }
+
+/** Issue fields read from zod 3 and zod 4. */
+export interface ZodIssue {
+  code?: string
+  message: string
+  path: readonly PropertyKey[]
+  /** Present in the zod 3 `invalid_enum_value` issue, whose default message repeats it. */
+  received?: unknown
+}
+
+/** What the zod `safeParse` returns. */
+export type ZodResult = { success: true, data: unknown } | { success: false, error: { issues: readonly ZodIssue[] } }

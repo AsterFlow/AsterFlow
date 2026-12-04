@@ -3,7 +3,7 @@ import {
   HttpErrorBody,
   isAsterResponse
 } from '@asterflow/response'
-import type { AdapterLogger } from '../types/logger'
+import type { AdapterLogger } from '../types/adapter'
 
 /** Standardized adapter responses and errors (internal to the package). */
 export class AdapterErrors {

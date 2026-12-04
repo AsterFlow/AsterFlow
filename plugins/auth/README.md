@@ -136,7 +136,7 @@ export class HmacStrategy extends AuthStrategy<{ id: string }> {
   async authenticate(request: AsterRequest): Promise<AuthOutcome<{ id: string }>> {
     const signature = request.getHeaders()['x-signature']
     if (!signature) return AuthResult.skip()
-    const expected = createHmac('sha256', this.secret).update(`${request.getMethod()} ${request.getPathname()}`).digest()
+    const expected = createHmac('sha256', this.secret).update(`${request.getMethod()} ${request.getTarget()}`).digest()
     const given = Buffer.from(signature, 'hex')
     const valid = given.length === expected.length && timingSafeEqual(given, expected)
     return valid ? AuthResult.success({ id: 'svc' }) : AuthResult.fail('TOKEN_INVALID')

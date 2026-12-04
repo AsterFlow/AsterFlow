@@ -4,7 +4,7 @@ import {
   AsterResponse,
   isAsterResponse
 } from '../packages/response/src/controllers/Response'
-import { HttpErrorBody } from '../packages/response/src/utils/errorBody'
+import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
 import { sniffContentType } from '../packages/response/src/utils/sniffContentType'
 
 describe('AsterResponse', () => {

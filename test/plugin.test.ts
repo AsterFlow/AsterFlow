@@ -12,7 +12,7 @@ import { assertKnownOptions, mergeDefined } from '../packages/plugin/src/utils'
 import { AsterResponse, HttpErrorBody, isAsterResponse } from '../packages/response/src/index'
 
 /** Minimal request stub: the runner only reads method and pathname for its logs. */
-const request = { getMethod: () => 'GET', getPathname: () => '/x' } as Pick<AnyAsterRequest, 'getMethod' | 'getPathname'> as AnyAsterRequest
+const request = { getMethod: () => 'GET', getTarget: () => '/x' } as Pick<AnyAsterRequest, 'getMethod' | 'getTarget'> as AnyAsterRequest
 
 /** Logger that writes nothing (the error strategies log on purpose here). */
 class SilentLogger extends Logger {

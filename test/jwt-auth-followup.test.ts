@@ -176,7 +176,7 @@ describe('follow-up 2 through an app', () => {
         getBody: () => undefined,
         getHeaders: () => headers,
         getMethod: () => 'GET',
-        getPathname: () => path
+        getTarget: () => path
       })
       return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
     }

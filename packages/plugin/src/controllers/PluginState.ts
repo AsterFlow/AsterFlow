@@ -1,4 +1,4 @@
-import type { PluginStateEntry, PluginStateStore } from '../types/pluginState'
+import type { PluginStateEntry, PluginStateStore } from '../types/plugin'
 
 /**
  * Per-app, per-plugin state shared by the hooks of one registration

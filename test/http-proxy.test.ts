@@ -313,7 +313,7 @@ function fakeRequest(path: string, init: { method?: string, headers?: Record<str
     ...(init.signal ? { getSignal: () => init.signal! } : {}),
     getHeaders: () => (init.headers ?? {}) as Record<string, string>,
     getMethod: () => init.method ?? 'GET',
-    getPathname: () => path
+    getTarget: () => path
   }) as unknown as ProxyRequest
 }
 
@@ -1027,7 +1027,7 @@ describe('plugin through dispatch (fetch Request raw)', () => {
       ...(signal ? { getSignal: () => signal } : {}),
       getHeaders: () => ({ host: 'client.test', 'content-length': '7' }),
       getMethod: () => 'POST',
-      getPathname: () => path
+      getTarget: () => path
     })
     const send = async (path: string, signal?: AbortSignal) => await app.driver.dispatch(make(path, signal) as never, (r) => r) as AsterResponse
     return { send }

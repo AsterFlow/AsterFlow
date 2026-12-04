@@ -2,10 +2,10 @@ import { Runtime, type Request } from '@asterflow/request'
 import type { AsterResponse} from '@asterflow/response'
 import type { Server as BunServer } from 'bun'
 import type { IncomingMessage, Server as HttpServer } from 'http'
+import type { ListenOptions } from 'net'
 import type { Duplex } from 'stream'
 import type { Adapter } from '../controllers/Adapter'
 import type { BunListenArgs } from './bun'
-import type { NodeListenArgs } from './node'
 
 /**
  * Structural (no dependency on `@asterflow/plugin`): `ClassRegistry` satisfies it.
@@ -14,6 +14,32 @@ import type { NodeListenArgs } from './node'
 export interface ClassResolver { get<C extends object>(base: C): C }
 
 export { Runtime }
+
+/**
+ * Logger the adapters write to. Structural: the `Logger` of `asterflow` satisfies
+ * it, and so does any object with these three methods.
+ */
+export interface AdapterLogger {
+  /**
+   * @param message - Log line.
+   * @param details - Extra fields.
+   */
+  debug(message: string, details?: Record<string, unknown>): void
+  /**
+   * @param message - Log line.
+   * @param details - Extra fields.
+   */
+  warn(message: string, details?: Record<string, unknown>): void
+  /**
+   * @param message - Log line.
+   * @param error - What was thrown.
+   * @param details - Extra fields.
+   */
+  error(message: string, error?: unknown, details?: Record<string, unknown>): void
+}
+
+/** Arguments of the Node adapter's `listen()`. */
+export type NodeListenArgs = [options: ListenOptions, callback?: (err: Error | null) => void]
 
 /** `listen()` arguments of each runtime. */
 export interface ListenParams {

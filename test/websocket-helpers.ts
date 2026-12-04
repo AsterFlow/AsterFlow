@@ -25,7 +25,7 @@ export class WebSocketTestHelpers {
       getBody: () => null,
       getHeaders: () => headers,
       getMethod: () => 'GET',
-      getPathname: () => pathname
+      getTarget: () => pathname
     })
   }
 
@@ -35,7 +35,7 @@ export class WebSocketTestHelpers {
       getBody: () => null,
       getHeaders: () => headers,
       getMethod: () => 'GET',
-      getPathname: () => pathname
+      getTarget: () => pathname
     })
   }
 

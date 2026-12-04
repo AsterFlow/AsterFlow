@@ -6,16 +6,16 @@ import { PassThrough, Readable } from 'stream'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import { AdapterErrors } from '../packages/adapter/src/utils/errorHandler'
+import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
 import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { Request as AsterRequest } from '../packages/request/src/controllers/Request'
-import { HeaderMap } from '../packages/request/src/utils/headers'
+import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream, ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
-import { HttpErrorBody } from '../packages/response/src/utils/errorBody'
+import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
 import { Method } from '../packages/router/src/index'
 
 class QuietLogger extends Logger {
@@ -52,7 +52,7 @@ describe('Bun request adapter', () => {
     expect(await json.getBody()).toEqual({ a: 1 })
     expect(await createBunRequest(new Request('http://x/', { method: 'POST', body: 'plain' })).getBody()).toBe('plain')
     expect(await createBunRequest(new Request('http://x/')).getBody()).toEqual({})
-    expect(json.getPathname()).toBe('/a?b=1')
+    expect(json.getTarget()).toBe('/a?b=1')
     expect(json.getMethod()).toBe('POST')
   })
 
@@ -83,7 +83,7 @@ describe('Node request adapter', () => {
     const node = createNodeRequest(fakeMessage({ 'set-cookie': ['a=1', 'b=2'] }))
     expect(node.getHeaders()).toEqual({ 'set-cookie': 'a=1, b=2' })
     expect(node.getMethod()).toBe('GET')
-    expect(node.getPathname()).toBe('/')
+    expect(node.getTarget()).toBe('/')
     expect(node.getIp()).toBe('10.0.0.1')
 
     const message = fakeMessage({ 'x-a': 'b' })
@@ -98,7 +98,7 @@ describe('Node request adapter', () => {
     expect(await request.getBody()).toBe('form=1')
     expect(request.getHeaders()).toEqual({ 'x-f': 'y' })
     expect(request.getMethod()).toBe('GET')
-    expect(request.getPathname()).toBe('/f')
+    expect(request.getTarget()).toBe('/f')
     expect(await readAll(request.getBodyStream()!)).toBe('form=1')
   })
 
@@ -131,7 +131,7 @@ describe('Request base', () => {
       getBody: async () => ({}),
       getHeaders: () => ({}),
       getMethod: () => 'GET',
-      getPathname: () => '/'
+      getTarget: () => '/'
     })
     expect(request.getBodyStream()).toBeNull()
     expect(request.getIp()).toBeUndefined()

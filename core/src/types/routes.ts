@@ -2,7 +2,6 @@ import type { ResponsePair } from '@asterflow/response'
 import type { AnyMiddleware, AnyRouter, MiddlewareResponses, RouteEntry, RouteProps, Routes } from '@asterflow/router'
 import type { NormalizePath } from 'url-ast'
 import type { CombinePaths, InferPath } from './paths'
-import type { UnionToIntersection } from './utils'
 
 /**
  * Handler (`[RouteProps].handler`) of a `Method`; `never` for a `Router`.
@@ -76,3 +75,12 @@ export type BuildRoutesContext<Base extends string, Controllers extends readonly
  * @typeParam T - A `Routes`.
  */
 export type InferRoutesContext<T> = T extends Routes<infer Context> ? Context : never
+
+/**
+ * Converts a union of types into an intersection of types.
+ * Useful for combining properties from multiple types into a single coalesced type.
+ */
+export type UnionToIntersection<U> =
+  (U extends any ? (k: U) => void : never) extends ((k: infer I) => void)
+    ? I
+    : never

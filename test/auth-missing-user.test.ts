@@ -48,7 +48,7 @@ async function start(strategy: AuthStrategy<unknown>) {
       getBody: () => undefined,
       getHeaders: () => headers,
       getMethod: () => 'GET',
-      getPathname: () => path
+      getTarget: () => path
     }) as AsterRequest
     return await app.driver.dispatch(request as never, (response) => response) as AsterResponse
   }
@@ -143,7 +143,7 @@ test('the strategies, which hold the keys, never reach the plugins of a handler'
       return response.success({})
     }))
   await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
-  const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/plugins' })
+  const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/plugins' })
   await app.driver.dispatch(request as never, (response) => response)
   expect(seen).not.toHaveProperty('strategies')
   expect(app.plugin(authPlugin)?.strategies).toHaveLength(1)

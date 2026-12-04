@@ -26,7 +26,7 @@ const create = () => new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node
 type App = Pick<ReturnType<typeof create>, 'classes' | 'driver' | 'listen'>
 
 async function get(app: App, pathname: string, headers: Record<string, string> = {}): Promise<Response> {
-  const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getPathname: () => pathname })
+  const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => pathname })
   const response = await app.driver.dispatch(request, (sent: AsterResponse) => sent)
   if (!response) throw new Error(`no response for ${pathname}`)
   return response.toResponse()

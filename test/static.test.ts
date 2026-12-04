@@ -79,7 +79,7 @@ async function ready(config: Partial<StaticConfig> = {}, ...routes: Method<any>[
 function makeRequest(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const Ctor = app.classes.get(Request)
   // Only cast: the runtime `raw` is not used, the getters below replace reading it.
-  return new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getPathname: () => url })
+  return new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getTarget: () => url })
 }
 
 async function call(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {

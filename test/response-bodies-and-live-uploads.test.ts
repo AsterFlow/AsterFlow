@@ -8,7 +8,7 @@ import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { Runtime, type AnyAdapter, type ServerHandle } from '../packages/adapter/src/types/adapter'
-import { AdapterErrors } from '../packages/adapter/src/utils/errorHandler'
+import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
 import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
@@ -368,7 +368,7 @@ describe('streaming request bodies', () => {
 
   test('cancelling the request stream still lets the plugin answer 502 (node)', async () => {
     const app = makeApp(adapters.node).use(Plugin.create({ name: 'proxy' }).on('onRequest', async ({ request, response }) => {
-      if (request.getPathname() !== '/proxy') return
+      if (request.getTarget() !== '/proxy') return
       const reader = request.getBodyStream()!.getReader()
       await reader.read()
       await reader.cancel(new Error('upstream failed'))

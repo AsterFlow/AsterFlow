@@ -55,7 +55,7 @@ function rawUpgrade(port: number, expect?: string): Promise<string> {
 /** Handler that takes over the upgrade by writing a 101 and an echo with the mixin marker. */
 function accept(ctx: NodeUpgradeContext): boolean {
   const tagged = (ctx.request as unknown as { tagged?: () => string }).tagged?.() ?? 'plain'
-  ctx.socket.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test-protocol\r\n\r\nhello:${tagged}:${ctx.request.getPathname()}:${ctx.runtime}`)
+  ctx.socket.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: test-protocol\r\n\r\nhello:${tagged}:${ctx.request.getTarget()}:${ctx.runtime}`)
   return true
 }
 
@@ -153,7 +153,7 @@ describe('upgrade on bun', () => {
         instance.driver.onUpgrade((ctx) => {
           const { raw, server, request, runtime } = ctx as UpgradeContext<Runtime.Bun>
           seen.push(`${runtime}:${(request as unknown as { tagged(): string }).tagged()}`)
-          return server.upgrade(raw, { data: { path: request.getPathname() } })
+          return server.upgrade(raw, { data: { path: request.getTarget() } })
         })
       }))
     await app.listen({ port: 0, hostname: '127.0.0.1' })

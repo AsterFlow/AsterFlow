@@ -40,7 +40,7 @@ describe('hook args keep the builder Props on every event', () => {
       .on('onRequest', ({ context, state, request, response, match }) => {
         expect(context.double).type.toBe<number>()
         expect(state.ensure('hits', () => 0)).type.toBe<number>()
-        expect(request.getPathname()).type.toBe<string>()
+        expect(request.getTarget()).type.toBe<string>()
         expect(match?.params).type.toBe<Record<string, unknown> | undefined>()
         return response
       })

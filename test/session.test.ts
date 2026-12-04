@@ -86,7 +86,7 @@ async function call(app: App, path: string, cookie?: string) {
     getBody: () => undefined,
     getHeaders: () => Object.fromEntries(raw.headers) as Record<string, string>,
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
   const response = (await app.driver.dispatch(request, (r) => r)) as AsterResponse
   const out = response.toResponse()
@@ -561,7 +561,7 @@ describe('integration', () => {
     const app = makeApp({ secrets: SECRET, store }, boomRoute)
     app.use(
       Plugin.create({ name: 'touch404' }).on('onRequest', async ({ request }) => {
-        if (request.getPathname() === '/missing') (await request.session()).set('n', 9)
+        if (request.getTarget() === '/missing') (await request.session()).set('n', 9)
       })
     )
     await listen(app)
@@ -587,7 +587,7 @@ describe('integration', () => {
     const app = makeApp({ secrets: SECRET, store }, route('/inc', counter), route('/explode', counter))
     app.use(
       Plugin.create({ name: 'replacer' }).on('onSend', ({ request, response }) => {
-        if (request.getPathname() === '/explode') throw new Error('later hook failed')
+        if (request.getTarget() === '/explode') throw new Error('later hook failed')
         return new (app.classes.get((response as object).constructor as typeof AsterResponse))().status(201).send({ replaced: true })
       })
     )
@@ -637,7 +637,7 @@ describe('integration', () => {
       getBody: () => undefined,
       getHeaders: () => ({}),
       getMethod: () => 'GET',
-      getPathname: () => '/inc'
+      getTarget: () => '/inc'
     })
     let attempts = 0
     // The first `send` throws: the adapter builds the 500 and runs the `onSend` hooks again (the final one too).
@@ -720,7 +720,7 @@ describe('integration', () => {
         getBody: () => undefined,
         getHeaders: () => ({}),
         getMethod: () => raw.method,
-        getPathname: () => path
+        getTarget: () => path
       })
       const response = (await app.driver.dispatch(request, (r) => r)) as AsterResponse
       return { lines: response.toResponse().headers.getSetCookie(), plugin: response.getSetCookies?.() }
@@ -868,7 +868,7 @@ describe('adapters', () => {
         getBody: () => undefined,
         getHeaders: () => Object.fromEntries(raw.headers) as Record<string, string>,
         getMethod: () => raw.method,
-        getPathname: () => new URL(raw.url).pathname
+        getTarget: () => new URL(raw.url).pathname
       })
       // `app.driver` is the copy bound to the app (Object.create); `driver` is only the prototype.
       return (await app.driver.dispatch(request, send)) ?? []

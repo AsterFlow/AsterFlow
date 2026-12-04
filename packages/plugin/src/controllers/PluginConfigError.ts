@@ -1,4 +1,4 @@
-import type { CheckablePlugin } from '../types/pluginOptions'
+import type { CheckablePlugin } from '../types/plugin'
 
 /** Invalid plugin setup: a missing required key, a repeated name or a member that already exists on the app. */
 export class PluginConfigError extends Error {

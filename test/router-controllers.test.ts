@@ -205,7 +205,7 @@ describe('Router', () => {
       .controller(new Router({ path: '/items', use: [guard] }).controller(item))
     await Reflect.apply(app.listen, app, [{}])
     const call = async (headers: Record<string, string>) => {
-      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getPathname: () => '/items/7' })
+      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => '/items/7' })
       const response = (await app.driver.dispatch(request as never, (sent) => sent) as AsterResponse).toResponse()
       return [response.status, await response.text()]
     }

@@ -5,7 +5,7 @@ import { createBunRequest } from '../packages/request/src/adapters/bun'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
-import { HttpErrorBody } from '../packages/response/src/utils/errorBody'
+import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
 
 
 afterEach(() => {
@@ -87,10 +87,10 @@ describe('request adapters: rare failure paths', () => {
     await expect(request.getBody()).rejects.toMatchObject({ code: 'BODY_ABORTED' })
   })
 
-  test('bun getPathname falls back to the raw url when it is not absolute', () => {
+  test('bun getTarget falls back to the raw url when it is not absolute', () => {
     const raw = { url: 'not a url', method: '', headers: new Headers() } as unknown as Request
     const request = createBunRequest(raw)
-    expect(request.getPathname()).toBe('not a url')
+    expect(request.getTarget()).toBe('not a url')
     expect(request.getMethod()).toBe('GET')
   })
 

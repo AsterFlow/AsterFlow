@@ -21,7 +21,7 @@ const base = (getBody: RequestAbstract['getBody'], size?: () => number | undefin
   getBody,
   getBodySize: size,
   getHeaders: () => ({}),
-  getPathname: () => '/',
+  getTarget: () => '/',
   getMethod: () => 'POST'
 })
 

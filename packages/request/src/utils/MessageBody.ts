@@ -4,7 +4,6 @@ import type { BaseBodyOptions } from '../types/request'
 import { BodyAbortedError, BodyTooLargeError } from '../controllers/BodyReadError'
 import { BodyLimit, DEFAULT_MAX_BODY_BYTES } from './BodyLimit'
 import { BodyParser } from './BodyParser'
-import { startBodyTimeout } from './BodyTimeout'
 import { IncomingBody } from './IncomingBody'
 
 /** Bytes of every request without a body (shared: nothing is ever written to it). */
@@ -100,7 +99,7 @@ export class MessageBody {
         resolve(chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks))
       }
       const onAbort = (cause?: Error) => fail(new BodyAbortedError(cause))
-      const stopTimeout = startBodyTimeout(settings.limits?.bodyTimeoutMs, fail)
+      const stopTimeout = BodyLimit.timeout(settings.limits?.bodyTimeoutMs, fail)
       try {
         BodyLimit.checkDeclared(message.headers['content-length'], limit)
       } catch (err) {

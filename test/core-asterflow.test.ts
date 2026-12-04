@@ -31,7 +31,7 @@ function makeRequest(path = '/hello', body: unknown = {}, method = 'GET'): Aster
     getBody: async () => body,
     getHeaders: () => ({ 'content-type': 'application/json' }),
     getMethod: () => method,
-    getPathname: () => path
+    getTarget: () => path
   })
 }
 

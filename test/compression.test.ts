@@ -123,7 +123,7 @@ function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
     getBody: async () => undefined,
     getHeaders: () => Object.fromEntries(raw.headers),
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
 }
 
@@ -510,7 +510,7 @@ describe('compressionPlugin', () => {
 
   test('404, 500 and onRequest short-circuits are compressed', async () => {
     const shortCircuit = Plugin.create({ name: 'short' }).on('onRequest', ({ request, response }) => {
-      if (request.getPathname() === '/short') return response.status(403).send({ msg: 'x'.repeat(2000) })
+      if (request.getTarget() === '/short') return response.status(403).send({ msg: 'x'.repeat(2000) })
     })
     const app = await listen(makeApp({ threshold: 10 }, (a) => a.use(shortCircuit)))
     const missing = await call(app, '/missing', accept('gzip'))

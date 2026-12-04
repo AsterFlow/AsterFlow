@@ -133,7 +133,7 @@ describe('Bun request body stream', () => {
 
   test('a non-URL request url falls back to the raw value', () => {
     const fake = { url: 'not a url', method: 'GET', headers: new Headers() } as unknown as Request
-    expect(createBunRequest(fake).getPathname()).toBe('not a url')
+    expect(createBunRequest(fake).getTarget()).toBe('not a url')
   })
 
   test('getIp() needs the server; without it the address is undefined', async () => {
@@ -154,7 +154,7 @@ describe('AsterRequest defaults', () => {
       getBody: () => ({}),
       getHeaders: () => ({}),
       getMethod: () => 'GET',
-      getPathname: () => '/'
+      getTarget: () => '/'
     })
     expect(request.getBodyStream()).toBeNull()
     expect(request.getIp()).toBeUndefined()

@@ -167,7 +167,7 @@ describe('duplicate Cookie header lines on the wire', () => {
 describe('header caches', () => {
   test('getRawHeaders and getHeaders are cached', () => {
     let reads = 0
-    const base = { getBody: () => undefined, getHeaders: () => { reads++; return { cookie: 'a=1, b=2' } }, getMethod: () => 'GET', getPathname: () => '/' }
+    const base = { getBody: () => undefined, getHeaders: () => { reads++; return { cookie: 'a=1, b=2' } }, getMethod: () => 'GET', getTarget: () => '/' }
     const request = new Request({} as never, base)
     expect(request.getRawHeaders()).toBe(request.getRawHeaders())
     expect(request.getHeaderAll('cookie')).toEqual(['a=1', 'b=2'])

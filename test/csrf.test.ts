@@ -80,7 +80,7 @@ function makeRequest(app: App, path: string, { method = 'GET', headers = {}, bod
     },
     getHeaders: () => sized,
     getMethod: () => method,
-    getPathname: () => path
+    getTarget: () => path
   })
 }
 
@@ -750,7 +750,7 @@ describe('units', () => {
     const app = await standard()
     // Direct hook call with a request from outside the app.
     const hook = csrfPlugin.hooks.onRequest[0]!.handler
-    expect(await hook({ request: new AsterRequest({} as never, { getBody: () => 1, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/' }) } as never)).toBeUndefined()
+    expect(await hook({ request: new AsterRequest({} as never, { getBody: () => 1, getHeaders: () => ({}), getMethod: () => 'POST', getTarget: () => '/' }) } as never)).toBeUndefined()
     expect(app).toBeDefined()
   })
 })

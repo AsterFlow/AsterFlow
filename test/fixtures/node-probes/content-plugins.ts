@@ -35,7 +35,7 @@ class ContentPluginsProbe {
       .use(staticPlugin, { root: this.#root, prefix: '/files', setHeaders: () => { throw new Error('boom') } })
       .use(staticPlugin, { root: this.#root, prefix: '/hooked' })
       .use(Plugin.create({ name: 'broken' }).on('onSend', ({ request }) => {
-        if (request.getPathname().startsWith('/hooked')) throw new Error('boom')
+        if (request.getTarget().startsWith('/hooked')) throw new Error('boom')
       }))
     app.controller(new Method({ path: '/throw' }).type(Method.POST).handler(() => { throw new Error('boom') }))
     app.controller(new Method({ path: '/echo' }).type(Method.POST).handler(({ request, response }) => response.stream(Readable.from(request.files![0]!.stream()))))

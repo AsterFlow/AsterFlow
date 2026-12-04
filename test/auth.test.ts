@@ -71,7 +71,7 @@ function makeRequest(app: App | undefined, path: string, headers: Record<string,
     getBody: () => undefined,
     getHeaders: () => headers,
     getMethod: () => 'GET',
-    getPathname: () => path
+    getTarget: () => path
   }) as AsterRequest
 }
 

@@ -27,7 +27,7 @@ async function send(app: App, path: string, init: RequestInit) {
     getBody: () => undefined,
     getHeaders: () => Object.fromEntries(raw.headers) as Record<string, string>,
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
   const response = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
   const web = response.toResponse()

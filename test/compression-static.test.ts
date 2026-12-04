@@ -50,7 +50,7 @@ async function call(app: AnyAsterflow, url: string, headers: Record<string, stri
     getBody: () => undefined,
     getHeaders: () => headers,
     getMethod: () => method,
-    getPathname: () => url
+    getTarget: () => url
   }) as AsterRequest
   const response = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
   const web = response.toResponse({ method })

@@ -28,7 +28,7 @@ async function call(app: App, path: string, headers: Record<string, string> = {}
     getBody: () => undefined,
     getHeaders: () => headers,
     getMethod: () => method,
-    getPathname: () => path
+    getTarget: () => path
   })
   return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
 }

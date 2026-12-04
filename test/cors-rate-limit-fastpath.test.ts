@@ -13,7 +13,7 @@ function req(headers: Record<string, string> = {}, method = 'GET', raw: unknown 
     getBody: () => undefined,
     getHeaders: () => headers,
     getMethod: () => method,
-    getPathname: () => '/'
+    getTarget: () => '/'
   }) as CorsRequest
 }
 

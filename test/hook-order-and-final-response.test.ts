@@ -197,11 +197,11 @@ describe('final-response guarantee', () => {
     const plugin = Plugin.create({ name: 'final' })
       .on('onSend', ({ response }) => { response.setHeader('X-Cors', 'yes') }, { final: true })
       .on('onSend', ({ request }) => {
-        if (request.getPathname() === '/boom') throw new Error('hook boom')
-        if (request.getPathname() === '/swap') return new AsterResponse().status(202).send('swapped')
+        if (request.getTarget() === '/boom') throw new Error('hook boom')
+        if (request.getTarget() === '/swap') return new AsterResponse().status(202).send('swapped')
       })
       .on('onSend', ({ request }) => {
-        if (request.getPathname() === '/final-boom') throw new Error('final boom')
+        if (request.getTarget() === '/final-boom') throw new Error('final boom')
       }, { final: true, order: 'last' })
       .on('onFinal', ({ response }) => { finals.push({ status: Number(response.getStatus()), cors: response.getHeader('X-Cors') }) })
       .on('onFinal', () => { throw new Error('onFinal boom') })
@@ -234,7 +234,7 @@ describe('final-response guarantee', () => {
       driver.onFinal = (_request, response, error) => { finals.push({ status: Number(response.getStatus()), error }) }
       return { driver, finals }
     }
-    const request = new AsterRequest(new IncomingMessage(new Socket()), { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' }) as never
+    const request = new AsterRequest(new IncomingMessage(new Socket()), { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' }) as never
 
     const failing = make()
     failing.driver.onRequest = () => { throw new Error('handler') }
@@ -393,11 +393,11 @@ describe('maxBodyBytes', () => {
     expect(await used.getBody()).toEqual({})
 
     const sync = new AsterRequest(new IncomingMessage(new Socket()), {
-      getBody: () => { throw new Error('sync') }, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/'
+      getBody: () => { throw new Error('sync') }, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/'
     })
     expect(() => sync.getBody()).toThrow('sync')
     expect(sync.bodyState).toBe('unread')
-    const plain = new AsterRequest(new IncomingMessage(new Socket()), { getBody: () => 'v', getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' })
+    const plain = new AsterRequest(new IncomingMessage(new Socket()), { getBody: () => 'v', getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' })
     expect(plain.getBody()).toBe('v')
     expect(plain.bodyState).toBe('read')
 

@@ -1,6 +1,6 @@
 import type { FileHandle } from 'fs/promises'
 import type { ReadStream } from 'fs'
-import type { FileBodyOptions } from '../types/fileBody'
+import type { FileBodyOptions } from '../types/responseStream'
 
 /**
  * Body that owns a file descriptor (`FileHandle`): the file is

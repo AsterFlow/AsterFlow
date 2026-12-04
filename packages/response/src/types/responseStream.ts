@@ -1,9 +1,3 @@
-/**
- * Internal types of `ResponseStream` (not re-exported by the package).
- *
- * @module
- */
-
 import type { ResponseStreamError } from '../controllers/ResponseStream'
 
 /** Node `Readable` seen structurally (without importing `stream` at runtime). */
@@ -45,4 +39,12 @@ export interface LazyFile extends Blob {
   stat?(): Promise<unknown>
   /** `Blob.slice()` (outside the `Blob` types used here): relative to the slice itself. */
   slice(start: number, end: number): Blob
+}
+
+/** Byte range of `FileBody.open()`, as in `fs.createReadStream`. */
+export interface FileBodyOptions {
+  /** First byte. Default: 0. */
+  start?: number
+  /** Last byte, inclusive. Default: the end of the file. */
+  end?: number
 }

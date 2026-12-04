@@ -4,9 +4,9 @@ import { Analyze } from 'url-ast'
 import type { BaseBodyOptions, BodyState, RequestUrl, GetBodyOptions, GetBodyStreamOptions, GetOriginOptions, RequestAbstract, RequestConstructor, RequestLimits, RequestLocals, RequestType } from '../types/request'
 import { BodyTooLargeError } from './BodyReadError'
 import { BodyLimit, checkBodySetting, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
-import { HeaderMap } from '../utils/headers'
+import { HeaderMap } from '../utils/HeaderMap'
 import { DisconnectSignal } from '../utils/DisconnectSignal'
-import { ForwardedHeader } from '../utils/Forwarded'
+import { ForwardedHeader } from '../utils/ForwardedHeader'
 
 export class AsterRequest<
   const Drive extends Runtime = Runtime.Node,
@@ -16,10 +16,10 @@ export class AsterRequest<
   #url: RequestUrl | undefined = undefined
   /**
    * Parsed URL: a plain analyzer, or one bound to the matched route template (see `Match` of `@asterflow/router`).
-   * Built lazily from `getPathname()` on first read, so requests that never read it skip the parse.
+   * Built lazily from `getTarget()` on first read, so requests that never read it skip the parse.
    */
   get url(): RequestUrl {
-    this.#url ??= new Analyze(this.getPathname(), { mode: 'url' })
+    this.#url ??= new Analyze(this.getTarget(), { mode: 'url' })
     return this.#url
   }
   set url(value: RequestUrl) { this.#url = value }
@@ -47,7 +47,7 @@ export class AsterRequest<
   private bodyValue: unknown = undefined
   private searchParams: URLSearchParams | undefined = undefined
   private abortSignal: AbortSignal | undefined = undefined
-  /** Memoized `base.getPathname()` (the request target does not change). */
+  /** Memoized `base.getTarget()` (the request target does not change). */
   #target: string | undefined = undefined
   /** Memoized `getPath()`. */
   #path: string | undefined = undefined
@@ -191,21 +191,21 @@ export class AsterRequest<
   /** HTTP method, in uppercase. */
   getMethod() { return this.base.getMethod() }
   /** Request target: path **with** the query string (`/users?page=2`). See `getPath()`/`getSearch()`. */
-  getPathname(): string {
-    this.#target ??= this.base.getPathname()
+  getTarget(): string {
+    this.#target ??= this.base.getTarget()
     return this.#target
   }
   /** Only the path, without `?query` or `#fragment` (`/users`). */
   getPath(): string {
     if (this.#path !== undefined) return this.#path
-    const target = this.getPathname()
+    const target = this.getTarget()
     const end = target.search(/[?#]/)
     this.#path = end === -1 ? target : target.slice(0, end)
     return this.#path
   }
   /** The query string with the `?` (`'?page=2'`), or `''` when there is none. */
   getSearch(): string {
-    const full = this.getPathname()
+    const full = this.getTarget()
     const hash = full.indexOf('#')
     const target = hash === -1 ? full : full.slice(0, hash)
     const start = target.indexOf('?')

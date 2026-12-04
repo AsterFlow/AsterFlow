@@ -1,4 +1,4 @@
-import type { ERROR_LABELS } from '../utils/errorBody'
+import type { ERROR_LABELS } from '../utils/HttpErrorBody'
 
 /**
  * Official AsterFlow error contract.

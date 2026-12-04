@@ -81,7 +81,7 @@ function makeRequest(app: App, path: string, init: Init = {}) {
     getBody: async () => raw.headers.get('content-type') === 'application/json' ? raw.json() : undefined,
     getHeaders: () => Object.fromEntries(raw.headers),
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
 }
 

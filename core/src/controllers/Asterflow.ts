@@ -341,14 +341,14 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @returns The response to send.
    */
   protected async handle(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
-    const match = this.routes.match(request.getMethod(), request.getPathname())
+    const match = this.routes.match(request.getMethod(), request.getTarget())
     const entry = match?.entry
     // Only these hooks read it back: without any, no `WeakMap` entry per request.
     if (entry && (this.#runner.hooks('onSend').length > 0 || this.#runner.hooks('onFinal').length > 0)) this.#matched.set(request, entry)
 
     const early = this.#runner.hooks('onRequest').length === 0 ? undefined : await this.#runner.run('onRequest', { router: entry, match, request, response })
     if (early) return early
-    if (!match) return response.notFound(HttpErrorBody.create(404, 'ROUTE_NOT_FOUND', `Unable to find route: ${request.getPathname()}`))
+    if (!match) return response.notFound(HttpErrorBody.create(404, 'ROUTE_NOT_FOUND', `Unable to find route: ${request.getTarget()}`))
 
     if (match.templated) {
       try {
@@ -356,7 +356,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
         match.parse()
         request.url = match.url
       } catch (err) {
-        this.logger.debug('Invalid route params', { Reason: err instanceof Error ? err.message : String(err), Method: request.getMethod(), Path: request.getPathname() })
+        this.logger.debug('Invalid route params', { Reason: err instanceof Error ? err.message : String(err), Method: request.getMethod(), Path: request.getTarget() })
         return this.#fail(response, err)
       }
     }
@@ -378,7 +378,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       if (this.#runner.hooks('onResponse').length > 0) await this.#runner.run('onResponse', { router: entry, match, request, response: current })
       return current
     } catch (err) {
-      this.logger.error('Request handler failed', err, { Method: request.getMethod(), Path: request.getPathname() })
+      this.logger.error('Request handler failed', err, { Method: request.getMethod(), Path: request.getTarget() })
       const unsent = current.body
       this.#fail(current, err)
       this.#discard(unsent)

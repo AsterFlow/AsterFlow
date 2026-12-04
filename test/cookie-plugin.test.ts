@@ -44,7 +44,7 @@ function makeRequest(app: App, path: string, cookie?: string, headers?: () => Re
     getBody: () => undefined,
     getHeaders,
     getMethod: () => raw.method,
-    getPathname: () => new URL(raw.url).pathname
+    getTarget: () => new URL(raw.url).pathname
   })
 }
 
@@ -269,7 +269,7 @@ describe('request mixin', () => {
       getBody: () => undefined,
       getHeaders: () => ({ cookie: 'a=1' }),
       getMethod: () => 'GET',
-      getPathname: () => '/'
+      getTarget: () => '/'
     }) as unknown as CookieRequest
     expect(request.getCookie('a')).toBe('1')
     expect(() => request.getSignedCookie('a')).toThrow(CookieError)

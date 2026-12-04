@@ -53,7 +53,7 @@ describe('cookie + session + csrf', () => {
       getBody: () => undefined,
       getHeaders: () => ({}),
       getMethod: () => 'GET',
-      getPathname: () => '/all'
+      getTarget: () => '/all'
     })
     const response = await app.driver.dispatch(req as never, (r) => r) as AsterResponse
     // `serialize()` is the flush point: csrf appends its cookie there.

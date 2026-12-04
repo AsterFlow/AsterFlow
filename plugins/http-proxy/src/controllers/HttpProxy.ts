@@ -246,16 +246,16 @@ export class HttpProxy {
       if (error instanceof ClientAbort) {
         // Nobody reads this response: no error body and no error log. The 499
         // (nginx convention) only shows up in server-side logs/metrics.
-        this.logger.debug('Proxy request aborted by the client', { Path: request.getPathname() })
+        this.logger.debug('Proxy request aborted by the client', { Path: request.getTarget() })
         return response.status(499)
       }
       const proxyError = HttpProxy.toProxyError(error)
       if (proxyError.status === 413) {
-        this.logger.debug('Request body over the limit', { Path: request.getPathname() })
+        this.logger.debug('Request body over the limit', { Path: request.getTarget() })
         // The rest of the upload is not read: the connection cannot be reused.
         return proxyError.toResponse(response.setHeader('Connection', 'close'))
       }
-      this.logger.error('Proxy request failed', proxyError.cause ?? proxyError, { Code: proxyError.code, Path: request.getPathname() })
+      this.logger.error('Proxy request failed', proxyError.cause ?? proxyError, { Code: proxyError.code, Path: request.getTarget() })
       return proxyError.toResponse(response)
     }
   }

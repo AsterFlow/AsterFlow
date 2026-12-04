@@ -1,24 +1,10 @@
+import type { KfgError, KfgModule, SchemaNode } from '../types/kfg'
 import type { SchemaIssue, SchemaResult } from '../types/schema'
-import { copyPlain } from '../utils/copy'
-import { KfgLoader, type KfgModule } from './KfgLoader'
+import { copyPlain } from '../utils/copyPlain'
+import { KfgLoader } from './KfgLoader'
 
-const TYPEBOX_KIND = Symbol.for('TypeBox.Kind')
-
-/** The TypeBox schema fields read here. */
-interface SchemaNode {
-  [TYPEBOX_KIND]?: string
-  refines?: readonly ((value: unknown) => unknown)[]
-  properties?: Record<string, SchemaNode>
-  items?: SchemaNode | SchemaNode[]
-  patternProperties?: Record<string, SchemaNode>
-  anyOf?: SchemaNode[]
-  allOf?: SchemaNode[]
-  custom_error?: string
-  format?: string
-}
-
-/** A schema failure as TypeBox reports it. */
-interface KfgError { type: number, path: string, message: string, schema: SchemaNode }
+/** Marker of a TypeBox schema, the form `c` (kfg) produces. */
+export const TYPEBOX_KIND = Symbol.for('TypeBox.Kind')
 
 /**
  * `SchemaIssue.code` by TypeBox error number (`ValueErrorType` of the 0.34 line kfg

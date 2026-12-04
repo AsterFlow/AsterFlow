@@ -10,7 +10,7 @@ function req(headers: Record<string, string> = {}, method = 'GET'): CorsRequest 
     getBody: () => undefined,
     getHeaders: () => headers,
     getMethod: () => method,
-    getPathname: () => '/'
+    getTarget: () => '/'
   }) as CorsRequest
 }
 
@@ -298,7 +298,7 @@ describe('CorsPolicy: headers', () => {
 
   test('inspect reads the headers once and picks the route method', () => {
     const getHeaders = mock(() => ({ origin: 'https://a.test', 'access-control-request-method': 'PUT' }))
-    const request = new Request({} as never, { getBody: () => undefined, getHeaders, getMethod: () => 'OPTIONS', getPathname: () => '/' }) as CorsRequest
+    const request = new Request({} as never, { getBody: () => undefined, getHeaders, getMethod: () => 'OPTIONS', getTarget: () => '/' }) as CorsRequest
     expect(CorsPolicy.inspect(request)).toMatchObject({ preflight: true, routeMethod: 'PUT' })
     expect(getHeaders).toHaveBeenCalledTimes(1)
     expect(CorsPolicy.inspect(req({ origin: 'https://a.test' }, 'POST'))).toMatchObject({ preflight: false, routeMethod: 'POST' })
@@ -307,7 +307,7 @@ describe('CorsPolicy: headers', () => {
 
   test('inspect() is frozen, carries its request and is reused by headers()', async () => {
     const getHeaders = mock(() => ({ origin: 'https://a.test', 'access-control-request-method': 'PUT' }))
-    const request = new Request({} as never, { getBody: () => undefined, getHeaders, getMethod: () => 'OPTIONS', getPathname: () => '/' }) as CorsRequest
+    const request = new Request({} as never, { getBody: () => undefined, getHeaders, getMethod: () => 'OPTIONS', getTarget: () => '/' }) as CorsRequest
     const info = CorsPolicy.inspect(request)
     expect(info.request).toBe(request)
     expect(Object.isFrozen(info)).toBe(true)

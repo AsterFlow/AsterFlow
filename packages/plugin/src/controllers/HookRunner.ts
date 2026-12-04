@@ -182,7 +182,7 @@ export class HookRunner {
 
   /** Logs a failed hook with the logger of its plugin. */
   #log(hook: HookEntry<'onSend'> | HookEntry<'onFinal'>, { request }: RequestHookInput, error: unknown): void {
-    hook.owner.logger.error(`${hook.event} hook failed`, error, { Method: request.getMethod(), Path: request.getPathname() })
+    hook.owner.logger.error(`${hook.event} hook failed`, error, { Method: request.getMethod(), Path: request.getTarget() })
   }
 
   /** Sorts the hooks of every event. A new table each time: a run in progress keeps the list it started with. */

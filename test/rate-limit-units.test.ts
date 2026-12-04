@@ -17,7 +17,7 @@ const makeRequest = (raw: unknown, headers: Record<string, string> = {}) => new 
   getBody: () => undefined,
   getHeaders: () => headers,
   getMethod: () => 'GET',
-  getPathname: () => '/'
+  getTarget: () => '/'
 })
 
 const header = (response: AsterResponse, name: string) => (response.context.header as Record<string, string>)[name]
@@ -207,7 +207,7 @@ describe('ClientAddress', () => {
 
   test('fromSocket prefers the adapter getIp()', () => {
     const withIp = (ip: string | undefined) => new Request({ socket: { remoteAddress: '2.2.2.2' } } as never, {
-      getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/', getIp: () => ip
+      getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/', getIp: () => ip
     })
     expect(ClientAddress.fromSocket(withIp('1.1.1.1'))).toBe('1.1.1.1')
     expect(ClientAddress.fromSocket(withIp(''))).toBe('2.2.2.2')

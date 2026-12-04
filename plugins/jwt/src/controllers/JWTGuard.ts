@@ -80,7 +80,7 @@ export class JWTGuard {
       const jwtError = JWTError.from(error)
       // Only the internal code goes to the log; never the token.
       if (jwtError.status >= 500) logger.error('JWT verification failed', jwtError, { Code: jwtError.code })
-      else logger.debug('JWT rejected', { Code: jwtError.code, Path: request.getPathname() })
+      else logger.debug('JWT rejected', { Code: jwtError.code, Path: request.getTarget() })
       response.setHeader('Cache-Control', 'no-store')
       return jwtError.toResponse(response, { realm: context.realm, scopes: options.scopes })
     }

@@ -9,7 +9,7 @@ const base = {
   getBody: () => 'base-body',
   getHeaders: () => ({ 'content-type': 'text/plain' }),
   getMethod: () => 'PUT',
-  getPathname: () => '/base'
+  getTarget: () => '/base'
 }
 
 function nodeRequest(body: string, headers: Record<string, string>, method = 'POST', url = '/node'): IncomingMessage {
@@ -27,12 +27,12 @@ describe('AsterRequest', () => {
     expect(request.getBody()).toBe('base-body')
     expect(request.getHeaders()).toEqual({ 'content-type': 'text/plain' })
     expect(request.getMethod()).toBe('PUT')
-    expect(request.getPathname()).toBe('/base')
+    expect(request.getTarget()).toBe('/base')
     expect(request.url.getPathname()).toBe('/base')
 
     const extended = request.extend({ user: 'me' })
     expect(extended.user).toBe('me')
-    expect(extended.getPathname()).toBe('/base')
+    expect(extended.getTarget()).toBe('/base')
   })
 })
 
@@ -48,7 +48,7 @@ describe('Bun request adapter', () => {
     expect(await request.getBody()).toEqual({ name: 'Aster' })
     expect(await request.getBody()).toEqual({ name: 'Aster' })
     expect(request.getHeaders()['content-type']).toBe('application/json')
-    expect(request.getPathname()).toBe('/users?x=1')
+    expect(request.getTarget()).toBe('/users?x=1')
     expect(request.getMethod()).toBe('POST')
   })
 
@@ -84,7 +84,7 @@ describe('Node request adapter', () => {
 
     expect(await request.getBody()).toEqual({ name: 'Aster' })
     expect(request.getHeaders()).toEqual({ 'content-type': 'application/json', 'x-test': 'yes' })
-    expect(request.getPathname()).toBe('/node')
+    expect(request.getTarget()).toBe('/node')
     expect(request.getMethod()).toBe('POST')
   })
 
@@ -93,7 +93,7 @@ describe('Node request adapter', () => {
     const request = createNodeRequest({ headers: { 'x-list': ['a', 'b'], missing: undefined }, method: 'get' })
     expect(await request.getBody()).toEqual({})
     expect(request.getHeaders()).toEqual({ 'x-list': 'a, b' })
-    expect(request.getPathname()).toBe('/')
+    expect(request.getTarget()).toBe('/')
     expect(request.getMethod()).toBe('GET')
   })
 
@@ -123,7 +123,7 @@ describe('Node request adapter', () => {
 
 describe('HeaderMap.flatten', () => {
   test('lowercases keys, joins arrays and drops undefined', async () => {
-    const { HeaderMap } = await import('../packages/request/src/utils/headers')
+    const { HeaderMap } = await import('../packages/request/src/utils/HeaderMap')
     expect(HeaderMap.flatten({ 'X-A': 'a', 'set-cookie': ['1', '2'], 'x-none': undefined })).toEqual({ 'x-a': 'a', 'set-cookie': '1, 2' })
   })
 })

@@ -5,7 +5,7 @@
 import { bench, group } from 'mitata'
 import type { IncomingMessage } from 'node:http'
 import { createBunRequest, createNodeRequest } from '../../packages/request/src/index.ts'
-import { HeaderMap } from '../../packages/request/src/utils/headers.ts'
+import { HeaderMap } from '../../packages/request/src/utils/HeaderMap.ts'
 import { ECHO_BODY } from '../shared/app.ts'
 
 const URL_WITH_QUERY = 'http://bench/users/42?page=2&sort=name'

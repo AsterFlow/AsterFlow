@@ -36,7 +36,7 @@ console.assert(app.routes.match('DELETE', '/posts/7') === undefined)
 | `/docs/[...slug]` | one or more segments | `params.slug`, an array |
 | `/blog/[[page]]` | zero or one segment; it goes last | `params.page` may be missing |
 | `/docs/[[...slug]]` | zero or more segments | `params.slug`, an empty array when there are none |
-| `/assets/*` | one or more segments | nothing is captured: use `/assets/[...path]` to receive the segments, or `request.getPathname()` |
+| `/assets/*` | one or more segments | nothing is captured: use `/assets/[...path]` to receive the segments, or `request.getTarget()` |
 | `/search/:kind?page.number=1&~q` | `/search/posts`, `/search/posts?q=x` | `url.getSearchParams()`: `page` defaults to `1`, `q` is optional |
 | `/(admin)/users` | `/users` | a group in parentheses is never part of the URL |
 

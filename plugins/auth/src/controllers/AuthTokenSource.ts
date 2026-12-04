@@ -82,7 +82,7 @@ export class AuthTokenSource {
   private static queryParam(request: AsterRequest, name: string): string | string[] | undefined {
     const parsed: unknown = request.url.getSearchParams()
     if (parsed instanceof Map) return parsed.get(name) as string | string[] | undefined
-    const pathname = request.getPathname()
+    const pathname = request.getTarget()
     const params = new URLSearchParams(pathname.slice(pathname.indexOf('?') + 1 || pathname.length))
     const values = params.getAll(name)
     return values.length > 1 ? values : values[0]

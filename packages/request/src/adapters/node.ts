@@ -3,9 +3,9 @@ import type { TLSSocket } from 'tls'
 import type { Runtime } from '../types/runtime'
 import { Request as AsterRequest } from '../controllers/Request'
 import { DisconnectSignal } from '../utils/DisconnectSignal'
-import { HeaderMap } from '../utils/headers'
+import { HeaderMap } from '../utils/HeaderMap'
 import { MessageBody } from '../utils/MessageBody'
-import { requestTarget } from '../utils/RequestTarget'
+import { requestTarget } from '../utils/requestTarget'
 
 /**
  * `AsterRequest` over Node's `IncomingMessage`.
@@ -29,7 +29,7 @@ export function createNodeRequest(request: IncomingMessage, Ctor: typeof AsterRe
     getHeaders: () => HeaderMap.flatten(request.headers),
     // No `rawHeaders` (structural/mock request): `AsterRequest` falls back to `getHeaders()`.
     ...(request.rawHeaders ? { getRawHeaders: () => HeaderMap.pairs(request.rawHeaders) } : {}),
-    getPathname: () => requestTarget(request.url),
+    getTarget: () => requestTarget(request.url),
     // Uppercased once: llhttp already sends uppercase, structural requests may not.
     getMethod: () => method ??= (request.method || 'GET').toUpperCase()
   })

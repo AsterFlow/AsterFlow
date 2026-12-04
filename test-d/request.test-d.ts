@@ -18,11 +18,11 @@ describe('AsterRequest', () => {
     const request = new AsterRequest(nodeRaw, base)
 
     expect(request).type.toBeAssignableTo<AsterRequest<Runtime.Node>>()
-    expect(request.getPathname()).type.toBe<string>()
+    expect(request.getTarget()).type.toBe<string>()
 
     const extended = request.extend({ user: { id: 1 } })
     expect(extended.user).type.toBe<{ id: number }>()
-    expect(extended.getPathname()).type.toBe<string>()
+    expect(extended.getTarget()).type.toBe<string>()
   })
 
   test('Request type exposes the extension', () => {

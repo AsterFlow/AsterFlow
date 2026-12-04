@@ -5,17 +5,17 @@ import { Analyze } from 'url-ast'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { createBunRequest } from '../packages/request/src/adapters/bun'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
-import { HeaderMap } from '../packages/request/src/utils/headers'
+import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import type { RequestAbstract } from '../packages/request/src/types/request'
 
-/** Base that counts `getPathname()` calls. */
+/** Base that counts `getTarget()` calls. */
 function countingBase(target: string): RequestAbstract & { calls: number } {
   const base = {
     calls: 0,
     getBody: () => ({}),
     getHeaders: () => ({ 'x-a': '1' }),
     getMethod: () => 'GET',
-    getPathname: () => { base.calls++; return target }
+    getTarget: () => { base.calls++; return target }
   }
   return base
 }
@@ -29,7 +29,7 @@ describe('AsterRequest hot paths', () => {
     expect(request.getPath()).toBe('/users/42')
     expect(request.getPath()).toBe('/users/42')
     expect(request.getSearch()).toBe('?page=2')
-    expect(request.getPathname()).toBe('/users/42?page=2#frag')
+    expect(request.getTarget()).toBe('/users/42?page=2#frag')
     expect(base.calls).toBe(1)
     const replaced = new Analyze('/other')
     request.url = replaced
@@ -45,18 +45,18 @@ describe('AsterRequest hot paths', () => {
 
 describe('Bun adapter hot paths', () => {
   test('target slice drops the fragment and keeps the query', () => {
-    expect(createBunRequest(new Request('http://h:8080/a/b?x=1&y=//z#frag')).getPathname()).toBe('/a/b?x=1&y=//z')
-    expect(createBunRequest(new Request('http://h')).getPathname()).toBe('/')
+    expect(createBunRequest(new Request('http://h:8080/a/b?x=1&y=//z#frag')).getTarget()).toBe('/a/b?x=1&y=//z')
+    expect(createBunRequest(new Request('http://h')).getTarget()).toBe('/')
   })
 
   test('anything but an http(s) URL is the target as it is', () => {
     const opaque = { url: 'data:text/plain,hi', method: 'GET', headers: new Headers(), body: null } as unknown as Request
-    expect(createBunRequest(opaque).getPathname()).toBe('data:text/plain,hi')
+    expect(createBunRequest(opaque).getTarget()).toBe('data:text/plain,hi')
     const broken = { url: '', method: '', headers: new Headers(), body: null } as unknown as Request
-    expect(createBunRequest(broken).getPathname()).toBe('/')
+    expect(createBunRequest(broken).getTarget()).toBe('/')
     expect(createBunRequest(broken).getMethod()).toBe('GET')
     const invalid = { url: 'not a url', method: 'GET', headers: new Headers(), body: null } as unknown as Request
-    expect(createBunRequest(invalid).getPathname()).toBe('not a url')
+    expect(createBunRequest(invalid).getTarget()).toBe('not a url')
   })
 
   test('getHeaders lowercases names and joins set-cookie', () => {

@@ -1,7 +1,5 @@
 import { createRequire } from 'node:module'
-
-/** The `kfg` package, as installed by the application. */
-export type KfgModule = typeof import('kfg')
+import type { KfgModule } from '../types/kfg'
 
 /**
  * Loads the application's `kfg`, only once a kfg schema is seen: applications that use

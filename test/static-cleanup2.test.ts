@@ -37,7 +37,7 @@ type App = Awaited<ReturnType<typeof twice>>
 
 async function call(app: App, url: string, headers: Record<string, string> = {}) {
   const Ctor = app.classes.get(Request)
-  const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getPathname: () => url })
+  const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => url })
   const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
   if (!(response instanceof AsterResponse)) throw new Error(`no response for ${url}`)
   const web = response.toResponse({ method: 'GET' })

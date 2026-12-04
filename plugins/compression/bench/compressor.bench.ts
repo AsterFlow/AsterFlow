@@ -26,7 +26,7 @@ function request(): Request<Runtime.Bun> {
     getBody: async () => undefined,
     getHeaders: () => ({ 'accept-encoding': HEADER }),
     getMethod: () => 'GET',
-    getPathname: () => '/'
+    getTarget: () => '/'
   })
 }
 

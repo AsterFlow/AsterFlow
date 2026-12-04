@@ -59,7 +59,7 @@ async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> 
         getBody: () => undefined,
         getHeaders: () => ({ host: 'app.test', ...headers, ...(cookie ? { cookie } : {}) }),
         getMethod: () => method,
-        getPathname: () => path
+        getTarget: () => path
       })
       const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
       for (const line of response.serialize().headers.getSetCookie()) {
@@ -161,7 +161,7 @@ describe('double-submit mode with @asterflow/session', () => {
       .controller(new Method({ path: '/submit', methods: ['post'] }).handler(({ response }) => response.success({ ok: true })))
     await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
     const send = async (method: string, path: string, headers: Record<string, string>) => {
-      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({ host: 'app.test', origin: ORIGIN, ...headers }), getMethod: () => method, getPathname: () => path })
+      const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({ host: 'app.test', origin: ORIGIN, ...headers }), getMethod: () => method, getTarget: () => path })
       return await app.driver.dispatch(request as never, (value) => value) as AsterResponse
     }
     const login = await send('GET', '/login', {})

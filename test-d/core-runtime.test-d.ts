@@ -114,12 +114,12 @@ describe('Response streaming types', () => {
 
 describe('Request streaming types', () => {
   test('a RequestAbstract without the new optional members is still valid', () => {
-    const base = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' }
+    const base = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' }
     expect(base).type.toBeAssignableTo<RequestAbstract>()
   })
 
   test('AsterRequest exposes getBodyStream and getIp', () => {
-    const request = new AsterRequest(Object.create(null), { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' })
+    const request = new AsterRequest(Object.create(null), { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' })
     expect(request.getBodyStream()).type.toBe<ReadableStream<Uint8Array> | null>()
     expect(request.getIp()).type.toBe<string | undefined>()
   })

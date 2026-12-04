@@ -5,7 +5,7 @@ import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import node from '../packages/adapter/src/adapters/node'
 import { Runtime } from '../packages/adapter/src/types/adapter'
-import { AdapterErrors } from '../packages/adapter/src/utils/errorHandler'
+import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 
 const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
@@ -20,7 +20,7 @@ const base = {
   getBody: () => ({}),
   getHeaders: () => ({}),
   getMethod: () => 'GET',
-  getPathname: () => '/'
+  getTarget: () => '/'
 }
 
 function nodeAdapter() {

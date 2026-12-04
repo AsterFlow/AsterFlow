@@ -34,7 +34,7 @@ describe('Match.params and ErrorLog export', () => {
 describe('getHeaders() cache is on by default', () => {
   test('cached by default and reset when the base is replaced', () => {
     let reads = 0
-    const base = (origin: string) => ({ getBody: () => undefined, getHeaders: () => { reads++; return { origin } }, getMethod: () => 'GET', getPathname: () => '/' })
+    const base = (origin: string) => ({ getBody: () => undefined, getHeaders: () => { reads++; return { origin } }, getMethod: () => 'GET', getTarget: () => '/' })
     const request = new AsterRequest({} as never, base('a'))
     expect(request.getHeaders()).toBe(request.getHeaders())
     expect(reads).toBe(1)

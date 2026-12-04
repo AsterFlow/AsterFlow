@@ -243,7 +243,7 @@ describe('mixins applied per app', async () => {
       getBody: () => raw.body,
       getHeaders: () => Object.fromEntries(raw.headers),
       getMethod: () => raw.method,
-      getPathname: () => new URL(raw.url).pathname
+      getTarget: () => new URL(raw.url).pathname
     })
     return app.driver.dispatch(request as never, (response) => response)
   }
@@ -274,7 +274,7 @@ describe('mixins applied per app', async () => {
     const seen: string[] = []
     const app = makeApp().use(Plugin.create({ name: 'trace' }).mixin(
       Mixin.into(AsterFlowInstance)
-        .inject('handle', 'before', (info) => { seen.push((info.args[0] as InstanceType<typeof Request>).getPathname()) })
+        .inject('handle', 'before', (info) => { seen.push((info.args[0] as InstanceType<typeof Request>).getTarget()) })
     ))
     await listen(app)
     await call(app, '/hello')

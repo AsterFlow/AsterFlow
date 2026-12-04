@@ -147,7 +147,7 @@ export class AuthGuard {
 
     if (failure) {
       const { strategy, result } = failure
-      this.logger.debug('Credentials rejected', { Strategy: strategy.name, Code: result.code, Path: request.getPathname() })
+      this.logger.debug('Credentials rejected', { Strategy: strategy.name, Code: result.code, Path: request.getTarget() })
       throw new AuthError('Credentials rejected', result.code, { strategies, strategy, cause: result.cause })
     }
     if (options.optional) return undefined

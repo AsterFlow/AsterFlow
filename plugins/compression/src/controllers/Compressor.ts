@@ -220,7 +220,7 @@ export class Compressor {
     // The core keeps the Content-Type on a 304: when present, it is used directly. Inferring
     // from the extension only covers producers that remove it on purpose (e.g. @asterflow/static,
     // RFC 9110 §15.4.5).
-    const pathname = request.getPathname()
+    const pathname = request.getTarget()
     const contentType = outgoing.get('content-type')
       ?? (pathname ? MimeTypes.byExtension(path.extname(pathname)) : undefined)
     if (!this.eligible(outgoing, contentType, response, options, logger)) return

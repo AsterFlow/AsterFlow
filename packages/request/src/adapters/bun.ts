@@ -4,10 +4,9 @@ import { Request as AsterRequest } from '../controllers/Request'
 import type { BaseBodyOptions, BunServerAddress, RequestAbstract } from '../types/request'
 import { BodyLimit, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
 import { BodyParser } from '../utils/BodyParser'
-import { startBodyTimeout } from '../utils/BodyTimeout'
-import { HeaderMap } from '../utils/headers'
+import { HeaderMap } from '../utils/HeaderMap'
 import { IncomingBody } from '../utils/IncomingBody'
-import { requestTarget } from '../utils/RequestTarget'
+import { requestTarget } from '../utils/requestTarget'
 
 /**
  * `AsterRequest` over a Fetch `Request` (Bun).
@@ -27,7 +26,7 @@ export function createBunRequest(request: Request, Ctor: typeof AsterRequest = A
     const declared = instance.getHeader('content-length')
     BodyLimit.checkDeclared(declared, limit)
     let stopTimeout!: () => void
-    const expired = new Promise<never>((_, reject) => { stopTimeout = startBodyTimeout(instance.limits?.bodyTimeoutMs, reject) })
+    const expired = new Promise<never>((_, reject) => { stopTimeout = BodyLimit.timeout(instance.limits?.bodyTimeoutMs, reject) })
     try {
       // `request.body` materializes a `ReadableStream`, which is slow: it is only needed to
       // count the bytes of a body whose length was not declared.
@@ -89,7 +88,7 @@ export function createBunRequest(request: Request, Ctor: typeof AsterRequest = A
       return headers
     },
 
-    getPathname: () => requestTarget(request.url),
+    getTarget: () => requestTarget(request.url),
 
     // The Fetch `Request` already normalizes the method to uppercase.
     getMethod: () => request.method || 'GET'

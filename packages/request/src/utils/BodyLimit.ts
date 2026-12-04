@@ -1,11 +1,11 @@
 import type { BodyLimitOptions, DrainOptions, DrainableReader } from '../types/bodyLimit'
-import { BodyTooLargeError } from '../controllers/BodyReadError'
+import { BodyTimeoutError, BodyTooLargeError } from '../controllers/BodyReadError'
 
 /** Default of `maxBodyBytes`: 1 MiB. `Infinity` turns the limit off. */
 export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 
 /** Default of `bodyTimeoutMs`. */
-export const DEFAULT_BODY_TIMEOUT_MS = 30_000
+const DEFAULT_BODY_TIMEOUT_MS = 30_000
 
 /** Longest delay of a timer: above it (`Infinity` included) `setTimeout` fires at once. */
 export const MAX_TIMER_MS = 2 ** 31 - 1
@@ -24,7 +24,7 @@ export function checkBodySetting(name: string, value: number | undefined, unit: 
   throw new TypeError(`${name} must be a number of ${unit} (or Infinity), received ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`)
 }
 
-/** Counts body bytes against a limit (`Infinity`: no limit). */
+/** Limits of a body: its bytes and the time it may take (`Infinity`: no limit). */
 export const BodyLimit = {
   /** Throws `BodyTooLargeError` when the declared `Content-Length` is already above the limit. */
   checkDeclared(contentLength: string | undefined, limit: number, options?: BodyLimitOptions): void {
@@ -91,5 +91,16 @@ export const BodyLimit = {
   /** Reads the whole stream, honoring the limit. */
   async bytes(source: ReadableStream<Uint8Array>, limit: number, drain?: DrainOptions): Promise<Uint8Array> {
     return new Uint8Array(await new Response(BodyLimit.stream(source, limit, undefined, drain)).arrayBuffer())
+  },
+
+  /**
+   * Calls `expire` with a `BodyTimeoutError` unless the returned function, which stops the
+   * timer, is called first.
+   */
+  timeout(timeoutMs = DEFAULT_BODY_TIMEOUT_MS, expire: (err: BodyTimeoutError) => void): () => void {
+    if (timeoutMs === Infinity) return () => undefined
+    const timer = setTimeout(() => expire(new BodyTimeoutError(timeoutMs)), Math.min(timeoutMs, MAX_TIMER_MS))
+    timer.unref?.()
+    return () => clearTimeout(timer)
   }
 }

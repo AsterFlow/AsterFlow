@@ -49,8 +49,8 @@ export class CsrfRuntime {
     const failure = await CsrfGuard.verify(request, settings, CsrfSettings.route(settings, options))
     if (!failure) return undefined
     // Never log token values.
-    if (failure.status === 500) logger.error('CSRF synchronizer mode has no session on the request', undefined, { Path: request.getPathname() })
-    else logger.debug('CSRF check failed', { Code: failure.code, Method: request.getMethod(), Path: request.getPathname() })
+    if (failure.status === 500) logger.error('CSRF synchronizer mode has no session on the request', undefined, { Path: request.getTarget() })
+    else logger.debug('CSRF check failed', { Code: failure.code, Method: request.getMethod(), Path: request.getTarget() })
     return CsrfGuard.reject(response, failure)
   }
 }

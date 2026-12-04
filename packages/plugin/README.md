@@ -59,7 +59,7 @@ Every step returns a new plugin, so an exported plugin can be specialized withou
 import { Plugin } from '@asterflow/plugin'
 
 const base = Plugin.create({ name: 'audit' }).config({ level: 'info' })
-const verbose = base.on('onRequest', ({ request, logger }) => { logger.info(request.getPathname()) })
+const verbose = base.on('onRequest', ({ request, logger }) => { logger.info(request.getTarget()) })
 // `base` has no hook; `verbose` has one.
 ```
 

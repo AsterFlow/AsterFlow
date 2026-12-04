@@ -26,7 +26,7 @@ async function send(app: DispatchApp, pathname: string, method = 'GET'): Promise
     getBody: async () => undefined,
     getHeaders: () => ({}),
     getMethod: () => method,
-    getPathname: () => pathname
+    getTarget: () => pathname
   })
   const res = await app.driver.dispatch(req, (out) => out.toResponse())
   if (!res) throw new Error(`No response returned for ${method} ${pathname}`)

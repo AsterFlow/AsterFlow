@@ -52,7 +52,7 @@ type Seen = { status: number, path: string, routed: boolean }
 /** Plugin that records every response seen by `onSend`. */
 function recorder(seen: Seen[]) {
   return Plugin.create({ name: 'recorder' }).on('onSend', ({ response, request, router }) => {
-    seen.push({ status: Number(response.getStatus()), path: request.getPathname(), routed: router !== undefined })
+    seen.push({ status: Number(response.getStatus()), path: request.getTarget(), routed: router !== undefined })
   })
 }
 
@@ -67,7 +67,7 @@ describe('onSend hook', () => {
     const seen: Seen[] = []
     const app = new AsterFlow({ logger: new MemoryLogger() })
       .use(Plugin.create({ name: 'gate' }).on('onRequest', ({ request, response }) => {
-        if (request.getPathname() === '/blocked') return response.forbidden({ blocked: true })
+        if (request.getTarget() === '/blocked') return response.forbidden({ blocked: true })
       }))
       .use(recorder(seen))
     for (const route of routes()) app.controller(route)
@@ -92,8 +92,8 @@ describe('onSend hook', () => {
     const seen: Seen[] = []
     const app = new AsterFlow({ logger: new MemoryLogger() })
       .use(Plugin.create({ name: 'explode' }).on('onRequest', ({ request, response }) => {
-        if (request.getPathname() === '/adapter') throw new Error('adapter level')
-        if (request.getPathname() === '/bigint') return response.success({ big: 1n })
+        if (request.getTarget() === '/adapter') throw new Error('adapter level')
+        if (request.getTarget() === '/bigint') return response.success({ big: 1n })
       }))
       .use(recorder(seen))
     const url = await start(app)
@@ -178,7 +178,7 @@ describe('onSend hook', () => {
 })
 
 describe('Adapter.dispatch with onSend', () => {
-  const base = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' }
+  const base = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' }
   const request = new AsterRequest<Runtime.Node>(Object.create(null), base)
   const identity = (response: AsterResponse) => response
 

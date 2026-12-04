@@ -138,7 +138,7 @@ describe('AsterRequest precedence', () => {
   const base = (headers: Record<string, string>) => ({
     getHeaders: () => headers,
     getMethod: () => 'GET',
-    getPathname: () => '/',
+    getTarget: () => '/',
     getBodyStream: () => new ReadableStream<Uint8Array>({ start(c) { c.close() } })
   })
 

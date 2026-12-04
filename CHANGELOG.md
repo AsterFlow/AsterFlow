@@ -15,6 +15,11 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - The protected methods of the app that mixins wrap are `handle`, `send` and `final` instead of `handleRequest`, `handleSend` and `handleFinal`. `final` returns `undefined` when there is no `onFinal` hook. A plugin can no longer add members with these names with `.extends()`.
 - `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` of the request and of the adapter are in one `limits` object, shared by the requests of the app. `request.maxBodyBytes = n` is `request.limits = { ...request.limits, maxBodyBytes: n }`. The options of `new AsterFlow()` did not change.
 - The driver of an app is created by `adapter.clone(settings)`.
+- `request.getPathname()` is `request.getTarget()`, also in `RequestAbstract`: it returns the path and the query. `request.url.getPathname()` did not change.
+- `response.getOutgoing()` is `response.serialize()`, now public. `OutgoingHeaders` is `Outgoing`, with `has`, `get`, `set`, `web` and `node` as instance methods.
+- `MixinPhase` was removed from `@asterflow/plugin`: `ClassRegistry` does its work. `HookRunner#invalidate()`, `ResolvedPlugin#runnable()` and `ResolvedPlugin#hookBaseArgs()` were removed too.
+- `tracer`, `traceSpan` and `TRACE_ENABLED` were removed from `@asterflow/adapter`, and the variable `ASTERFLOW_TRACE` has no effect.
+- The types `RouteMatchUrl`, `AnyReminist`, `DefaultReminist`, `ExpressListenArgs` and `FastifyListenArgs` were removed or renamed, and `NodeUpgradeContext` has no type parameter. The [migration guide](docs/migration/2.x-to-3.0.md#from-300-beta1) has every old name and its replacement.
 
 ## 3.0.0-beta.1
 

@@ -36,7 +36,7 @@ type App = Awaited<ReturnType<typeof ready>>
 
 async function call(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const Ctor = app.classes.get(Request)
-  const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getPathname: () => url })
+  const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getTarget: () => url })
   const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
   if (!(response instanceof AsterResponse)) throw new Error(`no response for ${url}`)
   const web = response.toResponse({ method })
@@ -135,7 +135,7 @@ describe('cached serving', () => {
     const server = new StaticServer({ root, cache: { ttl: 0 } })
     const app = await ready({})
     const handle = async () => {
-      const response = await server.handle(new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/a.txt' }), new (app.classes.get(AsterResponse))())
+      const response = await server.handle(new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/a.txt' }), new (app.classes.get(AsterResponse))())
       return response?.toResponse().text()
     }
     expect(await handle()).toBe('0123456789')
@@ -153,7 +153,7 @@ describe('cached serving', () => {
     const fstatLike = spyOn(server as unknown as { readWhole: (fd: number, s: Stats) => Promise<Uint8Array | undefined> }, 'readWhole')
     fstatLike.mockImplementationOnce((fd: number) => StaticServer.prototype['readWhole'].call(server, fd, grown))
     const app = await ready({})
-    const response = await server.handle(new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/a.txt' }), new (app.classes.get(AsterResponse))())
+    const response = await server.handle(new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/a.txt' }), new (app.classes.get(AsterResponse))())
     expect(await response?.toResponse().text()).toBe('0123456789')
     expect(server.bodies?.bytes).toBe(0)
     fstatLike.mockRestore()

@@ -40,7 +40,7 @@ Bun.serve({
 | --- | --- |
 | `raw` | The native request, typed by runtime |
 | `getMethod()` | Uppercase method |
-| `getPathname()` | Target with the query: `/users?page=2` |
+| `getTarget()` | Target with the query: `/users?page=2` |
 | `getPath()`, `getSearch()` | `/users`, `?page=2` (or `''`) |
 | `getQuery(name)`, `getQueryAll(name)` | First decoded value (or `undefined`), all values |
 | `url` | The parsed `url-ast` URL, created on first read |
@@ -166,7 +166,7 @@ declare module '@asterflow/request' {
 
 `AnyAsterRequest` is the request of any runtime. `request.bodyState` is `unread`, `reading`, `read` or `streamed`.
 
-`new AsterRequest(raw, base)` wraps any other source: `base` is a `RequestAbstract` with `getBody`, `getHeaders`, `getMethod` and `getPathname`. The remaining members are optional.
+`new AsterRequest(raw, base)` wraps any other source: `base` is a `RequestAbstract` with `getBody`, `getHeaders`, `getMethod` and `getTarget`. The remaining members are optional.
 
 ## ⬆️ Upgrading
 

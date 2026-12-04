@@ -292,13 +292,13 @@ describe('Bun keeps Content-Length for streams of known length', () => {
 
 describe('query accessors', () => {
   const make = (target: string, getSignal?: () => AbortSignal) => {
-    const base: RequestAbstract = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => target, ...(getSignal ? { getSignal } : {}) }
+    const base: RequestAbstract = { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => target, ...(getSignal ? { getSignal } : {}) }
     return new AsterRequest({} as never, base)
   }
 
   test('path, search and values', () => {
     const request = make('/users?a=1&a=2&e=&name=J%C3%B3#frag')
-    expect(request.getPathname()).toBe('/users?a=1&a=2&e=&name=J%C3%B3#frag')
+    expect(request.getTarget()).toBe('/users?a=1&a=2&e=&name=J%C3%B3#frag')
     expect(request.getPath()).toBe('/users')
     expect(request.getSearch()).toBe('?a=1&a=2&e=&name=J%C3%B3')
     expect(request.getQuery('a')).toBe('1')
@@ -371,7 +371,7 @@ describe('request.signal', () => {
   })
 
   test('a base without getSignal gives a never-aborting, cached signal', () => {
-    const request = new AsterRequest({} as never, { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getPathname: () => '/' })
+    const request = new AsterRequest({} as never, { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' })
     expect(request.signal.aborted).toBe(false)
     expect(request.signal).toBe(request.signal)
   })

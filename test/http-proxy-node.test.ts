@@ -123,7 +123,7 @@ function fakeRequest(path: string, init: { method?: string, headers?: Record<str
     ...(init.signal ? { getSignal: () => init.signal! } : {}),
     getHeaders: () => init.headers ?? {},
     getMethod: () => init.method ?? 'GET',
-    getPathname: () => path
+    getTarget: () => path
   }) as unknown as ProxyRequest
 }
 

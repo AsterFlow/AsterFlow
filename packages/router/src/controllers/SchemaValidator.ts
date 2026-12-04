@@ -1,20 +1,5 @@
-import type { AnySchema, SchemaIssue, SchemaKind, SchemaResult, Zod3Schema, Zod4Schema } from '../types/schema'
-import { KfgValidator } from './KfgValidator'
-
-/** Marker of a TypeBox schema, the form `c` (kfg) produces. */
-const TYPEBOX_KIND = Symbol.for('TypeBox.Kind')
-
-/** Issue fields read from zod 3 and zod 4. */
-interface ZodIssue {
-  code?: string
-  message: string
-  path: readonly PropertyKey[]
-  /** Present in the zod 3 `invalid_enum_value` issue, whose default message repeats it. */
-  received?: unknown
-}
-
-/** What the zod `safeParse` returns. */
-type ZodResult = { success: true, data: unknown } | { success: false, error: { issues: readonly ZodIssue[] } }
+import type { AnySchema, SchemaIssue, SchemaKind, SchemaResult, Zod3Schema, Zod4Schema, ZodIssue, ZodResult } from '../types/schema'
+import { KfgValidator, TYPEBOX_KIND } from './KfgValidator'
 
 /**
  * Validates a value with any supported schema: zod 3, zod 4 or the `c` builder of `kfg`.

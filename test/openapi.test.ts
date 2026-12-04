@@ -60,7 +60,7 @@ function makeRequest(path: string, method = 'GET', headers: Record<string, strin
     getBody: async () => undefined,
     getHeaders: () => headers,
     getMethod: () => method,
-    getPathname: () => path
+    getTarget: () => path
   })
 }
 

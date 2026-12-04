@@ -2,6 +2,7 @@ import type { AsterRequest, Request, RequestLimits } from '@asterflow/request'
 import { AsterResponse, ResponseStream, ResponseStreamError } from '@asterflow/response'
 import {
   Runtime,
+  type AdapterLogger,
   type AdapterSettings,
   type ClassResolver,
   type CloseOptions,
@@ -11,8 +12,7 @@ import {
   type UpgradeContext,
   type UpgradeHandler
 } from '../types/adapter'
-import type { AdapterLogger } from '../types/logger'
-import { AdapterErrors } from '../utils/errorHandler'
+import { AdapterErrors } from '../utils/AdapterErrors'
 import { UpgradeRegistry } from './UpgradeRegistry'
 
 /** Default `CloseOptions.graceMs` of every adapter. */

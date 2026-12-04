@@ -1,12 +1,6 @@
-const QVALUE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/
+import type { Negotiated } from '../types/content'
 
-/** Codings of one `Accept-Encoding` header, resolved against a server list. */
-interface Negotiated {
-  /** Acceptable codings, best first. */
-  readonly ranked: readonly string[]
-  /** Whether the body may be sent without a coding. */
-  readonly identity: boolean
-}
+const QVALUE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/
 
 /**
  * `Accept-Encoding` parsing and negotiation (RFC 9110 §12.5.3), shared by the plugins that pick a content-coding.
