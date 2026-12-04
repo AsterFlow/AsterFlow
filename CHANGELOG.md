@@ -21,6 +21,16 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `tracer`, `traceSpan` and `TRACE_ENABLED` were removed from `@asterflow/adapter`, and the variable `ASTERFLOW_TRACE` no longer has an effect in the runtime.
 - The types `RouteMatchUrl`, `AnyReminist`, `DefaultReminist`, `ExpressListenArgs` and `FastifyListenArgs` were removed or renamed, and `NodeUpgradeContext` has no type parameter. The [migration guide](docs/migration/2.x-to-3.0.md#from-300-beta1) has every old name and its replacement.
 
+### Fixed
+
+- An async `inject(..., 'before')` callback on a synchronous method no longer ends the process with an unhandled rejection: the error is logged, and the caller that awaits still gets it.
+- `request.limits` refuses a limit that is not a number from 0 or `Infinity` with a `TypeError`. `NaN` or `'10mb'` turned the body limit off. The request keeps a frozen copy of the object.
+- `response.replaceBody()` keeps the `Content-Type` that followed from the old body, such as `application/json` for an object, and no longer encodes JSON text a second time.
+- A `HEAD` has the `Content-Length` of its `GET` when a mixin of `serialize()` changes the body. `serialize()` now returns the body after `asHead()`; `toResponse()` and `toServerResponse()` leave it out.
+- Path params accept `enum[a,b]`, as documented: `/posts/:status.enum[draft,live]` threw when it was registered.
+- `@asterflow/openapi` documents an optional segment (`/blog/[[page]]`) as two paths, with and without it.
+- On Bun, `maxBodyBytes` above 128 MiB (or `Infinity`) works without `maxRequestBodySize` in `listen()`.
+
 ## 3.0.0-beta.1
 
 Published with the npm tag `next`.

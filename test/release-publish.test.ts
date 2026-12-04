@@ -67,7 +67,7 @@ beforeEach(() => {
   registry = new LocalRegistry()
   registry.seed('reminist', '2.0.0')
   for (const name of NAMES) registry.seed(name, '2.2.0')
-})
+}, 60_000) // Ten git processes: the default 5 s is short on a busy machine, and Bun kills them.
 
 afterEach(() => registry.close())
 
