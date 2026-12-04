@@ -1,4 +1,5 @@
 import type { BodyLimitOptions, DrainOptions, DrainableReader } from '../types/bodyLimit'
+import type { RequestLimits } from '../types/request'
 import { BodyTimeoutError, BodyTooLargeError } from '../controllers/BodyReadError'
 
 /** Default of `maxBodyBytes`: 1 MiB. `Infinity` turns the limit off. */
@@ -22,6 +23,19 @@ export const MAX_TIMER_MS = 2 ** 31 - 1
 export function checkBodySetting(name: string, value: number | undefined, unit: 'bytes' | 'milliseconds' = 'bytes'): number | undefined {
   if (value === undefined || (typeof value === 'number' && value >= 0)) return value
   throw new TypeError(`${name} must be a number of ${unit} (or Infinity), received ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`)
+}
+
+/**
+ * Checks every number of `request.limits` (see `checkBodySetting`).
+ *
+ * @param limits - Limits about to be used.
+ * @throws {TypeError} When one is not a number from 0 or `Infinity`.
+ */
+export function checkLimits(limits: RequestLimits): void {
+  checkBodySetting('request.limits.maxBodyBytes', limits.maxBodyBytes)
+  checkBodySetting('request.limits.drainCap', limits.drainCap)
+  checkBodySetting('request.limits.drainTimeoutMs', limits.drainTimeoutMs, 'milliseconds')
+  checkBodySetting('request.limits.bodyTimeoutMs', limits.bodyTimeoutMs, 'milliseconds')
 }
 
 /** Limits of a body: its bytes and the time it may take (`Infinity`: no limit). */

@@ -108,7 +108,7 @@ const app = new AsterFlow({
 })
 ```
 
-On Bun, `Bun.serve` has its own limit of 128 MiB: to accept larger bodies, also pass `maxRequestBodySize` to `listen()`.
+On Bun, a single request or stream that raises the limit above 128 MiB also needs `maxRequestBodySize` in `listen()`; the app option does not.
 
 Or for one request:
 
@@ -116,7 +116,7 @@ Or for one request:
 - `request.getBody({ maxBytes })` lowers the limit for this call. The others still get the body: a plugin that only wants small bodies does not take it from the handler. The exception is an app with `maxBodyBytes: Infinity` and a chunked body: the read itself stops at `maxBytes`, so every call rejects.
 - `request.getBodyStream({ maxBytes })` replaces the limit for this stream, up or down.
 
-The options of the app and `maxBytes` throw a `TypeError` for a limit that is not a number from 0 or `Infinity`. `request.limits` is not validated: `NaN` or `'10mb'` there turns `maxBodyBytes` off, so check a value that comes from outside the code.
+A limit that is not a number from 0 or `Infinity` (`NaN`, `'10mb'`) throws a `TypeError`: in the constructor of the app, when `request.limits` is assigned and in the call that receives `maxBytes`.
 
 ### What happens to the rest of a refused upload
 

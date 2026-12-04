@@ -8,6 +8,8 @@ import { AdapterErrors } from '../utils/AdapterErrors'
 
 /** How long `close()` waits for `stop(true)` after the grace period. */
 const BUN_FORCE_SETTLE_MS = 1000
+/** Default `maxRequestBodySize` of `Bun.serve`. */
+const BUN_MAX_BODY_BYTES = 128 * 1024 * 1024
 /** Distinct HTTP methods whose `send` callback is cached per `listen()`. */
 const MAX_CACHED_METHODS = 32
 
@@ -57,7 +59,9 @@ export default new Adapter({
         }
         return await this.dispatch(request, senderFor(raw.method)) ?? AdapterErrors.bare()
       }
-      const options = { ...params, ...(active ? { websocket: active } : {}), fetch } as ServeOptions
+      // Above it Bun answers an empty 413 by itself, before the limit of the app applies.
+      const ceiling = Math.min(Math.max(this.limits.maxBodyBytes ?? 0, BUN_MAX_BODY_BYTES), Number.MAX_SAFE_INTEGER)
+      const options = { ...params, maxRequestBodySize: params.maxRequestBodySize ?? ceiling, ...(active ? { websocket: active } : {}), fetch } as ServeOptions
       const server = Bun.serve(options)
 
       // Socket handlers registered after `listen()` come in through `server.reload()`,

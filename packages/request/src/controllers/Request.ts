@@ -3,7 +3,7 @@ import type { Runtime } from '../types/runtime'
 import { Analyze } from 'url-ast'
 import type { BaseBodyOptions, BodyState, RequestUrl, GetBodyOptions, GetBodyStreamOptions, GetOriginOptions, RequestAbstract, RequestConstructor, RequestLimits, RequestLocals, RequestType } from '../types/request'
 import { BodyTooLargeError } from './BodyReadError'
-import { BodyLimit, checkBodySetting, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
+import { BodyLimit, checkBodySetting, checkLimits, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
 import { HeaderMap } from '../utils/HeaderMap'
 import { DisconnectSignal } from '../utils/DisconnectSignal'
 import { ForwardedHeader } from '../utils/ForwardedHeader'
@@ -47,10 +47,24 @@ export class AsterRequest<
   /**
    * Body limits and proxy trust, shared by every request of the app. To change one for this
    * request only, before the body is read, replace the object:
-   * `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`. The values are not
-   * validated: `NaN` or `'10mb'` turns `maxBodyBytes` off.
+   * `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`. The request keeps a
+   * frozen copy.
+   *
+   * @throws {TypeError} On assignment, when a limit is not a number from 0 or `Infinity`.
    */
-  limits: RequestLimits | undefined = undefined
+  get limits(): RequestLimits | undefined { return this.#limits }
+  set limits(value: RequestLimits | undefined) {
+    // The object shared by the app comes with every request: it is checked once.
+    if (value && value !== AsterRequest.#shared) {
+      checkLimits(value)
+      if (Object.isFrozen(value)) AsterRequest.#shared = value
+      else value = Object.freeze({ ...value })
+    }
+    this.#limits = value
+  }
+  #limits: RequestLimits | undefined = undefined
+  /** Last frozen `limits` that passed the check. */
+  static #shared: RequestLimits | undefined = undefined
   /** `'unread'` until the first read; `'streamed'` after a non-null `getBodyStream()`. */
   bodyState: BodyState = 'unread'
   private bodyRead = false

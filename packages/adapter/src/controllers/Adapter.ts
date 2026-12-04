@@ -131,7 +131,6 @@ export class Adapter<Type extends Runtime> {
    * @returns What `send` returned, or `undefined` when nothing could be sent.
    */
   async dispatch<T>(request: Request<Type>, send: (response: AsterResponse, request: Request<Type>) => T | Promise<T>, refusal?: AsterResponse): Promise<T | undefined> {
-    this.limit(request)
     // Response handed to `send` (the last attempt) and the send failure, for `onFinal`.
     let sent: AsterResponse | undefined
     let failure: unknown
@@ -140,6 +139,7 @@ export class Adapter<Type extends Runtime> {
     // Resolved once per request (not per use): the effective class with the app mixins.
     const ResponseClass = this.classes.get(AsterResponse)
     try {
+      this.limit(request)
       const produced = refusal ?? (this.onRequest ? this.onRequest(request, new ResponseClass()) : AdapterErrors.missingHandler(ResponseClass))
       const response = isThenable(produced) ? await produced : produced
       body = response.body
