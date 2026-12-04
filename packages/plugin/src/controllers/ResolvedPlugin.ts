@@ -1,8 +1,7 @@
 import type { AnyAsterflow } from 'asterflow'
-import { BoundHook } from './BoundHook'
 import { PluginConfigError } from './PluginConfigError'
 import { PluginState } from './PluginState'
-import type { HookBaseArgs, HookEvent, HookInstance, HookSource, PluginHookTable, RunnableHook, RunnableHookTable } from '../types/hooks'
+import type { HookInstance, PluginHookTable } from '../types/hooks'
 import type {
   ExtensionFn,
   InferStateProps,
@@ -18,13 +17,12 @@ import type {
 /**
  * A plugin registered in one app: created by `Plugin.build()` on every
  * `app.use()`, it owns the materialized context, the logger and the
- * `PluginState` of that registration, and exposes its hooks already bound
- * (`runnable(event)`) for the `HookRunner`.
+ * `PluginState` of that registration. `HookRunner` runs its `hooks`.
  *
  * @typeParam Props - Plugin definition, inherited from the `Plugin` builder.
  * @internal
  */
-export class ResolvedPlugin<const Props extends PluginProps = PluginProps> implements HookSource {
+export class ResolvedPlugin<const Props extends PluginProps = PluginProps> {
   /** Plugin name. */
   readonly name: Props['path']
   /**
@@ -49,16 +47,10 @@ export class ResolvedPlugin<const Props extends PluginProps = PluginProps> imple
   /** The `Plugin` this registration was built from. */
   readonly source: object
   readonly #extension: ExtensionFn<Props> | undefined
-  /** Hooks bound once at construction: `runnable()` returns these stable lists. */
-  readonly #runnable: RunnableHookTable
-  /** Base args built for `#baseInstance` (reused while the instance does not change). */
-  #baseArgs: HookBaseArgs<Props> | undefined = undefined
   /** Context before the first `resolve()`: every later one starts from it again. */
   #initialContext: Readonly<Record<string, unknown>> | undefined = undefined
   /** Plugin that added each extension member, per app. */
   static readonly #members = new WeakMap<object, Map<string, object>>()
-  /** Instance `#baseArgs` was built for. */
-  #baseInstance: AnyAsterflow | undefined = undefined
 
   /**
    * @param init - Everything the plugin is built from (see `Plugin.build()`).
@@ -75,16 +67,6 @@ export class ResolvedPlugin<const Props extends PluginProps = PluginProps> imple
     this.logger = init.logger
     this.state = new PluginState()
     this.#extension = init.extension
-    this.#runnable = {
-      beforeInitialize: this.#bind('beforeInitialize'),
-      afterInitialize: this.#bind('afterInitialize'),
-      beforeClose: this.#bind('beforeClose'),
-      onClose: this.#bind('onClose'),
-      onRequest: this.#bind('onRequest'),
-      onResponse: this.#bind('onResponse'),
-      onSend: this.#bind('onSend'),
-      onFinal: this.#bind('onFinal')
-    }
   }
 
   /**
@@ -124,53 +106,13 @@ export class ResolvedPlugin<const Props extends PluginProps = PluginProps> imple
   }
 
   /**
-   * Hooks of `event` bound to this plugin, in registration order. The list is
-   * built once in the constructor: every call returns the same array.
-   *
-   * @typeParam E - Hook event.
-   * @param event - Hook event.
-   * @returns The runnable hooks.
-   */
-  runnable<E extends HookEvent>(event: E): readonly RunnableHook<E>[] {
-    return this.#runnable[event]
-  }
-
-  /**
-   * Binds the definitions of `event` to this plugin.
-   *
-   * @param event - Hook event.
-   * @returns One `BoundHook` per definition, in registration order.
-   */
-  #bind<E extends HookEvent>(event: E): readonly BoundHook<Props, E>[] {
-    const bound: BoundHook<Props, E>[] = []
-    for (const definition of this.hooks[event]) bound.push(new BoundHook(this, definition))
-    return bound
-  }
-
-  /**
-   * Per-plugin part of the args of every hook. Built once per instance and
-   * reused (every field is a stable reference: the hook args are a fresh
-   * spread of it, so handlers never share a mutable args object).
-   *
-   * @param instance - The AsterFlow `instance` dispatching the event.
-   * @returns `instance`, `plugin`, `context`, `logger` and `state` (frozen, cached).
-   */
-  hookBaseArgs(instance: AnyAsterflow): HookBaseArgs<Props> {
-    if (this.#baseArgs !== undefined && this.#baseInstance === instance) return this.#baseArgs
-    const args: HookBaseArgs<Props> = Object.freeze({ instance: ResolvedPlugin.#declaredInstance<Props>(instance), plugin: this, context: this.context, logger: this.logger, state: this.state })
-    this.#baseArgs = args
-    this.#baseInstance = instance
-    return args
-  }
-
-  /**
    * Views the instance as the type the plugin declared in
    * `Plugin.create<Path, Instance>()`.
    *
    * @remarks Unavoidable cast: `Instance` and the extension are a compile-time
    * contract between the plugin and the `app.use()` chain, and the runtime
    * object is the same one either way.
-   * @param instance - The AsterFlow `instance` dispatching the event.
+   * @param instance - The AsterFlow `instance` the plugin was registered in.
    * @returns The same object, typed as the declared instance.
    */
   static #declaredInstance<Props extends PluginProps>(instance: AnyAsterflow): HookInstance<Props> {

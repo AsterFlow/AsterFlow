@@ -113,27 +113,5 @@ export interface ContextSource {
   context(owner: string): object | undefined
 }
 
-/** Stage of a `MixinPhase`: accepting mixins, compiled, or applied to the existing instances. */
-export type MixinPhaseStage = 'register' | 'locked' | 'upgraded'
-
-/** Plugin view read by `MixinPhase.register()`. */
-export interface MixinSource {
-  /** Plugin name (owner of the mixins). */
-  readonly name: string
-  /** Mixins of the plugin. */
-  readonly mixins: readonly (Mixin | AnyClass)[]
-  /** The `Plugin` registered (see `ResolvedPluginInit.source`). */
-  readonly source?: object
-}
-
-/** Instances created before the lock that `MixinPhase.upgrade()` moves to the compiled classes. */
-export interface MixinTargets {
-  /** The AsterFlow `instance` (same name as in the hook args). */
-  instance: object
-  /** The app driver (adapter). */
-  driver: object
-  /** The driver upgrade registry (`driver.upgrades`). */
-  upgrades: object
-  /** Loggers (app, driver and plugins); duplicates are upgraded once. */
-  loggers: readonly object[]
-}
+/** Stage of a `ClassRegistry`: accepting mixins, compiling them (where a conflict leaves it) or compiled. */
+export type RegistryStage = 'open' | 'compiling' | 'locked'

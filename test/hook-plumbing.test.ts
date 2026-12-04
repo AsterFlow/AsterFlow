@@ -14,11 +14,12 @@ import { Method } from '../packages/router/src/index'
 const app = new AsterFlow()
 
 /**
- * @returns A runner bound to the shared app.
+ * @param instance - App passed to the hooks (the shared one by default).
+ * @returns A runner bound to `instance`.
  */
-function runner(): HookRunner {
+function runner(instance = app): HookRunner {
   return new HookRunner({
-    instance: app,
+    instance,
     isResponse: isAsterResponse,
     createErrorResponse: (error) => new AsterResponse().internalServerError(HttpErrorBody.internal(error))
   })
@@ -31,7 +32,7 @@ function input() {
   return { request: createBunRequest(new Request('http://t/x')), response: new AsterResponse() }
 }
 
-describe('HookStrategies fast paths and thenables', () => {
+describe('HookRunner fast paths and thenables', () => {
   test('empty events resolve without hooks', async () => {
     const empty = runner()
     const base = input()
@@ -87,18 +88,29 @@ describe('HookStrategies fast paths and thenables', () => {
     error.mockRestore()
   })
 
-  test('base args are cached per instance and rebuilt for another one', async () => {
+  test('each runner passes its own instance, in a fresh args object with the plugin args', async () => {
     const seen: object[] = []
-    const plugin = Plugin.create({ name: 'args' }).on('onFinal', ({ instance }) => { seen.push(instance) }).build({ logger: app.logger })
-    const first = plugin.hookBaseArgs(app)
-    expect(plugin.hookBaseArgs(app)).toBe(first)
+    const values: unknown[][] = []
+    const plugin = Plugin.create({ name: 'args' })
+      .on('onFinal', (args) => {
+        seen.push(args)
+        values.push([args.instance, args.plugin, args.context, args.logger, args.state])
+      })
+      .build({ logger: app.logger })
     const other = new AsterFlow()
-    expect(plugin.hookBaseArgs(other)).not.toBe(first)
-    expect(plugin.hookBaseArgs(other).instance).toBe(other)
-    const hooks = runner()
-    hooks.add(plugin)
-    await hooks.run('onFinal', input())
-    expect(seen).toEqual([app])
+    const base = input()
+    const instances = [app, app, other]
+    for (const instance of instances) {
+      const hooks = runner(instance)
+      hooks.add(plugin)
+      await hooks.run('onFinal', base)
+    }
+    expect(Object.keys(seen[0]!)).toEqual(['request', 'response', 'instance', 'plugin', 'context', 'logger', 'state'])
+    expect(seen[1]).not.toBe(seen[0])
+    for (const [index, instance] of instances.entries()) {
+      const expected = [instance, plugin, plugin.context, plugin.logger, plugin.state]
+      expect(values[index]!.map((value, position) => value === expected[position])).toEqual([true, true, true, true, true])
+    }
   })
 })
 

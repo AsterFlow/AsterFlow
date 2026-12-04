@@ -7,7 +7,7 @@ import type {
   PluginProps,
   PluginRegistry
 } from '@asterflow/plugin'
-import { ClassRegistry, HookRunner, MixinPhase, Plugin, PluginConfigError } from '@asterflow/plugin'
+import { ClassRegistry, HookRunner, MixinPhaseError, Plugin, PluginConfigError } from '@asterflow/plugin'
 import { BodyReadError, BodyTooLargeError, checkBodySetting, type Request } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream } from '@asterflow/response'
 import { Method, Routes, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
@@ -21,7 +21,7 @@ import type { BuildRouteContext, BuildRoutesContext } from '../types/routes'
  * AsterFlow application: routes, plugins and the adapter (driver) that serves them.
  *
  * Hook dispatch is delegated to a `HookRunner` and mixin compilation to a
- * `MixinPhase`, both from `@asterflow/plugin`.
+ * `ClassRegistry`, both from `@asterflow/plugin`.
  *
  * @typeParam Def - Application definition (driver, typed routes, plugin extensions).
  */
@@ -41,8 +41,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   readonly #contexts = new Map<string, Record<string, unknown>>()
   /** Orders and dispatches the hooks of every registered plugin. */
   readonly #runner: HookRunner
-  /** Register, lock and upgrade phases of the plugin mixins. */
-  readonly #mixins: MixinPhase
   /** Route matched per request, for the `router` of the `onSend`/`onFinal` hooks. */
   readonly #matched = new WeakMap<Request<Runtime>, RouteEntry>()
   /** `close()` in progress (cleared when done, so a new listen/close cycle works). */
@@ -63,7 +61,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       isResponse: isAsterResponse,
       createErrorResponse: (err) => new (this.classes.get(AsterResponse))().internalServerError(HttpErrorBody.internal(err))
     })
-    this.#mixins = new MixinPhase(this.classes)
     this.classes.bindContext((name) => this.#contexts.get(name))
     const driver = base.clone({
       logger: this.logger.child('adapter'),
@@ -81,7 +78,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       onFinal: (request, response, error) => this.final(request, response, error)
     })
     // Before `listen()` the plugin of a route may still be registered: `start()` checks those routes.
-    const check = (entry: RouteEntry): void => { if (this.#mixins.stage !== 'register') this.#checkRoute(entry) }
+    const check = (entry: RouteEntry): void => { if (this.classes.locked) this.#checkRoute(entry) }
     Object.assign(this, { driver, routes: new Routes({ logger: this.logger, check }) })
   }
 
@@ -141,6 +138,9 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @param config - Plugin config (required when the plugin declares required keys).
    * @returns The app, typed with the plugin extension.
    * @throws {TypeError} When `plugin` is not a plugin (an Express middleware, a missing import).
+   * @throws {MixinPhaseError} After `listen()`, even without mixins: the plugin context and hooks are prepared there.
+   * @throws {PluginConfigError} When another plugin has the same name: `app.plugin()`,
+   * `Mixin.context()` and `optionalDependency()` look plugins up by name.
    */
   use<Plug extends Plugin<PluginProps>>(plugin: Plug, ...config: UseArgs<Def, Plug>): WithExtension<Def, InferPluginExtension<Plug>>
   use(plugin: AnyPlugin, config?: Record<string, unknown>): unknown {
@@ -153,7 +153,11 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       })
     }
     const resolved = plugin.build({ config, logger: this.logger.child(plugin.name) })
-    this.#mixins.register(resolved)
+    if (this.classes.locked) throw new MixinPhaseError(`Cannot use the plugin "${resolved.name}" after listen(): its context and hooks are prepared there; call use() before listen()`)
+    if (this.#plugins.some(({ name, source }) => name === resolved.name && source !== resolved.source)) {
+      throw new PluginConfigError(`Two different plugins are named "${resolved.name}": rename one of them. To use one plugin twice, pass the same object to app.use() with each config`)
+    }
+    for (const mixin of resolved.mixins) this.classes.register(mixin, resolved.name)
     this.#plugins.push(resolved)
     this.#runner.add(resolved)
     this.#contexts.set(resolved.name, resolved.context)
@@ -211,14 +215,8 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @param args - Arguments of the driver `listen`.
    */
   protected async start(args: Parameters<Def['drive']['listen']>): Promise<void> {
-    this.#mixins.upgrade({
-      instance: this,
-      driver: this.driver,
-      upgrades: this.driver.upgrades,
-      loggers: this.#loggers()
-    })
-    // Not one of the fixed `MixinTargets`; upgrading again on a later `listen()` changes nothing.
-    this.classes.upgrade(this.routes)
+    this.classes.lock()
+    this.classes.upgrade(this, this.driver, this.driver.upgrades, this.routes, ...this.#loggers())
 
     PluginConfigError.check(this.#plugins)
     for (const entry of this.routes.list()) this.#checkRoute(entry)
@@ -254,7 +252,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * Every logger the mixins upgrade: the root logger, the driver logger (when
    * set) and the logger of each plugin.
    *
-   * @returns The loggers (duplicates are upgraded once by `MixinPhase`).
+   * @returns The loggers, possibly repeated (`ClassRegistry.upgrade` changes each object once).
    */
   #loggers(): object[] {
     const loggers: object[] = [this.logger]

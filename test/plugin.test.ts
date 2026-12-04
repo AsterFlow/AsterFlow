@@ -5,9 +5,8 @@ import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { PluginConfigError } from '../packages/plugin/src/controllers/PluginConfigError'
 import { PluginState } from '../packages/plugin/src/controllers/PluginState'
 import { ResolvedPlugin } from '../packages/plugin/src/controllers/ResolvedPlugin'
-import { ClassRegistry, MixinConflictError } from '../packages/plugin/src/mixin/ClassRegistry'
+import { ClassRegistry, MixinConflictError, MixinPhaseError } from '../packages/plugin/src/mixin/ClassRegistry'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
-import { MixinPhase, MixinPhaseError } from '../packages/plugin/src/mixin/MixinPhase'
 import type { AnyAsterRequest } from '../packages/plugin/src/types/plugin'
 import { assertKnownOptions, mergeDefined } from '../packages/plugin/src/utils'
 import { AsterResponse, HttpErrorBody, isAsterResponse } from '../packages/response/src/index'
@@ -250,43 +249,60 @@ describe('HookRunner', () => {
   })
 })
 
-describe('MixinPhase', () => {
+describe('plugin registration and the class registry', () => {
   class Target { value() { return 1 } }
 
-  test('register -> lock -> upgrade applies to the declared targets once', () => {
+  /** Runs `listen()` without opening a port. */
+  const start = (app: AsterFlow) => {
+    Object.assign(app.driver, { listen: async () => {} })
+    return app.listen({ port: 0 })
+  }
+
+  test('register -> lock -> upgrade applies to every object once', () => {
     const registry = new ClassRegistry()
-    const phase = new MixinPhase(registry)
-    phase.register({ name: 'm', mixins: [Mixin.into(Target).overwrite('value', () => 2)] })
+    registry.register(Mixin.into(Target).overwrite('value', () => 2), 'm')
     const app = new Target()
     const logger = new Target()
-    expect(phase.stage).toBe('register')
-    phase.upgrade({ instance: app, driver: {}, upgrades: {}, loggers: [logger, logger] })
-    expect(phase.stage).toBe('upgraded')
+    expect(registry.locked).toBe(false)
+    registry.lock()
     expect(registry.locked).toBe(true)
+    registry.upgrade(app, {}, {}, logger, logger)
     expect(app.value()).toBe(2)
     expect(logger.value()).toBe(2)
-    expect(() => phase.register({ name: 'late', mixins: [Mixin.into(Target)] })).toThrow(MixinPhaseError)
-    expect(() => phase.register({ name: 'late', mixins: [Mixin.into(Target)] })).toThrow('Cannot use the plugin "late" after listen()')
-    phase.upgrade({ instance: app, driver: {}, upgrades: {}, loggers: [] })
+    const prototype: unknown = Object.getPrototypeOf(app)
+    registry.lock()
+    registry.upgrade(app)
+    expect(Object.getPrototypeOf(app)).toBe(prototype)
   })
 
-  test('register after lock throws MixinPhaseError (not MixinConflictError) and leaves the registry untouched', () => {
-    const registry = new ClassRegistry()
-    const phase = new MixinPhase(registry)
-    phase.lock()
-    expect(phase.stage).toBe('locked')
-    const late = () => phase.register({ name: 'late', mixins: [Mixin.into(Target)] })
+  test('use() after listen() throws MixinPhaseError (not MixinConflictError) and leaves the registry untouched', async () => {
+    const app = new AsterFlow({ logger: new SilentLogger() })
+    await start(app)
+    const late = () => app.use(Plugin.create({ name: 'late' }).mixin(Mixin.into(Target)))
     expect(late).toThrow(MixinPhaseError)
     expect(late).not.toThrow(MixinConflictError)
+    expect(late).toThrow('Cannot use the plugin "late" after listen()')
     expect(late).toThrow('call use() before listen()')
-    expect(registry.size).toBe(0)
+    expect(app.classes.size).toBe(0)
   })
 
-  test('a plugin without mixins is refused after lock() too: its context would never be resolved', () => {
-    const phase = new MixinPhase(new ClassRegistry())
-    phase.register({ name: 'plain', mixins: [] })
-    phase.lock()
-    expect(() => phase.register({ name: 'late', mixins: [] })).toThrow(MixinPhaseError)
+  test('a plugin without mixins is refused after listen() too, before its name is checked', async () => {
+    const app = new AsterFlow({ logger: new SilentLogger() })
+    app.use(Plugin.create({ name: 'plain' }))
+    await start(app)
+    expect(() => app.use(Plugin.create({ name: 'late' }))).toThrow(MixinPhaseError)
+    expect(() => app.use(Plugin.create({ name: 'plain' }))).toThrow(MixinPhaseError)
+  })
+
+  test('after a mixin conflict, listen() reports it again and only plugins with mixins are refused', async () => {
+    const conflict = Plugin.create({ name: 'conflict' }).mixin(Mixin.into(Target).overwrite('missing' as 'value', () => 2))
+    const app = new AsterFlow({ logger: new SilentLogger() })
+    app.use(conflict)
+    await expect(start(app)).rejects.toThrow(MixinConflictError)
+    expect(app.classes.locked).toBe(false)
+    app.use(Plugin.create({ name: 'plain' }))
+    expect(() => app.use(Plugin.create({ name: 'late' }).mixin(Mixin.into(Target)))).toThrow('Cannot register mixin from "late"')
+    await expect(start(app)).rejects.toThrow(MixinConflictError)
   })
 
   test('two plugins cannot share a name; one plugin can be used twice', () => {

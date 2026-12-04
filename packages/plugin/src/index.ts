@@ -2,15 +2,13 @@ export { Plugin } from './controllers/Plugin'
 export { PluginConfigError } from './controllers/PluginConfigError'
 export { PluginState } from './controllers/PluginState'
 export { CallbackInfo } from './mixin/CallbackInfo'
-export { MixinConflictError } from './mixin/ClassRegistry'
+export { MixinConflictError, MixinPhaseError } from './mixin/ClassRegistry'
 export { Mixin } from './mixin/Mixin'
-export { MixinPhaseError } from './mixin/MixinPhase'
 
 /* Used by the core and the official plugins; not covered by SemVer (`@internal`). */
 export { HookRunner } from './controllers/HookRunner'
 export type { ResolvedPlugin } from './controllers/ResolvedPlugin'
 export { ClassRegistry } from './mixin/ClassRegistry'
-export { MixinPhase } from './mixin/MixinPhase'
 export { assertKnownOptions, mergeDefined } from './utils'
 
 export type { InjectAt, MixinOptions } from './types/mixin'

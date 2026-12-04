@@ -247,7 +247,8 @@ describe('Mixin.context through subclasses and upgrade()', () => {
     const Compiled = registry.get(Target)
     class Sub extends Compiled {}
     expect(Mixin.context(new Sub(), 'owner')).toEqual({ n: 1 })
-    const upgraded = registry.upgrade(new Target())
+    const upgraded = new Target()
+    registry.upgrade(upgraded)
     expect(Mixin.context(upgraded, 'owner')).toEqual({ n: 1 })
     expect(Mixin.context(Object.create(null) as object, 'owner')).toBeUndefined()
   })

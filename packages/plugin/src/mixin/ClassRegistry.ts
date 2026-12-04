@@ -1,9 +1,8 @@
 import { CallbackInfo } from './CallbackInfo'
 import { FrameworkClasses } from './FrameworkClasses'
 import { Mixin } from './Mixin'
-import { MixinPhaseError } from './MixinPhase'
 import { isThenable } from '../utils'
-import type { AnyClass, ContextResolver, MixinOperation, RegisteredMixin as Registered, RegisteredOperation as Op, RegistryFn as Fn } from '../types/mixin'
+import type { AnyClass, ContextResolver, MixinOperation, RegisteredMixin as Registered, RegisteredOperation as Op, RegistryFn as Fn, RegistryStage } from '../types/mixin'
 
 /** Raised when mixins conflict or target a missing member (registering after `lock()` raises `MixinPhaseError`).
  *
@@ -20,6 +19,22 @@ export class MixinConflictError extends Error {
   constructor(message?: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'MixinConflictError'
+  }
+}
+
+/**
+ * Raised when a plugin or a mixin is registered after the first `listen()`: call `use()`
+ * before it. Conflicts between mixins raise `MixinConflictError` instead.
+ */
+export class MixinPhaseError extends Error {
+  // `name` is assigned in the constructor for the same reason as `MixinConflictError`.
+  /**
+   * @param message - Error message.
+   * @param options - Standard error options (`cause`).
+   */
+  constructor(message?: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'MixinPhaseError'
   }
 }
 
@@ -61,13 +76,13 @@ function isExtendable(base: AnyClass): base is AnyClass & (new (...args: unknown
  * - `register()` accepts mixins until `lock()`; afterwards it throws.
  * - `get(Base)` returns the effective class: `Base` itself when no mixin reaches
  *   it (zero cost) or a compiled subclass (compiled once, cached).
- * - `upgrade(instance)` swaps the prototype of an object that already exists (app, driver, logger).
+ * - `upgrade(...objects)` swaps the prototype of objects that already exist (app, driver, loggers).
  */
 export class ClassRegistry {
   readonly #mixins: Registered[]
   readonly #compiled: WeakMap<AnyClass, AnyClass>
   readonly #outputs: WeakSet<AnyClass>
-  #locked: boolean
+  #stage: RegistryStage
   #resolveContext: ContextResolver | undefined
 
   // Fields are initialized in the constructor for the same reason as `MixinConflictError`
@@ -76,7 +91,7 @@ export class ClassRegistry {
     this.#mixins = []
     this.#compiled = new WeakMap()
     this.#outputs = new WeakSet()
-    this.#locked = false
+    this.#stage = 'open'
     this.#resolveContext = undefined
   }
 
@@ -98,9 +113,9 @@ export class ClassRegistry {
     return this.#resolveContext?.(owner)
   }
 
-  /** `true` after `lock()`. */
+  /** `true` once `lock()` compiled every target. */
   get locked(): boolean {
-    return this.#locked
+    return this.#stage === 'locked'
   }
 
   /** Number of registered mixins. */
@@ -116,7 +131,7 @@ export class ClassRegistry {
    * @throws {MixinPhaseError} After `lock()`.
    */
   register(value: Mixin | AnyClass, owner: string): void {
-    if (this.#locked) throw new MixinPhaseError(`Cannot register mixin from "${owner}": mixins are compiled on listen(); call use() before listen()`)
+    if (this.#stage !== 'open') throw new MixinPhaseError(`Cannot register mixin from "${owner}": mixins are compiled on listen(); call use() before listen()`)
     const mixin = Mixin.from(value)
     const target = FrameworkClasses.resolve(mixin)
     // `once`: the same mixin (same plugin used with two configs) registers only once, by
@@ -126,13 +141,16 @@ export class ClassRegistry {
   }
 
   /**
-   * Locks the registry and compiles every target now, so conflicts surface on `listen()`.
+   * Refuses new mixins and compiles every target now, so conflicts surface on `listen()`.
+   * No-op once locked; after a conflict, calling it again reports the conflict again.
    *
    * @throws {MixinConflictError} On conflicting mixins.
    */
   lock(): void {
-    this.#locked = true
+    if (this.locked) return
+    this.#stage = 'compiling'
     for (const { target } of this.#mixins) this.get(target)
+    this.#stage = 'locked'
   }
 
   /**
@@ -158,31 +176,30 @@ export class ClassRegistry {
   }
 
   /**
-   * Inserts the compiled subclass into the prototype chain of an existing object.
+   * Inserts the compiled subclass into the prototype chain of existing objects.
    * Intermediate objects (e.g. the `adapters.node` singleton under the app
-   * driver) are copied, never mutated.
+   * driver) are copied, never mutated. An object already upgraded stays as it is.
    *
-   * @typeParam T - Instance type.
-   * @param instance - Object created before the lock.
-   * @returns The same object.
+   * @param objects - Objects created before the lock.
    */
-  upgrade<T extends object>(instance: T): T {
-    if (this.#mixins.length === 0) return instance
-    const chain: object[] = []
-    let proto: object | null = Reflect.getPrototypeOf(instance)
-    while (proto && !Object.hasOwn(proto, 'constructor')) {
-      chain.push(proto)
-      proto = Reflect.getPrototypeOf(proto)
-    }
-    const base: unknown = proto ? Reflect.get(proto, 'constructor') : undefined
-    if (!isClass(base)) return instance
-    const effective = this.get(base)
-    if (effective === base) return instance
+  upgrade(...objects: object[]): void {
+    if (this.#mixins.length === 0) return
+    for (const object of objects) {
+      const chain: object[] = []
+      let proto = Reflect.getPrototypeOf(object)
+      while (proto && !Object.hasOwn(proto, 'constructor')) {
+        chain.push(proto)
+        proto = Reflect.getPrototypeOf(proto)
+      }
+      const base: unknown = proto ? Reflect.get(proto, 'constructor') : undefined
+      if (!isClass(base)) continue
+      const effective = this.get(base)
+      if (effective === base) continue
 
-    let parent: object = effective.prototype
-    for (const layer of chain.reverse()) parent = Object.create(parent, Object.getOwnPropertyDescriptors(layer))
-    Object.setPrototypeOf(instance, parent)
-    return instance
+      let parent: object = effective.prototype
+      for (const layer of chain.reverse()) parent = Object.create(parent, Object.getOwnPropertyDescriptors(layer))
+      Object.setPrototypeOf(object, parent)
+    }
   }
 
   /**

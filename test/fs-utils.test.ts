@@ -147,7 +147,7 @@ describe('fs plugin', () => {
     const definition = resolved.hooks.beforeInitialize[0]
     /** Runs the plugin `beforeInitialize` hook with an overridden context. */
     function hook(context: typeof resolved.context) {
-      return definition?.handler({ ...resolved.hookBaseArgs(app), context })
+      return definition?.handler({ instance: app, plugin: resolved, context, logger: resolved.logger, state: resolved.state })
     }
     return { app, hook, context: resolved.context }
   }

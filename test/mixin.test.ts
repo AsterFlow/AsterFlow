@@ -23,7 +23,7 @@ describe('ClassRegistry', () => {
     const registry = new ClassRegistry()
     expect(registry.get(Greeter)).toBe(Greeter)
     const instance = new Greeter()
-    expect(registry.upgrade(instance)).toBe(instance)
+    registry.upgrade(instance)
     expect(Object.getPrototypeOf(instance)).toBe(Greeter.prototype)
   })
 
@@ -230,7 +230,7 @@ describe('mixins applied per app', async () => {
   const { Adapter, Runtime } = await import('../packages/adapter/src/index')
   const { AsterResponse } = await import('../packages/response/src/index')
   const { Request } = await import('../packages/request/src/index')
-  const { Method } = await import('../packages/router/src/index')
+  const { Method, Routes } = await import('../packages/router/src/index')
   const { multipartPlugin, MultipartParser, MultipartError, ErrorCodes } = await import('../plugins/multipart/src/index')
 
   const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
@@ -280,6 +280,19 @@ describe('mixins applied per app', async () => {
     await call(app, '/hello')
     await call(app, '/missing')
     expect(seen).toEqual(['/hello', '/missing'])
+  })
+
+  test('Routes.match can be wrapped, once across listen/close cycles', async () => {
+    const seen: string[] = []
+    const app = makeApp().use(Plugin.create({ name: 'routes' }).mixin(
+      Mixin.into(Routes).around('match', (proceed, method, path) => { seen.push(path); return proceed(method, path) })
+    ))
+    for (let cycle = 1; cycle <= 2; cycle++) {
+      await listen(app)
+      expect((await call(app))?.getStatus()).toBe(200)
+      expect(seen).toEqual(Array(cycle).fill('/hello'))
+      await app.close()
+    }
   })
 
   test('use() after listen() with mixins throws', async () => {

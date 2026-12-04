@@ -107,7 +107,9 @@ describe('Mixin.context for user subclasses and upgrade() in a real app', () => 
     const Compiled = app.classes.get(AsterResponse)
     class UserResponse extends Compiled {}
     expect(Mixin.context(new UserResponse(), owner)).toEqual({ n: 17 })
-    expect(Mixin.context(app.classes.upgrade(new AsterResponse()), owner)).toEqual({ n: 17 })
+    const upgraded = new AsterResponse()
+    app.classes.upgrade(upgraded)
+    expect(Mixin.context(upgraded, owner)).toEqual({ n: 17 })
     expect(Mixin.context(new AsterResponse(), owner)).toBeUndefined()
   })
 })

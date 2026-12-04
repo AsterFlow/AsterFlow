@@ -65,9 +65,11 @@ describe('ClassRegistry branches', () => {
     expect(box.value).toBe(5)
 
     const bare = Object.create(null) as object
-    expect(registry.upgrade(bare)).toBe(bare)
+    registry.upgrade(bare)
+    expect(Object.getPrototypeOf(bare)).toBeNull()
     const plain = new Box()
-    expect(new ClassRegistry().upgrade(plain)).toBe(plain)
+    new ClassRegistry().upgrade(plain)
+    expect(Object.getPrototypeOf(plain)).toBe(Box.prototype)
   })
 })
 

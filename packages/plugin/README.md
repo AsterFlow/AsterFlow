@@ -237,7 +237,7 @@ export const visits = Plugin.create({ name: 'visits' })
 
 ## Public surface
 
-The exports tagged `@internal` (`HookRunner`, `ClassRegistry`, `MixinPhase`, `ResolvedPlugin`, `mergeDefined`) are for the official packages and may change in any release. Everything else follows SemVer.
+The exports tagged `@internal` (`HookRunner`, `ClassRegistry`, `ResolvedPlugin`, `mergeDefined`) are for the official packages and may change in any release. Everything else follows SemVer.
 
 ## 🔗 Related Packages
 

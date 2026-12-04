@@ -202,67 +202,19 @@ export type PluginHookTable<Props extends PluginProps> = {
   [E in HookEvent]: readonly HookDefinition<Props, E>[]
 }
 
-/** Minimal view of the plugin that owns a runnable hook (used for error logs). */
-export interface HookOwner {
-  /** Plugin name. */
-  readonly name: string
-  /** Plugin logger. */
-  readonly logger: PluginLogger
-}
-
 /**
- * A hook with its plugin args already bound: the erased form consumed by
- * `HookRunner`. It no longer depends on the plugin `Props`, so hooks of every
- * plugin share one list per event without losing the event typing.
+ * A registered hook as stored by `HookRunner`: the definition plus the plugin that owns it.
  *
  * @typeParam E - Hook event.
  */
-export interface RunnableHook<E extends HookEvent> {
-  /** Event of the hook. */
-  readonly event: E
+export interface HookEntry<E extends HookEvent> extends HookDefinition<PluginProps, E> {
   /** Plugin that registered the hook. */
-  readonly owner: HookOwner
-  /** Ordering options. */
-  readonly options: Readonly<HookOptions>
-  /**
-   * Runs the handler.
-   *
-   * @param instance - The AsterFlow `instance` dispatching the event.
-   * @param input - Caller-supplied input of the event.
-   * @returns What the handler returned, as is: a plain value for a sync handler
-   * or its `Promise` (typed by `HookResultMap`). A sync handler that throws
-   * throws here; the strategies turn that into a rejection of `run()`.
-   */
-  invoke(instance: AnyAsterflow, input: HookInputMap[E]): HookResult<E>
+  readonly owner: ResolvedPlugin<PluginProps>
 }
 
-/**
- * Bound hooks of one plugin, per event (built once by `ResolvedPlugin`).
- */
-export type RunnableHookTable = {
-  readonly [E in HookEvent]: readonly RunnableHook<E>[]
-}
-
-/**
- * Anything that exposes runnable hooks per event (a `ResolvedPlugin`).
- */
-export interface HookSource extends HookOwner {
-  /**
-   * Hooks of `event`, in registration order. Implementations return the same
-   * (cached) list on every call.
-   *
-   * @param event - Hook event.
-   * @returns The bound hooks of the event.
-   */
-  runnable<E extends HookEvent>(event: E): readonly RunnableHook<E>[]
-}
-
-/**
- * Dispatch strategy of each event, as a callable table (one entry per event).
- * What a strategy resolves to is fixed by the strategy (`HookRunResultMap`).
- */
-export type HookStrategyTable = {
-  [E in HookEvent]: (input: HookInputMap[E]) => Promise<HookRunResultMap[E]>
+/** Ordered hooks of every plugin, per event. */
+export type HookTable = {
+  readonly [E in HookEvent]: readonly HookEntry<E>[]
 }
 
 /**
