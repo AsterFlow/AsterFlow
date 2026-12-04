@@ -14,6 +14,7 @@ bun test test
 | `plugins/` | Official plugins |
 | `test/`, `test-d/` | Runtime tests and type tests of every package |
 | `benchmark/` | [Performance suites](benchmark/README.md) |
+| `dev/` | Private tools of the tests and benchmarks, never published (`trace` times the requests of an app) |
 | `scripts/` | Build, release and repository checks |
 
 ## Before a pull request

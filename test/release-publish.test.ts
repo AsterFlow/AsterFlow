@@ -196,6 +196,13 @@ describe('nothing is published when', () => {
     await refuses({ bump: 'minor', package: 'auth' }, 'Versions move together')
   })
 
+  test('the package asked for is a development workspace', async () => {
+    mkdirSync(join(root, 'dev/trace'), { recursive: true })
+    writeFileSync(join(root, 'dev/trace/package.json'), JSON.stringify({ name: 'asterflow-trace', private: true }))
+    await refuses({ bump: 'none', package: 'asterflow-trace' }, 'Package "asterflow-trace" not found')
+    expect(new Workspace(root).packages.map(({ name }) => name)).toEqual(ORDER)
+  })
+
   test('the packages depend on each other', async () => {
     const path = join(root, 'packages/zz-request/package.json')
     writeFileSync(path, JSON.stringify({ name: '@asterflow/zz-request', version: '2.2.0', dependencies: { asterflow: 'workspace:*' } }))

@@ -1,0 +1,11 @@
+{
+  "name": "asterflow-trace",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@asterflow/adapter": "workspace:*",
+    "@asterflow/plugin": "workspace:*",
+    "asterflow": "workspace:*"
+  }
+}

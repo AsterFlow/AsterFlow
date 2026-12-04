@@ -10,10 +10,14 @@
  * `BENCH_APP=<matrix id>` serves an app of `shared/plugin-apps.ts`;
  * `BENCH_PROXY_TARGET` is the upstream origin of its `http-proxy` app.
  *
+ * `ASTERFLOW_TRACE=1` registers the tracer of `dev/trace`; without it `trace` is empty.
+ *
  * Prints `READY <port>` once listening; exits cleanly on SIGTERM/SIGINT so
  * `--cpu-prof` profiles are flushed.
  */
-import { adapters, tracer } from '../../packages/adapter/src/index.ts'
+import { TraceCollector } from '../../dev/trace/src/index.ts'
+import { adapters } from '../../packages/adapter/src/index.ts'
+import type { AnyPlugin } from '../../packages/plugin/src/index.ts'
 import { Method } from '../../packages/router/src/index.ts'
 import { createKitchenSink } from '../apps/kitchen-sink/app.ts'
 import { createBenchApp } from '../shared/app.ts'
@@ -25,6 +29,7 @@ const HOST = process.env.HOST ?? '127.0.0.1'
 
 const monitor = new RuntimeMonitor()
 monitor.start()
+const tracer = new TraceCollector()
 
 const BENCH_APP = process.env.BENCH_APP ?? 'shared'
 const KITCHEN = BENCH_APP === 'kitchen'
@@ -34,18 +39,21 @@ const MATRIX_OPTIONS = { proxyTarget: process.env.BENCH_PROXY_TARGET }
 const MATRIX = (MATRIX_IDS as readonly string[]).includes(BENCH_APP) ? BENCH_APP as MatrixId : undefined
 
 /** Minimal surface of both apps used to mount the control routes. */
-type ControlTarget = Pick<ReturnType<typeof createBenchApp>, 'controller' | 'listen'>
+type ControlTarget = Pick<ReturnType<typeof createBenchApp>, 'controller' | 'listen'> & { use(plugin: AnyPlugin): unknown }
 
 // `.csrf(false)`: the CSRF-guarded apps would answer the token-less reset with 403 and never zero the counters.
-const control = <A extends ControlTarget>(app: A) => app
-  .controller(new Method({ path: '/__bench/reset' }).type(Method.POST).csrf(false).handler(({ response }) => {
-    monitor.reset()
-    tracer.reset()
-    return response.success({ ok: true })
-  }))
-  .controller(new Method({ path: '/__bench/stats' }).type(Method.GET).handler(async ({ response }) => {
-    return response.success({ runtime: await monitor.snapshot(), trace: tracer.summary() })
-  }))
+const control = <A extends ControlTarget>(app: A) => {
+  if (process.env.ASTERFLOW_TRACE === '1') app.use(tracer.plugin())
+  return app
+    .controller(new Method({ path: '/__bench/reset' }).type(Method.POST).csrf(false).handler(({ response }) => {
+      monitor.reset()
+      tracer.reset()
+      return response.success({ ok: true })
+    }))
+    .controller(new Method({ path: '/__bench/stats' }).type(Method.GET).handler(async ({ response }) => {
+      return response.success({ runtime: await monitor.snapshot(), trace: tracer.summary() })
+    }))
+}
 
 /** Exits with code 0 so the runtime writes `--cpu-prof` output. */
 const shutdown = (): void => {

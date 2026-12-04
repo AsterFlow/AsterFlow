@@ -2,14 +2,13 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { join } from 'node:path'
 
 /*
- * End-to-end check of opt-in tracing: `TRACE_ENABLED` is read once at module
- * load, so the app runs in a subprocess started with `ASTERFLOW_TRACE=1`. One
- * request must leave a span for every phase of a body-less GET on the native
- * Bun adapter.
+ * End-to-end check of the tracer of `dev/trace`: the app runs in a subprocess
+ * started with `ASTERFLOW_TRACE=1`, as `benchmark/http/run.ts --profile` does. One
+ * request must leave every span on the native Bun adapter.
  */
 
-/** Phases recorded by a plain `GET` (no body, so no `parse` span). */
-const PHASES = ['match', 'onRequest', 'handler', 'onSend', 'write', 'onFinal'] as const
+/** Spans recorded by a plain `GET`. */
+const PHASES = ['match', 'handler', 'onSend', 'send', 'onFinal', 'total'] as const
 
 let child: ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'inherit'>>
 let origin = ''
@@ -46,7 +45,7 @@ afterAll(async () => {
   await child.exited
 })
 
-test('ASTERFLOW_TRACE=1 records every pipeline span of a request', async () => {
+test('a server started with ASTERFLOW_TRACE=1 records every span of a request', async () => {
   const res = await fetch(`${origin}/hello`)
   expect(await res.json()).toEqual({ hello: true })
 

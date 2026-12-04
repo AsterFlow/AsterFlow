@@ -3,7 +3,8 @@
   "include": [
     "core/src/**/*.ts",
     "packages/*/src/**/*.ts",
-    "plugins/*/src/**/*.ts"
+    "plugins/*/src/**/*.ts",
+    "dev/*/src/**/*.ts"
   ],
   "exclude": [
     "**/*.d.ts",

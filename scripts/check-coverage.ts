@@ -1,7 +1,7 @@
 /**
  * Coverage gate: runs `bun test --coverage test`, prints Bun's report (with the
  * aggregate "All files" row) and fails unless every source file under
- * `core/`, `packages/` and `plugins/` reaches 100% line coverage.
+ * `core/`, `packages/`, `plugins/` and `dev/` reaches 100% line coverage.
  *
  * Bun only reports files that were loaded, so the gate also lists every
  * `src/**` file with runtime code (after TypeScript erasure) that is missing
@@ -17,7 +17,7 @@ import { join } from 'node:path'
 /** Minimum line coverage, in percent, required for each gated file. */
 const LINE_THRESHOLD = 100
 /** Roots whose source files are gated. */
-const GATED_ROOTS = ['core/', 'packages/', 'plugins/'] as const
+const GATED_ROOTS = ['core/', 'packages/', 'plugins/', 'dev/'] as const
 const ROOT = join(import.meta.dir, '..')
 
 /** One file row of Bun's text coverage report. */

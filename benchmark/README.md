@@ -111,7 +111,7 @@ bun scripts/analyze-cpuprofile.ts results/profiles/*.cpuprofile --top 30
 
 `--profile` starts the server with `--cpu-prof --cpu-prof-dir=results/profiles` and `ASTERFLOW_TRACE=1`. Both slow the server down, so profiled results get a `-profile` suffix and are never compared with plain baselines.
 
-**Trace.** With `ASTERFLOW_TRACE=1` the core and adapters time each pipeline phase: `match`, `onRequest`, `parse`, `handler`, `onResponse`, `onSend`, `write`, `onFinal`. `details.trace` holds `count`, `mean`, `p50`, `p99` and `max` per phase in ms. Without the variable, tracing costs one boolean check per phase.
+**Trace.** With `ASTERFLOW_TRACE=1` `http/server.ts` registers the plugin of [`dev/trace`](../dev/trace/src/TraceCollector.ts), which wraps the app and the adapter with mixins and times `match` (every route lookup), `handler` (body, middlewares, schemas and handler), `onSend` (hooks), `send` (writing the response), `onFinal` (hooks) and `total` (the whole request). `details.trace` holds `count`, `mean`, `p50`, `p99` and `max` per phase in ms. The `onRequest` and `onResponse` hooks and the parsing of path params have no span of their own: they are part of `total`. The runtime itself has no tracing code, so without the variable there is no cost.
 
 **CPU profiles.** The profile is flushed when the server exits on SIGTERM, which the runner sends after the last window. `analyze-cpuprofile.ts` prints the functions with the most self time in AsterFlow source (`core/`, `packages/`, `plugins/`) as `file:line`, with their share of all sampled time.
 

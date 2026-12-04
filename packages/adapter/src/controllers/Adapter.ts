@@ -12,7 +12,6 @@ import {
 } from '../types/adapter'
 import type { AdapterLogger } from '../types/logger'
 import { AdapterErrors } from '../utils/errorHandler'
-import { TRACE_ENABLED, traceSpan } from '../utils/trace'
 import { UpgradeRegistry } from './UpgradeRegistry'
 
 /** Default `CloseOptions.graceMs` of every adapter. */
@@ -151,7 +150,6 @@ export class Adapter<Type extends Runtime> {
       const produced = refusal ?? (this.onRequest ? this.onRequest(request, new ResponseClass()) : AdapterErrors.missingHandler(ResponseClass))
       const response = isThenable(produced) ? await produced : produced
       body = response.body
-      const sendStart = TRACE_ENABLED ? performance.now() : 0
       const final = this.onSend ? this.onSend(request, response) : response
       sent = this.forHead(request, isThenable(final) ? await final : final)
       if (sent.body !== body) {
@@ -159,12 +157,8 @@ export class Adapter<Type extends Runtime> {
         if (!ResponseStream.isStream(sent.body)) this.release(body)
         body = sent.body
       }
-      if (TRACE_ENABLED) traceSpan('onSend', sendStart)
-      const writeStart = TRACE_ENABLED ? performance.now() : 0
       const pending = send(sent, request)
-      const written = isThenable(pending) ? await pending : pending
-      if (TRACE_ENABLED) traceSpan('write', writeStart)
-      return written
+      return isThenable(pending) ? await pending : pending
     } catch (err) {
       if (err instanceof ResponseStreamError) {
         failure = err
@@ -184,12 +178,10 @@ export class Adapter<Type extends Runtime> {
         return undefined
       }
     } finally {
-      const finalStart = TRACE_ENABLED ? performance.now() : 0
       if (this.onFinal && sent) {
         const finished = this.finalHook(request, sent, failure)
         if (finished) await finished
       }
-      if (TRACE_ENABLED) traceSpan('onFinal', finalStart)
     }
   }
 

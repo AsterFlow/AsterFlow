@@ -1,4 +1,4 @@
-import { adapters, TRACE_ENABLED, traceSpan, UpgradeRegistry, type Adapter, type AnyAdapter, type CloseOptions, type Runtime } from '@asterflow/adapter'
+import { adapters, UpgradeRegistry, type Adapter, type AnyAdapter, type CloseOptions, type Runtime } from '@asterflow/adapter'
 import type {
   AnyPlugin,
   AnyResolvedPlugin,
@@ -468,15 +468,12 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @returns The response to send.
    */
   protected async handleRequest(request: Request<Runtime>, response: AsterResponse = new (this.classes.get(AsterResponse))()): Promise<AsterResponse> {
-    let spanStart = TRACE_ENABLED ? performance.now() : 0
     const match = this.matchRoute(request.getMethod(), request.getPathname())
     const entry = match?.entry
     // Only the `onSend`/`onFinal` hooks read it back: without any, no `WeakMap` entry per request.
     if (entry && (this.#runner.hooks('onSend').length > 0 || this.#runner.hooks('onFinal').length > 0)) this.#matched.set(request, entry)
-    if (TRACE_ENABLED) spanStart = traceSpan('match', spanStart)
 
     const early = this.#runner.hooks('onRequest').length === 0 ? undefined : await this.#runner.run('onRequest', { router: entry, match, request, response })
-    if (TRACE_ENABLED) spanStart = traceSpan('onRequest', spanStart)
     if (early) return early
 
     if (!match) return response.notFound(HttpErrorBody.create(404, 'ROUTE_NOT_FOUND', `Unable to find route: ${request.getPathname()}`))
@@ -487,7 +484,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
         // `parse()` forces parsing NOW, so an invalid value becomes 400 here and not 500 inside the handler.
         match.parse()
         request.url = match.url
-        if (TRACE_ENABLED) spanStart = traceSpan('parse', spanStart)
       } catch (err) {
         this.logger.debug('Invalid route params', { Reason: err instanceof Error ? err.message : String(err), Method: request.getMethod(), Path: request.getPathname() })
         return this.#errorResponse(response, err)
@@ -503,14 +499,12 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
         else if (BodyReadError.is(err)) returned = this.#refuseUnreadBody(response, err)
         else throw err
       }
-      if (TRACE_ENABLED) spanStart = traceSpan('handler', spanStart)
       if (isAsterResponse(returned) && returned !== response) {
         current = returned
         // The injected response is dropped: a stream body prepared on it is released.
         if (response.body !== returned.body) this.#discardBody(response.body)
       }
       if (this.#runner.hooks('onResponse').length > 0) await this.#runner.run('onResponse', { router: entry, match, request, response: current })
-      if (TRACE_ENABLED) traceSpan('onResponse', spanStart)
       return current
     } catch (err) {
       this.logger.error('Request handler failed', err, { Method: request.getMethod(), Path: request.getPathname() })
