@@ -47,6 +47,9 @@ export type OptionsDriver<Type extends Runtime> = {
   ) => AsterResponse | Promise<AsterResponse>
 }
 
+/** What an app sets on its copy of the adapter (`Adapter.clone()`). */
+export type AdapterSettings<Type extends Runtime> = Partial<Pick<Adapter<Type>, 'logger' | 'classes' | 'limits' | 'onRequest' | 'onSend' | 'onFinal'>>
+
 /** Native server of each runtime, exposed as `adapter.server` after `listen()`. */
 export interface ServerMap {
   [Runtime.Bun]: BunServer<unknown>

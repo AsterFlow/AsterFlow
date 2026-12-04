@@ -49,7 +49,7 @@ export class MessageBody {
   /** Parsed body. `AsterRequest` memoizes it. */
   async read(settings: BodySettings, options?: BaseBodyOptions): Promise<unknown> {
     const message = this.#message
-    const limit = options?.limit ?? settings.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
+    const limit = options?.limit ?? settings.limits?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     const parsed = this.#framework?.()
     if (parsed?.body !== undefined && parsed.body !== null) return this.#check(parsed, limit)
     if (isBodyless(message)) {
@@ -113,7 +113,7 @@ export class MessageBody {
         resolve(chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks))
       }
       const onAbort = (cause?: Error) => fail(new BodyAbortedError(cause))
-      const stopTimeout = startBodyTimeout(settings.bodyTimeoutMs, fail)
+      const stopTimeout = startBodyTimeout(settings.limits?.bodyTimeoutMs, fail)
       try {
         BodyLimit.checkDeclared(message.headers['content-length'], limit)
       } catch (err) {

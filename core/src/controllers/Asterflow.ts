@@ -1,4 +1,4 @@
-import { adapters, UpgradeRegistry, type Adapter, type AnyAdapter, type CloseOptions, type Runtime } from '@asterflow/adapter'
+import { adapters, type Adapter, type AnyAdapter, type CloseOptions, type Runtime } from '@asterflow/adapter'
 import type {
   AnyPlugin,
   AnyResolvedPlugin,
@@ -56,116 +56,33 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    */
   constructor(options?: AsterFlowOptions<Def['drive']>) {
     const base: AnyAdapter = options?.driver ?? adapters.node
-    if (typeof base.listen !== 'function') throw new TypeError('driver must be an adapter, such as adapters.bun: import { adapters } from \'@asterflow/adapter\'')
+    if (typeof base.clone !== 'function') throw new TypeError('driver must be an adapter, such as adapters.bun: import { adapters } from \'@asterflow/adapter\'')
     this.logger = options?.logger ?? new Logger()
-    this.#runner = new HookRunner({ instance: this, isResponse: isAsterResponse, createErrorResponse: this.#createErrorResponse.bind(this) })
+    this.#runner = new HookRunner({
+      instance: this,
+      isResponse: isAsterResponse,
+      createErrorResponse: (err) => new (this.classes.get(AsterResponse))().internalServerError(HttpErrorBody.internal(err))
+    })
     this.#mixins = new MixinPhase(this.classes)
-    // `Mixin.context(this, plugin)` in the classes compiled for this app.
-    this.classes.bindContext(this.#pluginContext.bind(this))
-    // App-owned driver (inherits from the `adapters.*` singleton without changing it).
-    const driver: AnyAdapter = Object.create(base)
-    driver.logger = this.logger.child('adapter')
-    driver.classes = this.classes
-    // Dispatchers look the handler methods up dynamically, so mixins applied to
-    // `handleRequest`/`handleSend`/`handleFinal` take effect after `listen()`.
-    driver.onRequest = this.#dispatchRequest.bind(this)
-    driver.onSend = this.#dispatchSend.bind(this)
-    driver.onFinal = this.#dispatchFinal.bind(this)
-    driver.maxBodyBytes = checkBodySetting('maxBodyBytes', options?.maxBodyBytes)
-    driver.drainCap = checkBodySetting('body.drainCap', options?.body?.drainCap)
-    driver.drainTimeoutMs = checkBodySetting('body.drainTimeoutMs', options?.body?.drainTimeoutMs, 'milliseconds')
-    driver.bodyTimeoutMs = checkBodySetting('body.timeoutMs', options?.body?.timeoutMs, 'milliseconds')
-    driver.trustProxy = options?.trustProxy
-    // App-owned server state: closing one app does not stop another that shares the singleton.
-    // Plain `new` (not `classes.get`): the registry still accepts mixins; `MixinPhase.upgrade` upgrades it.
-    Object.assign(driver, { upgrades: new UpgradeRegistry(), handle: undefined })
+    this.classes.bindContext((name) => this.#contexts.get(name))
+    const driver = base.clone({
+      logger: this.logger.child('adapter'),
+      classes: this.classes,
+      limits: Object.freeze({
+        maxBodyBytes: checkBodySetting('maxBodyBytes', options?.maxBodyBytes),
+        drainCap: checkBodySetting('body.drainCap', options?.body?.drainCap),
+        drainTimeoutMs: checkBodySetting('body.drainTimeoutMs', options?.body?.drainTimeoutMs, 'milliseconds'),
+        bodyTimeoutMs: checkBodySetting('body.timeoutMs', options?.body?.timeoutMs, 'milliseconds'),
+        trustProxy: options?.trustProxy
+      }),
+      // Arrows, not `bind`: the mixins applied by `listen()` replace these methods later.
+      onRequest: (request, response) => this.handle(request, response),
+      onSend: (request, response) => this.send(request, response),
+      onFinal: (request, response, error) => this.final(request, response, error)
+    })
     // Before `listen()` the plugin of a route may still be registered: `start()` checks those routes.
     const check = (entry: RouteEntry): void => { if (this.#mixins.stage !== 'register') this.#checkRoute(entry) }
     Object.assign(this, { driver, routes: new Routes({ logger: this.logger, check }) })
-  }
-
-  /**
-   * Driver `onRequest` callback.
-   *
-   * @param request - Incoming request.
-   * @param response - Response prepared by the adapter.
-   * @returns The response to send.
-   */
-  #dispatchRequest(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
-    return this.handleRequest(request, response)
-  }
-
-  /**
-   * Driver `onSend` callback.
-   *
-   * @param request - Request being answered.
-   * @param response - Response about to be sent.
-   * @returns The response that is actually sent.
-   */
-  #dispatchSend(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
-    return this.handleSend(request, response)
-  }
-
-  /** `handleFinal` of this class: `#dispatchFinal` only skips it while no mixin or subclass replaced it. */
-  static readonly #baseHandleFinal = AsterFlowInstance.prototype.handleFinal
-
-  /**
-   * Driver `onFinal` callback. Returns `undefined` (no `Promise`, no call) when
-   * there is no `onFinal` hook and `handleFinal` is the original one.
-   *
-   * @param request - Request that was answered.
-   * @param response - Response that was sent.
-   * @param error - Error raised while sending, if any.
-   * @returns The pending `handleFinal`, or `undefined` when it was skipped.
-   */
-  #dispatchFinal(request: Request<Runtime>, response: AsterResponse, error?: unknown): Promise<void> | undefined {
-    // No `onFinal` hook and `handleFinal` not replaced by a mixin: nothing to run, no `Promise`.
-    if (this.handleFinal === AsterFlowInstance.#baseHandleFinal && this.#runner.hooks('onFinal').length === 0) return undefined
-    return this.handleFinal(request, response, error)
-  }
-
-  /**
-   * Context lookup bound into the `ClassRegistry` for `Mixin.context()`.
-   *
-   * @param name - Plugin name.
-   * @returns The plugin context, or `undefined` when not registered.
-   */
-  #pluginContext(name: string): Record<string, unknown> | undefined {
-    return this.#contexts.get(name)
-  }
-
-  /**
-   * Standard 500 used when an `onSend` hook throws.
-   *
-   * @param err - The error thrown by the hook.
-   * @returns A fresh 500 response.
-   */
-  #createErrorResponse(err: unknown): AsterResponse {
-    return new (this.classes.get(AsterResponse))().internalServerError(HttpErrorBody.internal(err))
-  }
-
-  /**
-   * Context of a registered plugin, without collisions with other plugins (the
-   * `plugins` object of handlers is flattened: on equal keys the last one wins).
-   * With the `Plugin` itself the result is typed; with a name it is generic.
-   * `derive`/`decorate` values exist after `listen()`.
-   *
-   * By name, without importing the plugin (avoids circular imports): declare the
-   * type in `PluginRegistry`
-   * (`declare module '@asterflow/plugin' { interface PluginRegistry { cookie: CookieConfig } }`).
-   * Inside any hook use `args.instance.plugin(otherPlugin)`.
-   * Overload order: `Plugin`, `{ name, context }` instance, `PluginRegistry`
-   * name, any name (the generic one last).
-   *
-   * @param target - Plugin, resolved instance or plugin name.
-   * @returns The plugin context, or `undefined` for an unregistered plugin.
-   */
-  plugin<P extends AnyPlugin>(plugin: P): InferPluginContext<P> | undefined
-  plugin<I extends { name: string, context: object }>(instance: I): I['context'] | undefined
-  plugin<N extends keyof PluginRegistry & string>(name: N): PluginRegistry[N] | undefined
-  plugin(name: string): Record<string, unknown> | undefined
-  plugin(target: { name: string } | string): unknown {
-    return this.#contexts.get(typeof target === 'string' ? target : target.name)
   }
 
   /**
@@ -245,6 +162,30 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
+   * Context of a registered plugin, without collisions with other plugins (the
+   * `plugins` object of handlers is flattened: on equal keys the last one wins).
+   * With the `Plugin` itself the result is typed; with a name it is generic.
+   * `derive`/`decorate` values exist after `listen()`.
+   *
+   * By name, without importing the plugin (avoids circular imports): declare the
+   * type in `PluginRegistry`
+   * (`declare module '@asterflow/plugin' { interface PluginRegistry { cookie: CookieConfig } }`).
+   * Inside any hook use `args.instance.plugin(otherPlugin)`.
+   * Overload order: `Plugin`, `{ name, context }` instance, `PluginRegistry`
+   * name, any name (the generic one last).
+   *
+   * @param target - Plugin, resolved instance or plugin name.
+   * @returns The plugin context, or `undefined` for an unregistered plugin.
+   */
+  plugin<P extends AnyPlugin>(plugin: P): InferPluginContext<P> | undefined
+  plugin<I extends { name: string, context: object }>(instance: I): I['context'] | undefined
+  plugin<N extends keyof PluginRegistry & string>(name: N): PluginRegistry[N] | undefined
+  plugin(name: string): Record<string, unknown> | undefined
+  plugin(target: { name: string } | string): unknown {
+    return this.#contexts.get(typeof target === 'string' ? target : target.name)
+  }
+
+  /**
    * Resolves plugin contexts and starts the server between `beforeInitialize`
    * and `afterInitialize`.
    *
@@ -261,48 +202,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       await listening
     } finally {
       if (this.#listening === listening) this.#listening = undefined
-    }
-  }
-
-  /**
-   * Stops the server: plugin `beforeClose`, `driver.close()` and `onClose`.
-   * Hooks run even without `listen()`. A `listen()` still in progress is
-   * awaited first (the server it starts is closed too). Concurrent calls get
-   * the same `Promise`; once it settles, a new `close()` runs again (repeated
-   * listen/close cycles work, and a failed `close()` can be retried). A hook that
-   * throws does not stop the others: the server stops, `onClose` runs and the
-   * `Promise` then rejects with the error (an `AggregateError` for several).
-   *
-   * @param options - Driver close options.
-   * @returns Resolves when the app is closed.
-   */
-  close(options?: CloseOptions): Promise<void> {
-    this.#closing ??= this.#runClose(options)
-    return this.#closing
-  }
-
-  /**
-   * Body of `close()`.
-   *
-   * @param options - Driver close options.
-   */
-  async #runClose(options?: CloseOptions): Promise<void> {
-    try {
-      // A failed `listen()` was already reported to its caller.
-      await Promise.allSettled([this.#listening])
-      const errors: unknown[] = []
-      const collect = (err: unknown): void => { errors.push(...(err instanceof AggregateError ? err.errors : [err])) }
-      await this.#runner.run('beforeClose', {}).catch(collect)
-      let stopped = true
-      await this.driver.close(options).catch((err: unknown) => {
-        stopped = false
-        collect(err)
-      })
-      // A server that did not stop keeps serving: its resources are released by the `close()` that succeeds.
-      if (stopped) await this.#runner.run('onClose', {}).catch(collect)
-      if (errors.length > 0) throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'The app closed with errors')
-    } finally {
-      this.#closing = undefined
     }
   }
 
@@ -393,37 +292,77 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Routes one request: `onRequest` hooks (a returned response short-circuits),
-   * route matching (404), param parsing (400), the handler (500 on error) and
-   * the `onResponse` hooks. An `AsterResponse` returned or thrown by the handler or
-   * by a middleware is the response; otherwise the injected one is. A `BodyReadError`, from
-   * the body read or from a handler that reads `getBodyStream()`, is answered with its status.
+   * Stops the server: plugin `beforeClose`, `driver.close()` and `onClose`.
+   * Hooks run even without `listen()`. A `listen()` still in progress is
+   * awaited first (the server it starts is closed too). Concurrent calls get
+   * the same `Promise`; once it settles, a new `close()` runs again (repeated
+   * listen/close cycles work, and a failed `close()` can be retried). A hook that
+   * throws does not stop the others: the server stops, `onClose` runs and the
+   * `Promise` then rejects with the error (an `AggregateError` for several).
+   *
+   * @param options - Driver close options.
+   * @returns Resolves when the app is closed.
+   */
+  close(options?: CloseOptions): Promise<void> {
+    this.#closing ??= this.#runClose(options)
+    return this.#closing
+  }
+
+  /**
+   * Body of `close()`.
+   *
+   * @param options - Driver close options.
+   */
+  async #runClose(options?: CloseOptions): Promise<void> {
+    try {
+      // A failed `listen()` was already reported to its caller.
+      await Promise.allSettled([this.#listening])
+      const errors: unknown[] = []
+      const collect = (err: unknown): void => { errors.push(...(err instanceof AggregateError ? err.errors : [err])) }
+      await this.#runner.run('beforeClose', {}).catch(collect)
+      let stopped = true
+      await this.driver.close(options).catch((err: unknown) => {
+        stopped = false
+        collect(err)
+      })
+      // A server that did not stop keeps serving: its resources are released by the `close()` that succeeds.
+      if (stopped) await this.#runner.run('onClose', {}).catch(collect)
+      if (errors.length > 0) throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'The app closed with errors')
+    } finally {
+      this.#closing = undefined
+    }
+  }
+
+  /**
+   * Answers one request: match the route, `onRequest` hooks, parse the params, run the
+   * route, `onResponse` hooks. An `AsterResponse` returned or thrown by the route, or
+   * returned by an `onRequest` hook, is the response; otherwise the given one is.
    *
    * @param request - Incoming request.
    * @param response - Response to fill.
    * @returns The response to send.
    */
-  protected async handleRequest(request: Request<Runtime>, response: AsterResponse = new (this.classes.get(AsterResponse))()): Promise<AsterResponse> {
+  protected async handle(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
     const match = this.routes.match(request.getMethod(), request.getPathname())
     const entry = match?.entry
-    // Only the `onSend`/`onFinal` hooks read it back: without any, no `WeakMap` entry per request.
+    // Only these hooks read it back: without any, no `WeakMap` entry per request.
     if (entry && (this.#runner.hooks('onSend').length > 0 || this.#runner.hooks('onFinal').length > 0)) this.#matched.set(request, entry)
 
     const early = this.#runner.hooks('onRequest').length === 0 ? undefined : await this.#runner.run('onRequest', { router: entry, match, request, response })
     if (early) return early
-
     if (!match) return response.notFound(HttpErrorBody.create(404, 'ROUTE_NOT_FOUND', `Unable to find route: ${request.getPathname()}`))
-    // Only param parse errors become 400 `AST_ERROR`; handler errors stay 500.
+
     if (match.templated) {
       try {
-        // `parse()` forces parsing NOW, so an invalid value becomes 400 here and not 500 inside the handler.
+        // Parsed here, so that an invalid value is a 400 and not a 500 inside the handler.
         match.parse()
         request.url = match.url
       } catch (err) {
         this.logger.debug('Invalid route params', { Reason: err instanceof Error ? err.message : String(err), Method: request.getMethod(), Path: request.getPathname() })
-        return this.#errorResponse(response, err)
+        return this.#fail(response, err)
       }
     }
+
     let current = response
     try {
       let returned: unknown
@@ -436,70 +375,17 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       }
       if (isAsterResponse(returned) && returned !== response) {
         current = returned
-        // The injected response is dropped: a stream body prepared on it is released.
         if (response.body !== returned.body) this.#discard(response.body)
       }
       if (this.#runner.hooks('onResponse').length > 0) await this.#runner.run('onResponse', { router: entry, match, request, response: current })
       return current
     } catch (err) {
       this.logger.error('Request handler failed', err, { Method: request.getMethod(), Path: request.getPathname() })
-      // A deliberately thrown `ErrorLog` stays 400; a plain `Error` (even in the
-      // url-parser `Error [E_...]` format) is not converted here: it stays 500.
-      // The body prepared before the failure will never be sent: a stream is released.
-      const pending = current.body
-      this.#errorResponse(current, err)
-      this.#discard(pending)
+      const unsent = current.body
+      this.#fail(current, err)
+      this.#discard(unsent)
       return current
     }
-  }
-
-  /**
-   * Releases a stream body that will not be sent (idempotent for `FileBody`).
-   *
-   * @param body - Response body.
-   */
-  #discard(body: unknown): void {
-    if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
-  }
-
-  /**
-   * Fills `response` with a 400 (`ErrorLog`) or a standard 500.
-   *
-   * @param response - Response to fill.
-   * @param err - The error.
-   * @returns The same response.
-   */
-  #errorResponse(response: AsterResponse, err: unknown) {
-    return err instanceof ErrorLog
-      ? response.badRequest(HttpErrorBody.create(400, 'AST_ERROR', err.message, { code: err.code, ...err.param !== undefined && { param: err.param }, start: err.start, end: err.end }))
-      : response.internalServerError(HttpErrorBody.internal(err))
-  }
-
-  /**
-   * `onSend` hooks for every response leaving through the adapter (pipeline
-   * strategy of `HookRunner`): a returned `AsterResponse` replaces the current
-   * one; a hook that throws is logged and the response becomes the standard
-   * 500, which continues through the remaining hooks; `{ final: true }` hooks
-   * run last.
-   *
-   * @param request - Request being answered.
-   * @param response - Response about to be sent.
-   * @returns The response that is actually sent.
-   */
-  protected handleSend(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
-    return this.#runner.run('onSend', { router: this.#matched.get(request), request, response })
-  }
-
-  /**
-   * `onFinal` hooks, after sending, with the response that actually left
-   * (settled strategy: a hook that throws is logged and the next ones still run).
-   *
-   * @param request - Request that was answered.
-   * @param response - Response that was sent.
-   * @param error - Error raised while sending, if any.
-   */
-  protected async handleFinal(request: Request<Runtime>, response: AsterResponse, error?: unknown): Promise<void> {
-    await this.#runner.run('onFinal', { router: this.#matched.get(request), request, response, error })
   }
 
   /**
@@ -516,6 +402,43 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
+   * `onSend` hooks, for every response that leaves through the adapter (404 and errors too).
+   *
+   * @param request - Request being answered.
+   * @param response - Response about to be sent.
+   * @returns The response that is actually sent.
+   */
+  protected send(request: Request<Runtime>, response: AsterResponse): Promise<AsterResponse> {
+    return this.#runner.run('onSend', { router: this.#matched.get(request), request, response })
+  }
+
+  /**
+   * `onFinal` hooks, after sending. Not `async`: without hooks there is no `Promise` to await.
+   *
+   * @param request - Request that was answered.
+   * @param response - Response that was sent.
+   * @param error - Error raised while sending, if any.
+   * @returns The pending hooks, or `undefined` when there are none.
+   */
+  protected final(request: Request<Runtime>, response: AsterResponse, error?: unknown): Promise<void> | undefined {
+    if (this.#runner.hooks('onFinal').length === 0) return undefined
+    return this.#runner.run('onFinal', { router: this.#matched.get(request), request, response, error })
+  }
+
+  /**
+   * Fills `response` with a 400 for an `ErrorLog` (invalid params, or thrown on purpose), else a 500.
+   *
+   * @param response - Response to fill.
+   * @param err - The error.
+   * @returns The same response.
+   */
+  #fail(response: AsterResponse, err: unknown) {
+    return err instanceof ErrorLog
+      ? response.badRequest(HttpErrorBody.create(400, 'AST_ERROR', err.message, { code: err.code, ...err.param !== undefined && { param: err.param }, start: err.start, end: err.end }))
+      : response.internalServerError(HttpErrorBody.internal(err))
+  }
+
+  /**
    * Answers a body that could not be read, and releases the stream body already prepared.
    *
    * @param response - Response to fill.
@@ -523,13 +446,22 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * @returns The same response.
    */
   #refuse(response: AsterResponse, err: BodyReadError): AsterResponse {
-    const pending = response.body
+    const unsent = response.body
     // Only a malformed body was read to the end; otherwise the rest is not read and the connection is not reused.
     if (err.code !== 'INVALID_BODY') response.setHeader('Connection', 'close')
     if (BodyTooLargeError.is(err)) response.payloadTooLarge(HttpErrorBody.create(413, 'PAYLOAD_TOO_LARGE', `Request body exceeds the limit of ${err.limit} bytes`, { limit: err.limit }))
     else response.status(err.status).json(HttpErrorBody.create(err.status, err.code, err.message))
-    this.#discard(pending)
+    this.#discard(unsent)
     return response
+  }
+
+  /**
+   * Releases a stream body that will not be sent (idempotent for `FileBody`).
+   *
+   * @param body - Response body.
+   */
+  #discard(body: unknown): void {
+    if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
   }
 }
 

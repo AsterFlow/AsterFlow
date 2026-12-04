@@ -24,7 +24,7 @@ export class WebSocketRouter {
   /**
    * Reads the params (throws `WebSocketError` 400 `WS_INVALID_PARAMS` if a typed
    * value does not match) and applies the route parser on `request.url`, like
-   * `handleRequest`, so the `upgrade` hook and `checkOrigin` can read the params.
+   * `AsterFlow.handle`, so the `upgrade` hook and `checkOrigin` can read the params.
    */
   resolve(route: WebSocketRouteMatch, request: WebSocketRequest): Record<string, unknown> {
     let params: Record<string, unknown>

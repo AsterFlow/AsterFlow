@@ -27,7 +27,7 @@ export function createBunRequest(request: Request, Ctor: typeof AsterRequest = A
     const declared = instance.getHeader('content-length')
     BodyLimit.checkDeclared(declared, limit)
     let stopTimeout!: () => void
-    const expired = new Promise<never>((_, reject) => { stopTimeout = startBodyTimeout(instance.bodyTimeoutMs, reject) })
+    const expired = new Promise<never>((_, reject) => { stopTimeout = startBodyTimeout(instance.limits?.bodyTimeoutMs, reject) })
     try {
       // `request.body` materializes a `ReadableStream`, which is slow: it is only needed to
       // count the bytes of a body whose length was not declared.
@@ -56,7 +56,7 @@ export function createBunRequest(request: Request, Ctor: typeof AsterRequest = A
       }
       if (claimed) throw new Error('The request body was already taken by getBodyStream(); call getBody() before it')
       if (!bytes && request.bodyUsed) return {}
-      bytes ??= readBytes(options?.limit ?? instance.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
+      bytes ??= readBytes(options?.limit ?? instance.limits?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES)
       return BodyParser.parse(await bytes, instance.getHeader('content-type'))
     },
 

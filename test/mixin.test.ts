@@ -274,7 +274,7 @@ describe('mixins applied per app', async () => {
     const seen: string[] = []
     const app = makeApp().use(Plugin.create({ name: 'trace' }).mixin(
       Mixin.into(AsterFlowInstance)
-        .inject('handleRequest', 'before', (info) => { seen.push((info.args[0] as InstanceType<typeof Request>).getPathname()) })
+        .inject('handle', 'before', (info) => { seen.push((info.args[0] as InstanceType<typeof Request>).getPathname()) })
     ))
     await listen(app)
     await call(app, '/hello')

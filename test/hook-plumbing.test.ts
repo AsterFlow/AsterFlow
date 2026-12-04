@@ -139,17 +139,18 @@ describe('Adapter.dispatch plumbing', () => {
 })
 
 describe('core plumbing', () => {
-  test('onFinal is skipped without hooks but runs a replaced handleFinal', async () => {
+  test('onFinal is skipped without hooks but runs a replaced final', async () => {
     let custom = 0
     const build = () => new AsterFlow({ driver: adapters.bun }).controller(new Method({ path: '/a' }).type(Method.GET).handler(({ response }) => response.success(1)))
     const plain = build()
     const observed = build()
-    // Stands for a mixin/subclass that replaced the protected `handleFinal`.
-    Reflect.set(observed, 'handleFinal', async () => { custom++ })
+    // Stands for a mixin/subclass that replaced the protected `final`.
+    Reflect.set(observed, 'final', async () => { custom++ })
     const first = await plain.driver.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
     const second = await observed.driver.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
     expect([first?.status, second?.status]).toEqual([200, 200])
     expect(custom).toBe(1)
+    expect(plain.driver.onFinal!(createBunRequest(new Request('http://t/a'), AsterRequest), new AsterResponse())).toBeUndefined()
   })
 
   test('routes.match accepts any method casing and strips query and fragment', () => {

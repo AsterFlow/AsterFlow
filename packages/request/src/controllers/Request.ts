@@ -1,7 +1,7 @@
 import type { BodySettings, DrainOptions } from '../types/bodyLimit'
 import type { Runtime } from '../types/runtime'
 import { Analyze } from 'url-ast'
-import type { BaseBodyOptions, BodyState, RequestUrl, GetBodyOptions, GetBodyStreamOptions, GetOriginOptions, RequestAbstract, RequestConstructor, RequestLocals, RequestType } from '../types/request'
+import type { BaseBodyOptions, BodyState, RequestUrl, GetBodyOptions, GetBodyStreamOptions, GetOriginOptions, RequestAbstract, RequestConstructor, RequestLimits, RequestLocals, RequestType } from '../types/request'
 import { BodyTooLargeError } from './BodyReadError'
 import { BodyLimit, checkBodySetting, DEFAULT_MAX_BODY_BYTES } from '../utils/BodyLimit'
 import { HeaderMap } from '../utils/headers'
@@ -36,23 +36,11 @@ export class AsterRequest<
   /** Per-request storage, shared by hooks, middlewares and handler (see `RequestLocals`). */
   readonly locals: RequestLocals = {}
   /**
-   * Body limit in bytes (`AsterFlowOptions.maxBodyBytes`, set by the adapter): above it
-   * `getBody()` and `getBodyStream()` fail with `BodyTooLargeError`. `undefined`:
-   * `DEFAULT_MAX_BODY_BYTES` (1 MiB); `Infinity`: no limit.
+   * Body limits and proxy trust, shared by every request of the app. To change one for this
+   * request only, before the body is read, replace the object:
+   * `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`.
    */
-  maxBodyBytes: number | undefined = undefined
-  /** Longest time (ms) `getBody()` waits for the body. `undefined`: 30 s; `Infinity`: no deadline. */
-  bodyTimeoutMs: number | undefined = undefined
-  /**
-   * Bytes of an upload over the limit still read and discarded before it is cut
-   * (`AsterFlowOptions.body.drainCap`). `undefined`: 64 KiB on Node, Express and
-   * Fastify; 0 on Bun.
-   */
-  drainCap: number | undefined = undefined
-  /** Longest time (ms) of that discarding (`AsterFlowOptions.body.drainTimeoutMs`). `undefined`: 1 s. */
-  drainTimeoutMs: number | undefined = undefined
-  /** Default of `getOrigin({ trustProxy })` (`AsterFlowOptions.trustProxy`, set by the adapter). */
-  trustProxy: boolean | undefined = undefined
+  limits: RequestLimits | undefined = undefined
   /** `'unread'` until the first read; `'streamed'` after a non-null `getBodyStream()`. */
   bodyState: BodyState = 'unread'
   private bodyRead = false
@@ -87,7 +75,7 @@ export class AsterRequest<
   getBody(options?: GetBodyOptions & BaseBodyOptions): Promise<unknown> | unknown {
     // `limit` (the `RequestAbstract` form, when this request is used as a base) counts as `maxBytes`.
     const maxBytes = checkBodySetting('maxBytes', options?.maxBytes ?? options?.limit)
-    const appLimit = this.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
+    const appLimit = this.limits?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     if (maxBytes === undefined || maxBytes >= appLimit) return this.readBody()
     try {
       BodyLimit.checkDeclared(this.getHeaders()['content-length'], maxBytes, { perCall: true })
@@ -184,7 +172,7 @@ export class AsterRequest<
     const headers = this.getHeaders()
     let protocol: string = options.protocol ?? this.base.getProtocol?.() ?? 'http'
     let host = headers.host
-    if (options.trustProxy ?? this.trustProxy) {
+    if (options.trustProxy ?? this.limits?.trustProxy) {
       const pairs = ForwardedHeader.first(headers.forwarded ?? '')
       const fromForwarded = pairs.has('proto') || pairs.has('host')
       const proto = fromForwarded ? pairs.get('proto') : ForwardedHeader.firstValue(headers['x-forwarded-proto'])
@@ -198,7 +186,7 @@ export class AsterRequest<
   }
   /** What happens to the rest of an upload over the limit (`drainCap`, `drainTimeoutMs`). */
   getDrainOptions(): DrainOptions {
-    return { cap: this.drainCap, timeoutMs: this.drainTimeoutMs }
+    return { cap: this.limits?.drainCap, timeoutMs: this.limits?.drainTimeoutMs }
   }
   /** HTTP method, in uppercase. */
   getMethod() { return this.base.getMethod() }
@@ -252,7 +240,7 @@ export class AsterRequest<
     const stream = this.base.getBodyStream?.() ?? null
     if (!stream) return null
     this.bodyState = 'streamed'
-    const limit = maxBytes ?? this.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
+    const limit = maxBytes ?? this.limits?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     return limit === Infinity ? stream : BodyLimit.stream(stream, limit, this.getHeaders()['content-length'], this.getDrainOptions())
   }
   /** Client socket address (without `X-Forwarded-For`). */

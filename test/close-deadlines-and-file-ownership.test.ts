@@ -293,7 +293,7 @@ describe('Bun close() is bounded by default', () => {
 })
 
 describe('upload draining after a 413 on Bun', () => {
-  test('request.drainCap lets the client finish the upload', async () => {
+  test('request.limits.drainCap lets the client finish the upload', async () => {
     let cancelled = false
     let reads = 0
     let drained!: () => void
@@ -313,8 +313,7 @@ describe('upload draining after a 413 on Bun', () => {
       }
     })
     const request = createBunRequest(new globalThis.Request('http://x/', { method: 'POST', body: source, duplex: 'half' } as RequestInit))
-    request.maxBodyBytes = 10
-    request.drainCap = 1 << 20
+    request.limits = { maxBodyBytes: 10, drainCap: 1 << 20 }
     await expect(new Response(request.getBodyStream()).arrayBuffer()).rejects.toBeInstanceOf(BodyTooLargeError)
     await exhausted
     expect(cancelled).toBe(false)

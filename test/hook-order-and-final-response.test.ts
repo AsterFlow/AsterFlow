@@ -401,22 +401,22 @@ describe('maxBodyBytes', () => {
     expect(streamed.getBodyStream()).not.toBeNull()
     expect(streamed.bodyState).toBe('streamed')
     const empty = createBunRequest(new Request('http://x/'))
-    empty.maxBodyBytes = 4
+    empty.limits = { maxBodyBytes: 4 }
     expect(await empty.getBody()).toEqual({})
     // With a limit, the bytes read (none) are redelivered.
     expect(await new Response(empty.getBodyStream()).text()).toBe('')
     const declared = createBunRequest(new Request('http://x/', { method: 'POST', body: 'hello world', headers: { 'content-length': '11' } }))
-    declared.maxBodyBytes = 4
+    declared.limits = { maxBodyBytes: 4 }
     await expect(declared.getBody() as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     const broken = createBunRequest(new Request('http://x/', {
       method: 'POST',
       body: new ReadableStream({ pull: (controller) => controller.error(new Error('source')) })
     }))
-    broken.maxBodyBytes = 100
+    broken.limits = { maxBodyBytes: 100 }
     // A source failure (abort/reset) does not become an empty body.
     await expect(broken.getBody() as Promise<unknown>).rejects.toMatchObject({ code: 'BODY_ABORTED', cause: { message: 'source' } })
     const used = createBunRequest(new Request('http://x/', { method: 'POST', body: 'hello' }))
-    used.maxBodyBytes = 100
+    used.limits = { maxBodyBytes: 100 }
     await used.raw.text()
     expect(await used.getBody()).toEqual({})
 
@@ -432,7 +432,7 @@ describe('maxBodyBytes', () => {
     const message = new IncomingMessage(new Socket())
     message.headers['content-length'] = '100'
     const node = createNodeRequest(message)
-    node.maxBodyBytes = 10
+    node.limits = { maxBodyBytes: 10 }
     await expect(node.getBody() as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
   })
 })

@@ -23,12 +23,11 @@ export class TraceCollector {
         .around('match', (proceed, ...args) => this.time('match', () => proceed(...args))),
       Mixin.into(AsterFlowInstance)
         .around('run', (proceed, ...args) => this.time('handler', () => proceed(...args)))
-        .around('handleSend', (proceed, ...args) => this.time('onSend', () => proceed(...args))),
+        .around('send', (proceed, ...args) => this.time('onSend', () => proceed(...args)))
+        .around('final', (proceed, ...args) => this.time('onFinal', () => proceed(...args))),
       Mixin.into(Adapter)
         .around('dispatch', (proceed, request, send, refusal) => this.time('total', () =>
           proceed(request, (...args) => this.time('send', () => send(...args)), refusal)))
-        // Not `handleFinal` of the app: replacing it turns off the core shortcut for apps without `onFinal` hooks.
-        .around('finalHook', (proceed, ...args) => this.time('onFinal', () => proceed(...args)))
     )
   }
 

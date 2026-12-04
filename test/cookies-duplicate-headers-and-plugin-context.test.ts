@@ -141,9 +141,9 @@ describe('per-call body limit', () => {
   test('a chunked body over maxBytes is not memoized in the AsterRequest', async () => {
     const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode('{"a":12345}')); c.close() } })
     const request = createBunRequest(new globalThis.Request('http://x/', { method: 'POST', body, duplex: 'half', headers: { 'content-type': 'application/json' } } as RequestInit))
-    request.maxBodyBytes = 1000
+    request.limits = { maxBodyBytes: 1000 }
     const failed = request.getBody({ maxBytes: 4 }) as Promise<unknown>
-    expect(request.maxBodyBytes).toBe(1000)
+    expect(request.limits?.maxBodyBytes).toBe(1000)
     await expect(failed).rejects.toBeInstanceOf(BodyTooLargeError)
     // The shared read used the global limit: only the call with `maxBytes` fails.
     expect(await request.getBody()).toEqual({ a: 12345 })
@@ -153,7 +153,7 @@ describe('per-call body limit', () => {
     const boom = new Error('boom')
     let calls = 0
     const request = new Request({} as never, { getBody: () => { calls++; return Promise.reject(boom) }, getHeaders: () => ({}), getMethod: () => 'POST', getPathname: () => '/' })
-    request.maxBodyBytes = 10
+    request.limits = { maxBodyBytes: 10 }
     await expect(request.getBody({ maxBytes: 5 }) as Promise<unknown>).rejects.toBe(boom)
     await expect(request.getBody({ maxBytes: 50 }) as Promise<unknown>).rejects.toBe(boom)
     expect(calls).toBe(1)
@@ -164,7 +164,7 @@ describe('per-call body limit', () => {
   test('Fastify (real raw) checks the declared Content-Length of an already-parsed body', async () => {
     const message = await capture('POST /x HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{"a":123}')
     const request = createFastifyRequest({ raw: message, body: { a: 123 }, headers: message.headers, url: '/x', method: 'POST' } as never)
-    request.maxBodyBytes = 5
+    request.limits = { maxBodyBytes: 5 }
     await expect(request.getBody() as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
   })
 })

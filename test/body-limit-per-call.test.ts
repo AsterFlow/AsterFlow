@@ -134,7 +134,7 @@ describe('per-call body limit does not poison the shared read', () => {
     await expect(bun.getBody({ maxBytes: 3 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     // Bun com limite global: o mesmo corpo serve chamadas seguintes.
     const limited = createBunRequest(new globalThis.Request('http://x/', { method: 'POST', body: 'abcdef' }))
-    limited.maxBodyBytes = 100
+    limited.limits = { maxBodyBytes: 100 }
     await expect(limited.getBody({ maxBytes: 3 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     expect(await limited.getBody()).toBe('abcdef')
     expect(await new Response(limited.getBodyStream()).text()).toBe('abcdef')
@@ -142,7 +142,7 @@ describe('per-call body limit does not poison the shared read', () => {
 
   test('Express parsed body with a limit records the parsed size', async () => {
     const request = createExpressRequest({ headers: {}, body: Buffer.from('xyz'), url: '/', method: 'POST' } as never)
-    request.maxBodyBytes = 10
+    request.limits = { maxBodyBytes: 10 }
     expect(await request.getBody({ maxBytes: 5 })).toEqual(Buffer.from('xyz'))
     await expect(request.getBody({ maxBytes: 2 }) as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
   })

@@ -116,7 +116,7 @@ or for one request:
 
 A limit that is not a number from 0 or `Infinity` throws a `TypeError`.
 
-- `request.maxBodyBytes` and `request.bodyTimeoutMs`, before the body is read.
+- `request.limits = { ...request.limits, maxBodyBytes: 10 * 1024 * 1024 }`, before the body is read (in an `onRequest` hook, for example). Replace the object: every request of the app shares the original, which is frozen. It also holds `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` and `trustProxy`.
 - `request.getBody({ maxBytes })` lowers the limit for this call. The others still get the body: a plugin that only wants small bodies does not take it from the handler. The exception is an app with `maxBodyBytes: Infinity` and a chunked body: the read itself stops at `maxBytes`, so every call rejects.
 - `request.getBodyStream({ maxBytes })` replaces the limit for this stream, up or down.
 

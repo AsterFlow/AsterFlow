@@ -138,8 +138,6 @@ export class WebSocketUpgrader {
     const request = context.request
     const match = this.router.match(request)
     if (!match) return false
-    // As `dispatch()` does: the hooks below may call `request.getOrigin()`.
-    request.trustProxy ??= this.app.driver.trustProxy
 
     let data: object
     let protocols: string[]

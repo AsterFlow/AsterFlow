@@ -144,3 +144,20 @@ export interface RequestConstructor {
  * assigns after routing (see `Match` of `@asterflow/router`).
  */
 export type RequestUrl = Analyze<string> | Analyze<string, Analyze<string>>
+
+/** Limits of a request (`AsterRequest.limits`). `undefined` keeps the default. */
+export interface RequestLimits {
+  /** Largest body in bytes. Default: `DEFAULT_MAX_BODY_BYTES` (1 MiB); `Infinity`: no limit. */
+  readonly maxBodyBytes?: number | undefined
+  /** Longest time (ms) `getBody()` waits for the body. Default: 30 s; `Infinity`: no deadline. */
+  readonly bodyTimeoutMs?: number | undefined
+  /**
+   * Bytes of an upload over the limit still read and discarded before it is cut.
+   * Default: 64 KiB on Node, Express and Fastify; 0 on Bun.
+   */
+  readonly drainCap?: number | undefined
+  /** Longest time (ms) of that discarding. Default: 1 s. */
+  readonly drainTimeoutMs?: number | undefined
+  /** Default of `getOrigin({ trustProxy })`. */
+  readonly trustProxy?: boolean | undefined
+}

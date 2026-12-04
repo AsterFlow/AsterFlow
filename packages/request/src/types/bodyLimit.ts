@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'http'
+import type { RequestLimits } from './request'
 
 /** `code` of every `BodyReadError`. */
 export type BodyErrorCode = 'BODY_TOO_LARGE' | 'INVALID_BODY' | 'BODY_TIMEOUT' | 'BODY_ABORTED'
@@ -31,7 +32,6 @@ export interface DrainableReader {
 
 /** Body settings of one request (`AsterRequest`), read when the body is read. */
 export interface BodySettings {
-  readonly maxBodyBytes: number | undefined
-  readonly bodyTimeoutMs: number | undefined
+  readonly limits: RequestLimits | undefined
   getDrainOptions(): DrainOptions
 }

@@ -6,7 +6,8 @@ import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { AsterRequest } from '../packages/request/src/index'
+import { Plugin } from '../packages/plugin/src/index'
+import { AsterRequest, createBunRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Method } from '../packages/router/src/index'
 
@@ -88,23 +89,61 @@ for (const runtime of ['node', 'bun', 'express', 'fastify'] as const) {
   })
 }
 
-describe('Adapter.dispatch copies app settings to the request', () => {
-  const fakeRequest = () => ({ getMethod: () => 'GET', maxBodyBytes: undefined, drainCap: undefined, drainTimeoutMs: undefined, trustProxy: undefined }) as Record<string, unknown>
+describe('Adapter.dispatch gives the app limits to the request', () => {
+  const fakeRequest = () => ({ getMethod: () => 'GET', limits: undefined }) as Record<string, unknown>
 
-  test('copies only defined values and keeps values already on the request', async () => {
+  test('keeps the values already on the request and merges the others', async () => {
     const driver = Object.create(adapters.node) as AnyAdapter
-    Object.assign(driver, { drainCap: 0, drainTimeoutMs: 10, trustProxy: false, onRequest: undefined })
+    Object.assign(driver, { limits: { drainCap: 0, drainTimeoutMs: 10, trustProxy: false }, onRequest: undefined })
     const request = fakeRequest()
-    request.drainCap = 7
+    request.limits = { drainCap: 7 }
     await driver.dispatch(request as never, () => undefined)
-    expect(request).toMatchObject({ drainCap: 7, drainTimeoutMs: 10, trustProxy: false, maxBodyBytes: undefined })
+    expect(request.limits).toEqual({ drainCap: 7, drainTimeoutMs: 10, trustProxy: false, maxBodyBytes: undefined })
 
     const untouched = fakeRequest()
     const plain = Object.create(adapters.node) as AnyAdapter
     Object.assign(plain, { onRequest: undefined })
     await plain.dispatch(untouched as never, () => undefined)
-    expect(untouched).toMatchObject({ maxBodyBytes: undefined, drainCap: undefined, drainTimeoutMs: undefined, trustProxy: undefined })
+    expect(untouched.limits).toEqual({ maxBodyBytes: undefined, drainCap: undefined, drainTimeoutMs: undefined, trustProxy: undefined })
   })
+})
+
+describe('limits of one app', () => {
+  const body = (path: string) => new Request(`http://t${path}`, { method: 'POST', body: '123456789', headers: { 'content-length': '9' } })
+
+  test('a hook changes them for its request only', async () => {
+    const app = new AsterFlow({ driver: adapters.bun, maxBodyBytes: 4 })
+      .use(Plugin.create({ name: 'raise' }).on('onRequest', ({ request }) => {
+        if (request.getPath() === '/raised') request.limits = { ...request.limits, maxBodyBytes: 100 }
+      }))
+    for (const path of ['/raised', '/plain']) app.controller(new Method({ path, methods: ['post'] }).handler(({ response }) => response.send('ok')))
+    const statuses = await Promise.all(['/raised', '/plain', '/raised', '/plain'].map(async (path) => {
+      const sent = await app.driver.dispatch(createBunRequest(body(path)), (response) => response)
+      return sent?.getStatus()
+    }))
+    expect(statuses).toEqual([200, 413, 200, 413])
+    expect(app.driver.limits.maxBodyBytes).toBe(4)
+  })
+
+  test('are shared by reference and frozen', async () => {
+    const { driver } = new AsterFlow({ driver: adapters.bun, trustProxy: true })
+    const request = createBunRequest(body('/'))
+    await driver.dispatch(request, () => undefined)
+    expect(request.limits).toBe(driver.limits)
+    expect(Object.isFrozen(driver.limits)).toBe(true)
+    expect(adapters.bun.limits).toEqual({})
+  })
+})
+
+test('clone() inherits from the adapter and has its own server state', async () => {
+  const { handle, upgrades } = adapters.bun
+  const busy = adapters.bun.clone({})
+  Object.assign(busy, { handle: { server: {}, stop: async () => {} }, closing: Promise.resolve() })
+  const copy = busy.clone({ limits: { maxBodyBytes: 1 } })
+  expect([copy.handle, copy.closing, copy.limits]).toEqual([undefined, undefined, { maxBodyBytes: 1 }])
+  expect(copy.upgrades).not.toBe(busy.upgrades)
+  expect(Object.getPrototypeOf(copy)).toBe(busy)
+  expect([adapters.bun.handle, adapters.bun.upgrades]).toEqual([handle, upgrades])
 })
 
 describe('AsterRequest precedence', () => {
@@ -115,11 +154,11 @@ describe('AsterRequest precedence', () => {
     getBodyStream: () => new ReadableStream<Uint8Array>({ start(c) { c.close() } })
   })
 
-  test('request.trustProxy is the default of getOrigin()', () => {
+  test('request.limits.trustProxy is the default of getOrigin()', () => {
     const request = new AsterRequest({} as never, base({ host: 'a.test', ...forwarded }) as never)
-    request.trustProxy = true
+    request.limits = { trustProxy: true }
     expect(request.getOrigin()).toBe('https://public.example')
-    request.trustProxy = false
+    request.limits = { trustProxy: false }
     expect(request.getOrigin()).toBe('http://a.test')
     expect(new AsterRequest({} as never, base({ host: 'a.test', ...forwarded }) as never).getOrigin()).toBe('http://a.test')
   })
@@ -128,7 +167,7 @@ describe('AsterRequest precedence', () => {
     const spy = spyOn(BodyLimit, 'stream')
     try {
       const request = new AsterRequest({} as never, base({ host: 'a.test' }) as never)
-      Object.assign(request, { maxBodyBytes: 10, drainCap: 99, drainTimeoutMs: 99 })
+      request.limits = { maxBodyBytes: 10, drainCap: 99, drainTimeoutMs: 99 }
       request.getBodyStream()
       expect(spy.mock.calls[0]?.[3]).toEqual({ cap: 99, timeoutMs: 99 })
       expect(new AsterRequest({} as never, base({}) as never).getDrainOptions()).toEqual({ cap: undefined, timeoutMs: undefined })

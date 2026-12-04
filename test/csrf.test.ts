@@ -398,7 +398,7 @@ describe('body limits and token shape', () => {
     const chunked = await send(small)
     expect(outcome(chunked.res)).toBe('ok')
     // The config limit applies only to the plugin's read.
-    expect(chunked.request.maxBodyBytes).toBeUndefined()
+    expect(chunked.request.limits?.maxBodyBytes).toBeUndefined()
     // Large chunked body and declared Content-Length above the limit: BodyTooLargeError → not inspected.
     for (const res of [(await send(big)).res, (await send(small, { 'content-length': '301' })).res]) {
       expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
@@ -409,19 +409,19 @@ describe('body limits and token shape', () => {
 
   test('maxBodyBytes never raises the app limit', async () => {
     const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, maxBodyBytes: 10_000 }, [route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() })), route('/submit')])
-    app.driver.maxBodyBytes = 20
+    app.driver.limits = { ...app.driver.limits, maxBodyBytes: 20 }
     await listen(app)
     const { token, cookie } = await issue(app)
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' }, body: { _csrf: token } })
     let limit: number | undefined
     const getBody = request.getBody.bind(request)
     request.getBody = () => {
-      limit = request.maxBodyBytes
+      limit = request.limits?.maxBodyBytes
       return getBody()
     }
     await app.driver.dispatch(request as never, (r) => r)
     expect(limit).toBe(20)
-    expect(request.maxBodyBytes).toBe(20)
+    expect(request.limits?.maxBodyBytes).toBe(20)
   })
 
   test('request.locals carries the response and the issued token', async () => {
@@ -803,7 +803,7 @@ describe('round-2 hardening', () => {
   test('maxBodyBytes below the app limit: every adapter rejects with 403 (never 413) and restores the app limit', async () => {
     // Guards CsrfGuard.#read's premise: each adapter reads `maxBodyBytes` synchronously when `getBody()` starts.
     const app = await standard({ maxBodyBytes: 50 })
-    app.driver.maxBodyBytes = 10_000
+    app.driver.limits = { ...app.driver.limits, maxBodyBytes: 10_000 }
     const { token, cookie } = await issue(app)
     const Ctor = app.classes.get(Request) as never
     const { Readable } = await import('node:stream')
@@ -824,11 +824,11 @@ describe('round-2 hardening', () => {
     ]
     for (const create of factories) {
       const request = create()
-      request.maxBodyBytes = 10_000
+      request.limits = { maxBodyBytes: 10_000 }
       const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
       expect(statusOf(res)).toBe(403)
       expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
-      expect(request.maxBodyBytes).toBe(10_000)
+      expect(request.limits?.maxBodyBytes).toBe(10_000)
     }
   })
 

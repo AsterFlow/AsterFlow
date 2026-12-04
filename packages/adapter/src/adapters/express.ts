@@ -40,7 +40,7 @@ export default new Adapter({
 
     // AsterFlow answers for this app: no `X-Powered-By: Express` (stack leak).
     if (typeof instance.disable === 'function') instance.disable('x-powered-by')
-    if (this.maxBodyBytes !== undefined && this.maxBodyBytes !== Infinity && ExpressParsers.active(instance)) {
+    if (this.limits.maxBodyBytes !== undefined && this.limits.maxBodyBytes !== Infinity && ExpressParsers.active(instance)) {
       const message = 'maxBodyBytes is set but an Express body parser is active: bodies it parses into objects are bounded only by the parser\'s own limit'
       if (this.logger) this.logger.warn(message)
       else console.warn(message)

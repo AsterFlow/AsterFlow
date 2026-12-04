@@ -4,7 +4,7 @@ import type { Runtime, UpgradeContext, UpgradeHandler } from '../types/adapter'
 /**
  * Upgrade (WebSocket) handlers of an app, stored in `adapter.upgrades`.
  *
- * The core creates one per app; the adapters consult it on Node's `'upgrade'`
+ * `Adapter.clone()` creates one per app; the adapters consult it on Node's `'upgrade'`
  * event (attached only when a handler exists) or in Bun's `fetch`. On Bun, the
  * socket handlers (`open`/`message`/...) go into `Bun.serve({ websocket })`:
  * register them with `setBunWebSocket()` before `listen()` (e.g. in the

@@ -15,10 +15,10 @@ const chunked = (chunks: string[]) => {
 describe('getBody({ maxBytes }) with maxBodyBytes: Infinity', () => {
   test('a chunked body is read with maxBytes as the read limit', async () => {
     const request = createNodeRequest(chunked(['12345', '67890']) as never)
-    request.maxBodyBytes = Infinity
+    request.limits = { maxBodyBytes: Infinity }
     const err = await (request.getBody({ maxBytes: 3 }) as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err) && err.limit).toBe(3)
-    expect(request.maxBodyBytes).toBe(Infinity)
+    expect(request.limits?.maxBodyBytes).toBe(Infinity)
   })
 
   test('a chunked body under maxBytes resolves', async () => {

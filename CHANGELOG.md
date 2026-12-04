@@ -10,6 +10,9 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `RouteMatch` is `Match`. It and `RouteEntry` are exported by `@asterflow/router` instead of `asterflow`. `match.route` is `match.entry.route`, `match.isTemplated` is `match.templated`, `match.isDynamic` is `match.entry.url.ast.isDynamic`, and `match.tryParams()` is a `try` around `match.params`.
 - `InferReministContext<typeof app.reminist>` is `InferRoutesContext<typeof app.routes>`.
 - Routes run in `Method.run(definition, args)` of `@asterflow/router`. A mixin of the app wraps `run` instead of `runHandler`, and a body that cannot be read rejects there with a `BodyReadError` instead of returning the 4xx response. The `readBody` method of the app was removed.
+- The protected methods of the app that mixins wrap are `handle`, `send` and `final` instead of `handleRequest`, `handleSend` and `handleFinal`. `final` returns `undefined` when there is no `onFinal` hook. A plugin can no longer add members with these names with `.extends()`.
+- `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` of the request and of the adapter are in one `limits` object, shared by the requests of the app. `request.maxBodyBytes = n` is `request.limits = { ...request.limits, maxBodyBytes: n }`. The options of `new AsterFlow()` did not change.
+- The driver of an app is created by `adapter.clone(settings)`.
 
 ## 3.0.0-beta.1
 

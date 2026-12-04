@@ -65,13 +65,13 @@ describe('body read errors', () => {
 
   test('a body that stops arriving is a BodyTimeoutError, on Fetch and Node requests', async () => {
     const stalled = createBunRequest(new Request('http://x/', { method: 'POST', body: new ReadableStream({ pull: () => new Promise(() => undefined) }), duplex: 'half' } as RequestInit))
-    stalled.bodyTimeoutMs = 10
+    stalled.limits = { bodyTimeoutMs: 10 }
     await expect(Promise.resolve(stalled.getBody())).rejects.toMatchObject({ code: 'BODY_TIMEOUT', timeoutMs: 10 })
 
     const message = new IncomingMessage(new Socket())
     Object.assign(message, { method: 'POST', url: '/', headers: { 'content-length': '5' } })
     const slow = createNodeRequest(message)
-    slow.bodyTimeoutMs = 10
+    slow.limits = { bodyTimeoutMs: 10 }
     await expect(Promise.resolve(slow.getBody())).rejects.toMatchObject({ code: 'BODY_TIMEOUT' })
   })
 })

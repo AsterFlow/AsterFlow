@@ -48,17 +48,17 @@ describe('structural Fastify applies the declared Content-Length', () => {
 
   test('a declared length over maxBodyBytes is a 413', async () => {
     const request = createFastifyRequest(structural('5000') as never)
-    request.maxBodyBytes = 100
+    request.limits = { maxBodyBytes: 100 }
     const err = await (request.getBody() as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err)).toBe(true)
   })
 
   test('under the limit, or without Content-Length, the parsed body is returned', async () => {
     const small = createFastifyRequest(structural('7') as never)
-    small.maxBodyBytes = 100
+    small.limits = { maxBodyBytes: 100 }
     expect(await small.getBody()).toEqual({ a: 1 })
     const none = createFastifyRequest(structural() as never)
-    none.maxBodyBytes = 100
+    none.limits = { maxBodyBytes: 100 }
     expect(await none.getBody()).toEqual({ a: 1 })
   })
 })

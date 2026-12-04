@@ -118,7 +118,7 @@ describe('structural Fastify per-call flag', () => {
 
   test('the app limit stays non per-call', async () => {
     const request = createFastifyRequest({ headers: { 'content-length': '50' }, body: {}, url: '/', method: 'POST' } as unknown as FastifyRequest)
-    request.maxBodyBytes = 10
+    request.limits = { maxBodyBytes: 10 }
     const err = await (request.getBody() as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err)).toBe(true)
     expect((err as BodyTooLargeError).perCall).toBe(false)

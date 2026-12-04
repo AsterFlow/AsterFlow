@@ -11,8 +11,8 @@ describe('per-app body drain and trustProxy', () => {
 
   test('AsterRequest exposes the per-request settings', () => {
     const request = {} as AsterRequest
-    expect(request.trustProxy).type.toBe<boolean | undefined>()
-    expect(request.drainCap).type.toBe<number | undefined>()
-    expect(request.drainTimeoutMs).type.toBe<number | undefined>()
+    expect(request.limits?.trustProxy).type.toBe<boolean | undefined>()
+    expect(request.limits?.drainCap).type.toBe<number | undefined>()
+    expect(request.limits?.drainTimeoutMs).type.toBe<number | undefined>()
   })
 })

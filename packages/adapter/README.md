@@ -126,7 +126,8 @@ Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
 - `onFinal(request, response, error?)` runs once per request, after sending, with the response that was sent. Its errors are logged.
 - `send(response, request)` gets the request too: pass it to `response.toResponse(options, request)`, which then waits for the first chunk of a stream.
 - `refusal` is a response already decided by the host framework: `onRequest` is skipped, `onSend` and `onFinal` still run.
-- `maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs` and `trustProxy` are copied to the request; `undefined` keeps the defaults of `@asterflow/request` (1 MiB for `maxBodyBytes`).
+- `adapter.limits` (`maxBodyBytes`, `drainCap`, `drainTimeoutMs`, `bodyTimeoutMs`, `trustProxy`) becomes `request.limits`, by reference. A value the request already has wins, and what is left out keeps the default of `@asterflow/request` (1 MiB for `maxBodyBytes`).
+- `adapter.clone(settings)` is the copy each app works on: it inherits from the adapter and has its own `upgrades`, `handle` and `closing`.
 - `HEAD`: after the `onSend` hooks the response is marked with `asHead()` and goes out without a body, with the headers and `Content-Length` of the `GET`.
 - A stream body that ends up not being sent (an `onSend` hook replaced it, or the headers could not be written) is destroyed.
 - `adapter.logger` takes any `AdapterLogger` (`debug`, `warn`, `error`); without one, errors go to the console.

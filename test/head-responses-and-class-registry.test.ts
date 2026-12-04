@@ -157,7 +157,7 @@ describe('Express adapter maxBodyBytes + body parser', () => {
   test('without a logger the warning goes to the console', async () => {
     const instance = express()
     instance.use(express.json())
-    const driver = Object.assign(Object.create(Object.getPrototypeOf(adapters.express) as object) as typeof adapters.express, adapters.express, { logger: undefined, maxBodyBytes: 10, handle: undefined })
+    const driver = Object.assign(Object.create(Object.getPrototypeOf(adapters.express) as object) as typeof adapters.express, adapters.express, { logger: undefined, limits: { maxBodyBytes: 10 }, handle: undefined })
     const original = console.warn
     const warned: unknown[] = []
     console.warn = (...args: unknown[]) => { warned.push(args[0]) }

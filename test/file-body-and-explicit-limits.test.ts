@@ -33,9 +33,9 @@ describe('per-call limit is passed explicitly to the base', () => {
       seen = options?.limit
       throw new BodyTooLargeError(options?.limit ?? 0)
     }))
-    request.maxBodyBytes = Infinity
+    request.limits = { maxBodyBytes: Infinity }
     const pending = request.getBody({ maxBytes: 3 }) as Promise<unknown>
-    expect(request.maxBodyBytes).toBe(Infinity)
+    expect(request.limits?.maxBodyBytes).toBe(Infinity)
     const err = await pending.catch((e: unknown) => e)
     expect(seen).toBe(3)
     expect(BodyTooLargeError.is(err) && err.perCall).toBe(true)
@@ -43,7 +43,7 @@ describe('per-call limit is passed explicitly to the base', () => {
 
   test('without an app limit, the memoized per-call failure makes a following plain getBody() reject with the per-call limit', async () => {
     const request = createNodeRequest(chunked(['12345', '67890']) as never)
-    request.maxBodyBytes = Infinity
+    request.limits = { maxBodyBytes: Infinity }
     await (request.getBody({ maxBytes: 3 }) as Promise<unknown>).catch(() => undefined)
     const err = await (request.getBody() as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(err) && [err.limit, err.perCall]).toEqual([3, true])
@@ -63,7 +63,7 @@ describe('per-call limit is passed explicitly to the base', () => {
     const e1 = await (declared.getBody({ maxBytes: 3 }) as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(e1) && e1.perCall).toBe(true)
     const sized = new AsterRequest(undefined as never, base(async () => 'abcdef', () => 6))
-    sized.maxBodyBytes = 100
+    sized.limits = { maxBodyBytes: 100 }
     const e2 = await (sized.getBody({ maxBytes: 3 }) as Promise<unknown>).catch((e: unknown) => e)
     expect(BodyTooLargeError.is(e2) && e2.perCall).toBe(true)
     expect(new BodyTooLargeError(5).perCall).toBe(false)

@@ -1,7 +1,8 @@
-import type { Request } from '@asterflow/request'
+import type { AsterRequest, Request, RequestLimits } from '@asterflow/request'
 import { AsterResponse, ResponseStream, ResponseStreamError } from '@asterflow/response'
 import {
   Runtime,
+  type AdapterSettings,
   type ClassResolver,
   type CloseOptions,
   type OptionsDriver,
@@ -18,58 +19,54 @@ import { UpgradeRegistry } from './UpgradeRegistry'
 export const DEFAULT_GRACE_MS = 3000
 
 /**
- * No `#private` fields: the core clones the singleton with `Object.create` per app
- * and the brand check of a private field would fail on the clone. Per-app state
- * lives in public fields (the core redefines them as own properties of the driver)
- * and behavior lives on the prototype, where mixins can reach it.
+ * Serves one runtime. The `adapters.*` singletons are shared: each app works on its own
+ * `clone()`. No `#private` fields: their brand check would fail on a clone.
  */
 export class Adapter<Type extends Runtime> {
   readonly runtime: Type
   readonly listen: OptionsDriver<Type>['listen']
-  /** Set by the core (`app.logger.child('adapter')`); without it (standalone use) errors go to the `console`. */
+  /** Without one (standalone use), errors go to the `console`. */
   logger: AdapterLogger | undefined = undefined
   /**
    * Resolves the effective class (with the app's mixins) of `Request`/`AsterResponse`.
-   * The core replaces it with `app.classes`; the default returns the class itself.
+   * The default returns the class itself.
    */
   classes: ClassResolver = { get: (base) => base }
   onRequest: ((request: Request<Type>, response: AsterResponse) => Promise<AsterResponse> | AsterResponse) | undefined = undefined
   /**
-   * Last step before sending, for EVERY response (route, 404, short-circuit,
-   * 422, exceptions and adapter errors). The core wires it to the plugins' `onSend`
-   * hooks through the `HookRunner` pipeline strategy (`@asterflow/plugin`): each hook
-   * may replace the response, final hooks run last and a throwing hook yields a 500.
+   * Last step before sending, for every response (errors included). It may replace
+   * the response; if it throws, a 500 is sent.
    */
   onSend: ((request: Request<Type>, response: AsterResponse) => Promise<AsterResponse> | AsterResponse) | undefined = undefined
   /**
-   * After sending, once per request, with the response that was actually sent
-   * (including the fallback 500) and the send error, if any. Its errors are
-   * logged and swallowed. The core wires it to the plugins' `onFinal` hooks through
-   * the `HookRunner` settled strategy (`@asterflow/plugin`): every hook runs, failures are logged.
+   * Runs once per request after sending, with the response that was sent (including
+   * the fallback 500) and the send error, if any. Its own errors are only logged.
    */
   onFinal: ((request: Request<Type>, response: AsterResponse, error?: unknown) => Promise<void> | void) | undefined = undefined
-  /**
-   * Body limit in bytes, copied to `request.maxBodyBytes` (`AsterFlowOptions.maxBodyBytes`).
-   * `undefined` is the 1 MiB default of `@asterflow/request`; `Infinity` turns the limit off.
-   */
-  maxBodyBytes: number | undefined = undefined
-  /** Draining after a 413 (`AsterFlowOptions.body`), copied to `request.drainCap`/`request.drainTimeoutMs`. */
-  drainCap: number | undefined = undefined
-  drainTimeoutMs: number | undefined = undefined
-  /** Longest a body may take to arrive (`AsterFlowOptions.body.timeoutMs`), copied to `request.bodyTimeoutMs`. */
-  bodyTimeoutMs: number | undefined = undefined
-  /** App default for `request.getOrigin()` (`AsterFlowOptions.trustProxy`), copied to `request.trustProxy`. */
-  trustProxy: boolean | undefined = undefined
+  /** Given to every request as `request.limits` (shared: replace it, never change it). */
+  limits: RequestLimits = Object.freeze({})
   /** Running server (set by `listen()`, cleared by `close()`). */
   handle: ServerHandle<Type> | undefined = undefined
   /** `close()` in progress; concurrent calls await the same `Promise`. */
   closing: Promise<void> | undefined = undefined
-  /** Upgrade (WebSocket) handlers of this app; the core creates one per app. */
+  /** Upgrade (WebSocket) handlers; each clone has its own. */
   upgrades: UpgradeRegistry<Type> = new UpgradeRegistry<Type>()
 
   constructor ({ runtime, listen }: OptionsDriver<Type> & ThisType<Adapter<Type>>) {
     this.runtime = runtime
     this.listen = listen
+  }
+
+  /**
+   * Copy for one app, with its own server state: closing it does not stop another app that
+   * uses the same adapter. Everything else is inherited from this adapter.
+   *
+   * @param settings - What the app sets on its copy.
+   * @returns The copy.
+   */
+  clone(settings: AdapterSettings<Type>): this {
+    const copy: this = Object.create(this)
+    return Object.assign(copy, settings, { upgrades: new UpgradeRegistry<Type>(), handle: undefined, closing: undefined })
   }
 
   /** Native server (`http.Server` or `Bun.Server`) after `listen()`; `undefined` before it and after `close()`. */
@@ -87,6 +84,7 @@ export class Adapter<Type extends Runtime> {
 
   /** Called by the adapters on every upgrade request; `true` when a handler took it over. */
   async upgrade(context: UpgradeContext<Type>): Promise<boolean> {
+    this.limit(context.request)
     return this.upgrades.run(context)
   }
 
@@ -116,13 +114,12 @@ export class Adapter<Type extends Runtime> {
   }
 
   /**
-   * Single path for every runtime: runs `onRequest`, then `onSend` (the
-   * `HookRunner` pipeline strategy), and hands the response to the adapter's native
-   * `send`. Without `onRequest`, or when the handler or serialization throws, `send`
-   * receives the standardized 500 (which also goes through `onSend`; if `onSend`
-   * throws there, the 500 is sent as is). A thrown `AsterResponse` is the response.
-   * `onFinal` (the `HookRunner` settled strategy) runs afterwards with the response
-   * that was sent.
+   * Single path for every runtime: runs `onRequest`, then `onSend`, and hands the
+   * response to the adapter's native `send`. Without `onRequest`, or when the handler or
+   * serialization throws, `send` receives the standardized 500 (which also goes through
+   * `onSend`; if `onSend` throws there, the 500 is sent as is). A thrown `AsterResponse`
+   * is the response.
+   * `onFinal` runs afterwards with the response that was sent.
    * Never rejects: if even the 500 fails (e.g. headers already sent) it resolves
    * `undefined`. A failure in a streaming body (`ResponseStreamError`) is only logged.
    *
@@ -134,11 +131,7 @@ export class Adapter<Type extends Runtime> {
    * @returns What `send` returned, or `undefined` when nothing could be sent.
    */
   async dispatch<T>(request: Request<Type>, send: (response: AsterResponse, request: Request<Type>) => T | Promise<T>, refusal?: AsterResponse): Promise<T | undefined> {
-    if (this.maxBodyBytes !== undefined && request.maxBodyBytes === undefined) request.maxBodyBytes = this.maxBodyBytes
-    if (this.drainCap !== undefined && request.drainCap === undefined) request.drainCap = this.drainCap
-    if (this.drainTimeoutMs !== undefined && request.drainTimeoutMs === undefined) request.drainTimeoutMs = this.drainTimeoutMs
-    if (this.trustProxy !== undefined && request.trustProxy === undefined) request.trustProxy = this.trustProxy
-    if (this.bodyTimeoutMs !== undefined && request.bodyTimeoutMs === undefined) request.bodyTimeoutMs = this.bodyTimeoutMs
+    this.limit(request)
     // Response handed to `send` (the last attempt) and the send failure, for `onFinal`.
     let sent: AsterResponse | undefined
     let failure: unknown
@@ -186,6 +179,17 @@ export class Adapter<Type extends Runtime> {
   }
 
   /**
+   * Gives `limits` to a request. What the request already sets for itself wins. A declined
+   * upgrade arrives here twice, so a request that already shares `limits` is left alone.
+   *
+   * @param request - Request that arrived.
+   */
+  protected limit(request: Pick<AsterRequest, 'limits'>): void {
+    if (request.limits === this.limits) return
+    request.limits = request.limits ? { ...this.limits, ...request.limits } : this.limits
+  }
+
+  /**
    * Releases a stream body that will not be sent (idempotent).
    *
    * @param body - Response body.
@@ -205,9 +209,8 @@ export class Adapter<Type extends Runtime> {
   }
 
   /**
-   * Guarded `onFinal` (`HookRunner` settled strategy): a failure (sync throw or
-   * rejection) is logged and never reaches the transport. Not `async`: when
-   * `onFinal` returns nothing (no hooks), no `Promise` is created.
+   * Guarded `onFinal`: a failure (sync throw or rejection) is logged and never reaches
+   * the transport. Not `async`: when `onFinal` returns nothing, no `Promise` is created.
    *
    * @returns A `Promise` that never rejects when `onFinal` is pending, else `undefined`.
    */
@@ -243,7 +246,7 @@ export class Adapter<Type extends Runtime> {
     else console.error('Failed to stream the response body:', err.cause)
   }
 
-  /** `onSend` (`HookRunner` pipeline strategy) on the error path: if it also throws, the error response is sent without it. */
+  /** `onSend` on the error path: if it also throws, the error response is sent without it. */
   protected async sendHook(request: Request<Type>, response: AsterResponse): Promise<AsterResponse> {
     if (!this.onSend) return response
     try {

@@ -205,7 +205,7 @@ describe('maxBodyBytes on Express and Fastify getBody()', () => {
 describe('express and fastify bodies', () => {
   const request = (message: IncomingMessage, fields: { body?: unknown, rawBody?: unknown } = {}) => {
     const created = createExpressRequest(Object.assign(message, { body: undefined, ...fields }) as never)
-    created.maxBodyBytes = 10
+    created.limits = { maxBodyBytes: 10 }
     return created
   }
 
@@ -256,13 +256,13 @@ describe('Bun getBody() with maxBodyBytes', () => {
       cancel() { cancelled = true }
     })
     const request = createBunRequest(new Request('http://x/', { method: 'POST', body: source, duplex: 'half' } as RequestInit))
-    request.maxBodyBytes = 20
+    request.limits = { maxBodyBytes: 20 }
     await expect(request.getBody() as Promise<unknown>).rejects.toBeInstanceOf(BodyTooLargeError)
     expect(cancelled).toBe(true)
     expect(sent).toBeLessThan(10)
 
     const ok = createBunRequest(new Request('http://x/', { method: 'POST', body: '{"a":1}', headers: { 'content-type': 'application/json' } }))
-    ok.maxBodyBytes = 100
+    ok.limits = { maxBodyBytes: 100 }
     expect(await ok.getBody()).toEqual({ a: 1 })
     expect(await new Response(ok.getBodyStream()).text()).toBe('{"a":1}')
   })
@@ -301,7 +301,7 @@ describe('Node body reading', () => {
     try {
       const message = fakeMessage()
       const request = createNodeRequest(message)
-      request.bodyTimeoutMs = 2000
+      request.limits = { bodyTimeoutMs: 2000 }
       const pending = request.getBody()
       const before = message.listenerCount('end')
       jest.advanceTimersByTime(2000)
