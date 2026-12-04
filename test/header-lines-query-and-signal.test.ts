@@ -106,7 +106,7 @@ describe('repeated header lines (appendHeader/appendCookie)', () => {
   })
 
   test('HEAD and 204 keep the appended lines without a body', () => {
-    const head = new AsterResponse().appendCookie('a=1').appendCookie('a=2; Path=/x').send('hello').asHead().serialize()
+    const head = new AsterResponse().appendCookie('a=1').appendCookie('a=2; Path=/x').send('hello').asHead().toResponse()
     expect(head.body).toBeNull()
     expect(head.headers.getSetCookie()).toEqual(['a=1', 'a=2; Path=/x'])
     const empty = new AsterResponse().status(204).appendCookie('a=1').appendCookie('a=2').send(null as never).serialize()

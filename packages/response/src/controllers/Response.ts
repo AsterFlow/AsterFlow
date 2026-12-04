@@ -56,9 +56,11 @@ export class AsterResponse<
    * user). A later `send()` with a plain body removes it.
    */
   protected streamContentType: string | undefined = undefined
+  /** Text given to `replaceBody()`: already encoded, so a JSON response does not quote it. */
+  #raw: string | undefined = undefined
   /** `StreamOptions.immediate` of the current stream, when given. */
   #immediate: boolean | undefined = undefined
-  /** Response to a `HEAD` (see `asHead()`): `serialize()` goes out without a body. */
+  /** Response to a `HEAD` (see `asHead()`): the transports send no body. */
   protected headOnly = false
   /**
    * Repeated header lines (`appendHeader`/`appendCookie`), emitted
@@ -126,10 +128,10 @@ export class AsterResponse<
 
   /**
    * Marks the response as the response to a `HEAD` (RFC 9110 §9.3.2): the
-   * headers (and the `Content-Length` the `GET` would have) stay, but
-   * `serialize()` returns a `null` body on every transport
-   * (a streaming body is released without being read). The adapter calls this
-   * after the `onSend` hooks, so plugins still see the original body.
+   * headers (and the `Content-Length` the `GET` would have) stay, but `toResponse()` and
+   * `toServerResponse()` send no body (a streaming one is released without being read).
+   * `serialize()` still returns it: a mixin of `serialize()` rewrites the same body as on the
+   * `GET`, so the length is the same.
    */
   asHead(): this {
     this.headOnly = true
@@ -341,25 +343,35 @@ export class AsterResponse<
   /**
    * Replaces only the body, keeping status, headers and cookies: for plugins that rewrite
    * the body in `onSend` (compression). The old `Content-Length` always goes; the new one
-   * comes from `options.length`. A stream follows the `stream()` rules; a plain body keeps
-   * the current `Content-Type` unless `options.contentType` is given.
+   * comes from `options.length`. The `Content-Type` stays too, also the one that followed from the
+   * old body (`application/json` for an object), unless `options.contentType` or the `type` of a
+   * `Blob` gives another. Text is sent as it is, never encoded as JSON again.
    *
    * A new stream is expected to read from the previous body, so it takes it over: the
    * previous `FileBody` is not closed here, the new stream must release it when it ends or
    * is cancelled (`stream.pipeline` does). Bytes and strings close it.
    */
   replaceBody(body: StreamBody | string | Uint8Array, options: StreamOptions = {}): this {
+    const inferred = this.getHeader('Content-Type') === undefined ? this.#inferType() : undefined
+    if (inferred !== undefined) {
+      this.#putHeader('Content-Type', inferred)
+      // Not chosen by the user: a later `send()` drops it.
+      this.streamContentType = inferred
+    }
     if (ResponseStream.isStream(body)) {
-      this.#swapBody(body as StreamBody & BodySchema[StatusCode])
+      this.#swapBody(body as StreamBody & BodySchema[StatusCode], true)
       this.#immediate = options.immediate ?? this.#immediate
       this.#describeStream(body, options)
       return this
     }
     if (this.body instanceof FileBody) this.body.destroy()
     this.body = body as BodySchema[StatusCode]
-    this.streamContentType = undefined
+    this.#raw = typeof body === 'string' ? body : undefined
     this.removeHeader('Content-Length')
-    if (options.contentType !== undefined) this.#putHeader('Content-Type', options.contentType)
+    if (options.contentType !== undefined) {
+      this.#putHeader('Content-Type', options.contentType)
+      this.streamContentType = undefined
+    }
     if (options.length !== undefined) this.#putHeader('Content-Length', String(options.length))
     return this
   }
@@ -456,21 +468,8 @@ export class AsterResponse<
    * instance, unread.
    */
   serialize(): OutgoingResponse {
-    const outgoing = this.#compose()
-    if (!this.headOnly || outgoing.body === null) return outgoing
-    const { status, body } = outgoing
-    if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
-    else if (!ResponseStream.isNullBodyStatus(status)) AsterResponse.#declareLength(outgoing, body)
-    outgoing.body = null
-    return outgoing
-  }
-
-  /**
-   * `serialize()` without the `HEAD` handling. The headers are built in one pass
-   * as a lowercase record (`Headers.set` semantics: a later casing replaces an
-   * earlier one; `appendHeader()` lines are joined with `, `, except `Set-Cookie`).
-   */
-  #compose(): Outgoing {
+    // Built in one pass as a lowercase record (`Headers.set` semantics: a later casing replaces an
+    // earlier one; `appendHeader()` lines are joined with `, `, except `Set-Cookie`).
     const fields: Record<string, string> = Object.create(null)
     fields['content-type'] = 'text/plain'
     const header = this.context.header
@@ -493,8 +492,8 @@ export class AsterResponse<
     const status = Number(this._status)
     let body: OutgoingBody
     if (this.body === undefined || ResponseStream.isNullBodyStatus(status)) {
-      // Nothing to describe: no default `Content-Type` (a user-defined one stays).
-      if (!userContentType) delete fields['content-type']
+      // Nothing to describe: no automatic `Content-Type` (a user-defined one stays).
+      if (!userContentType || fields['content-type'] === this.streamContentType) delete fields['content-type']
       body = ResponseStream.isStream(this.body) ? this.body : null
     } else if (isBinaryBody(this.body) || ResponseStream.isStream(this.body)) {
       if (!userContentType) fields['content-type'] = 'application/octet-stream'
@@ -504,7 +503,7 @@ export class AsterResponse<
       if (!userContentType) fields['content-type'] = 'application/json'
       body = JSON.stringify(this.body) ?? null
     } else {
-      body = fields['content-type'] === 'application/json' ? JSON.stringify(this.body) : String(this.body)
+      body = fields['content-type'] === 'application/json' && this.body !== this.#raw ? JSON.stringify(this.body) : String(this.body)
     }
 
     for (const [name, value] of this.defaultHeaders(body)) {
@@ -543,8 +542,8 @@ export class AsterResponse<
     }
 
     // No body, with the `Content-Length` the GET would have (RFC 9110 §9.3.2).
-    if (isStream) void ResponseStream.discard(body)
-    else if (body !== null) AsterResponse.#declareLength(outgoing, body)
+    void this.#release(body)
+    if (!isStream && body !== null) AsterResponse.#declareLength(outgoing, body)
     return new globalThis.Response(this.#hasUnknownLength(outgoing) ? AsterResponse.#emptyStream() : null, { status, headers: outgoing.web() })
   }
 
@@ -568,6 +567,7 @@ export class AsterResponse<
   toServerResponse(output: ServerResponse): void | Promise<void> {
     const outgoing = Outgoing.from(this.serialize())
     const { status, body } = outgoing
+    const isHead = this.headOnly || output.req?.method === 'HEAD'
     const writeHead = () => {
       // A Set-Cookie already set on the `ServerResponse` (by the code that owns it) is kept before ours.
       const existing = output.getHeader?.('set-cookie')
@@ -578,18 +578,18 @@ export class AsterResponse<
 
     if (!ResponseStream.isStream(body)) {
       // `writeHead()` fixes the headers before Node knows the size: an empty body would be sent chunked.
-      const isHead = output.req?.method === 'HEAD'
       if (body !== null ? isHead : !isHead && !ResponseStream.isNullBodyStatus(status)) AsterResponse.#declareLength(outgoing, body ?? '')
       writeHead()
+      if (isHead) void this.#release(body)
       // Explicit HEAD: no body at all, even if the `ServerResponse` is fake/custom.
       if (isHead || body === null) output.end()
       else output.end(body)
       return
     }
-    if (ResponseStream.isNullBodyStatus(status) || output.req?.method === 'HEAD') {
+    if (ResponseStream.isNullBodyStatus(status) || isHead) {
       writeHead()
       output.end()
-      return ResponseStream.discard(body)
+      return this.#release(body)
     }
 
     if (!this.#isImmediate(outgoing)) return ResponseStream.pipe(body, output, writeHead)
@@ -599,21 +599,46 @@ export class AsterResponse<
     }, true)
   }
 
+  /**
+   * Releases a body that is not sent. A `serialize()` mixin may have wrapped the stream of this
+   * response, and a wrapper that never started does not close its source: both are released.
+   *
+   * @param body - Body returned by `serialize()`.
+   */
+  async #release(body: OutgoingBody): Promise<void> {
+    const own: unknown = this.body
+    if (ResponseStream.isStream(body)) await ResponseStream.discard(body)
+    if (own !== body && ResponseStream.isStream(own)) await ResponseStream.discard(own)
+  }
+
   /** Whether the headers leave before the first chunk (`StreamOptions.immediate`). */
   #isImmediate(outgoing: Outgoing): boolean {
     return this.#immediate ?? outgoing.headers.get('content-type')?.startsWith('text/event-stream') ?? false
   }
 
-  /** Sets the body and removes the headers that described the previous one. */
-  #swapBody(next: BodySchema[StatusCode]): void {
+  /**
+   * Sets the body and removes the headers that described the previous one.
+   *
+   * @param next - New body.
+   * @param rewritten - It is the previous body in another form: its automatic `Content-Type` stays.
+   */
+  #swapBody(next: BodySchema[StatusCode], rewritten = false): void {
     if (this.body !== undefined && this.body !== next) {
       this.removeHeader('Content-Length')
-      if (this.streamContentType !== undefined && !ResponseStream.isStream(next)) {
+      if (this.streamContentType !== undefined && !rewritten) {
         if (this.getHeader('Content-Type') === this.streamContentType) this.removeHeader('Content-Type')
         this.streamContentType = undefined
       }
     }
     this.body = next
+    this.#raw = undefined
+  }
+
+  /** `Content-Type` the current body has without the header; `undefined` without a body. */
+  #inferType(): string | undefined {
+    if (this.body === undefined) return undefined
+    if (isBinaryBody(this.body) || ResponseStream.isStream(this.body)) return 'application/octet-stream'
+    return typeof this.body === 'object' ? 'application/json' : 'text/plain'
   }
 
   /** `Content-Type` and `Content-Length` of a streaming body (see `stream()`). */

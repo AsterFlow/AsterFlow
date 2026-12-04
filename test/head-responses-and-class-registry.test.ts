@@ -73,30 +73,35 @@ describe('ClassRegistry branches', () => {
 })
 
 describe('HEAD responses carry no body on any transport', () => {
-  test('asHead(): null body, Content-Length kept, streams discarded, null-body status untouched', async () => {
+  test('asHead(): no body sent, Content-Length kept, streams discarded, null-body status untouched', async () => {
     const text = new AsterResponse().success('hello' as never).asHead()
     expect(text.isHead()).toBe(true)
-    const outgoing = text.serialize()
-    expect(outgoing.body).toBeNull()
-    expect(outgoing.headers.get('Content-Length')).toBe('5')
+    expect(text.serialize().body).toBe('hello')
+    const sent = text.toResponse()
+    expect(sent.body).toBeNull()
+    expect(sent.headers.get('Content-Length')).toBe('5')
 
-    const bytes = new AsterResponse().success(new Uint8Array(3) as never).asHead().serialize()
+    const bytes = new AsterResponse().success(new Uint8Array(3) as never).asHead().toResponse()
     expect(bytes.headers.get('Content-Length')).toBe('3')
 
-    const encoded = new AsterResponse().success('x' as never).setHeader('Content-Encoding', 'gzip').asHead().serialize()
+    const encoded = new AsterResponse().success('x' as never).setHeader('Content-Encoding', 'gzip').asHead().toResponse()
     expect(encoded.headers.has('Content-Length')).toBe(false)
 
-    let cancelled = false
-    let onCancel!: () => void
-    const cancelledP = new Promise<void>((resolve) => { onCancel = resolve })
-    const stream = new ReadableStream({ cancel() { cancelled = true; onCancel() } })
-    expect(new AsterResponse().stream(stream).asHead().serialize().body).toBeNull()
-    await cancelledP
-    expect(cancelled).toBe(true)
+    const cancelled = Promise.withResolvers<void>()
+    const stream = new ReadableStream({ cancel() { cancelled.resolve() } })
+    expect(await new AsterResponse().stream(stream).asHead().toResponse().text()).toBe('')
+    await cancelled.promise
 
-    const noContent = new AsterResponse().status(204 as never).asHead().serialize()
-    expect(noContent.body).toBeNull()
+    expect(new AsterResponse().status(204 as never).asHead().toResponse().body).toBeNull()
     expect(new AsterResponse().success('x' as never).isHead()).toBe(false)
+  })
+
+  test('asHead(): toServerResponse() sends no body even when the message is not a HEAD', () => {
+    const calls: unknown[][] = []
+    const output = { req: { method: 'GET' }, writeHead: (...args: unknown[]) => calls.push(args), end: (...args: unknown[]) => calls.push(args) }
+    void new AsterResponse().success('hello' as never).asHead().toServerResponse(output as unknown as ServerResponse)
+    expect(calls[0]?.[1]).toMatchObject({ 'content-length': '5' })
+    expect(calls[1]).toEqual([])
   })
 
   for (const [name, driver] of Object.entries(adapters)) {
@@ -106,7 +111,7 @@ describe('HEAD responses carry no body on any transport', () => {
         .use(Plugin.create({ name: 'peek' }).on('onSend', ({ response }) => { seen.push(response.serialize().body) }))
         .controller(new Method({ path: '/r' }).handler(({ response }) => response.success('body')))
         .controller(new Method({ path: '/boom' }).handler(() => { throw new Error('x') }))
-      const run = (path: string) => app.driver.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.serialize())
+      const run = (path: string) => app.driver.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.toResponse())
       const ok = await run('/r')
       expect(ok?.body).toBeNull()
       expect(ok?.headers.get('Content-Length')).toBe('4')
