@@ -138,7 +138,7 @@ console.assert(app.routes.match('DELETE', '/users/7')?.entry.path === '/users/:i
 
 `new Router({ path: '/users', controllers: [listUsers, removeUser] })` is the same. The [router README](../packages/router/README.md#one-file-per-route) has the rules for middlewares and nested groups.
 
-`app.middleware({ basePath: '/v1', controllers: [users, health] })` registers several routes under one base path.
+`app.group({ basePath: '/v1', controllers: [users, health] })` registers several routes under one base path. For common middlewares too, use a `Router`.
 
 ## Files as routes
 

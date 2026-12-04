@@ -1024,7 +1024,7 @@ describe('OpenApiBuilder: paths and ids', () => {
     router.path('/health').openapi({ tags: ['ops'] }).handler(ok)
     const { app } = await makeApp({ tags: [{ name: 'ops' }] })
     app.controller(router)
-    app.middleware({ basePath: '/v1', controllers: [new Method({ path: '/y/:id', methods: ['delete'] }).handler(ok)] })
+    app.group({ basePath: '/v1', controllers: [new Method({ path: '/y/:id', methods: ['delete'] }).handler(ok)] })
     const doc = await docOf(app)
     expect(Object.keys(doc.paths)).toEqual(['/api/users/{id}', '/api/health', '/v1/y/{id}'])
     expect(doc.paths['/api/users/{id}']?.get?.parameters).toEqual([{ name: 'id', in: 'path', required: true, schema: { type: 'number' } }])

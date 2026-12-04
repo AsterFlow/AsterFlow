@@ -30,7 +30,7 @@ describe('generated entry', () => {
   test('is a single idiomatic chain without the TS2589 workaround', () => {
     const plan = new ProjectPlan({ adapter: ADAPTER_REGISTRY.bun!, pluginIds: ['jwt'] })
     const entry = new EntryGenerator().render(plan)
-    for (const gone of ['TS2589', 'MergeProps', 'const app', '.middleware({']) expect(entry).not.toContain(gone)
+    for (const gone of ['TS2589', 'MergeProps', 'const app', '.group({']) expect(entry).not.toContain(gone)
     expect(entry).toMatch(/export default new AsterFlow\([^\n]*\)\n {2}\.use\(jwtPlugin/)
     expect(entry).toContain('\n  .controller(')
   })

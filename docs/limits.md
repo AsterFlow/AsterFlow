@@ -41,4 +41,4 @@ The body of a route that streams it (`rawBody`, used by `@asterflow/http-proxy`)
 
 ## Types
 
-Each `.use()` and `.controller()` adds to the type of the application. In one statement, up to about 100 pairs compile with the default limits of TypeScript. With hundreds of routes, register them in groups with `app.middleware({ basePath, controllers })` or a `Router`; `@asterflow/fs` does it with one list.
+Each `.use()` and `.controller()` adds to the type of the application. In one statement, up to about 100 pairs compile with the default limits of TypeScript. With hundreds of routes, register them in groups with `app.group({ basePath, controllers })` or a `Router`; `@asterflow/fs` does it with one list.

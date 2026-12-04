@@ -95,15 +95,16 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Registers several controllers under a common `basePath`.
+   * Registers several controllers under a common `basePath`. For common middlewares too, use a
+   * `Router` (`new Router({ path, use, controllers })`).
    *
    * @param options - Base path and controllers.
    * @returns The app, typed with the new routes.
    */
-  middleware<const BasePath extends string, const Controllers extends readonly AnyRouter[]>(
+  group<const BasePath extends string, const Controllers extends readonly AnyRouter[]>(
     options: { basePath: BasePath, controllers: Controllers }
   ): WithRoutes<Def, BuildRoutesContext<BasePath, Controllers>>
-  middleware({ basePath, controllers }: { basePath: string, controllers: readonly AnyRouter[] }): unknown {
+  group({ basePath, controllers }: { basePath: string, controllers: readonly AnyRouter[] }): unknown {
     for (const route of controllers) this.routes.add(route, basePath)
     return this
   }
@@ -122,12 +123,12 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   /**
    * Removed in 3.0: it only throws, with the replacement.
    *
-   * @param removed - Not accepted; use `app.middleware({ basePath, controllers })` or `new Router({ path })`.
+   * @param removed - Not accepted; use `app.group({ basePath, controllers })` or `new Router({ path })`.
    * @throws Always.
    */
   router(...removed: never[]): never
   router(): never {
-    throw new Error('app.router() was removed in AsterFlow 3.0. Build one Method per verb and register them together: app.middleware({ basePath: \'/users\', controllers: [new Method({ path: \'/\' }).type(\'get\').handler(list), new Method({ path: \'/\' }).type(\'post\').handler(create)] }), with Method from @asterflow/router. See https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md')
+    throw new Error('app.router() was removed in AsterFlow 3.0. Build one Method per verb and register them together: app.group({ basePath: \'/users\', controllers: [new Method({ path: \'/\' }).type(\'get\').handler(list), new Method({ path: \'/\' }).type(\'post\').handler(create)] }), with Method from @asterflow/router. See https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md')
   }
 
   /**

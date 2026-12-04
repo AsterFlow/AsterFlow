@@ -1,5 +1,5 @@
 // Independent TS2589 validation: a single idiomatic chain with all the real plugins
-// mixing .use()/.controller()/.middleware(); inferred types must stay exact.
+// mixing .use()/.controller()/.group(); inferred types must stay exact.
 import { AsterFlow } from 'asterflow'
 import { corsPlugin } from '@asterflow/cors'
 import { helmetPlugin } from '@asterflow/helmet'
@@ -50,7 +50,7 @@ describe('real plugins in one idiomatic chain', () => {
       .use(openapiPlugin, { info: { title: 'T' } })
       .use(csrfPlugin, { secrets: 's' })
       .use(fsRoutingPlugin)
-      .middleware({ basePath: '/m', controllers: [d, e] })
+      .group({ basePath: '/m', controllers: [d, e] })
       .controller(a)
 
     expect(app.jwt).type.toBe<JWT>()

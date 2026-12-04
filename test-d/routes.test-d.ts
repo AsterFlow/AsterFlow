@@ -106,7 +106,7 @@ describe('AsterFlow', () => {
       path: '/b',
       methods: ['put']
     }).handler(({ response }) => response.success({ ok: true }))
-    const app = new AsterFlow().middleware({ basePath: '/v1', controllers: [getRoute, putRoute] })
+    const app = new AsterFlow().group({ basePath: '/v1', controllers: [getRoute, putRoute] })
     type Context = ContextOf<typeof app>
 
     expect<Context['/v1/a']['path']>().type.toBe<'/v1/a'>()

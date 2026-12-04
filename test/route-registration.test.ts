@@ -96,6 +96,6 @@ describe('the 2.x inline API', () => {
     // @ts-expect-error - removed in 3.0: the call does not compile either
     expect(() => app.method('post', { path: '/users' })).toThrow('app.controller(new Method({ path: \'/users\' }).type(\'post\')')
     // @ts-expect-error - removed in 3.0: the call does not compile either
-    expect(() => app.router({ path: '/users' })).toThrow('app.middleware({ basePath: \'/users\'')
+    expect(() => app.router({ path: '/users' })).toThrow('app.group({ basePath: \'/users\'')
   })
 })

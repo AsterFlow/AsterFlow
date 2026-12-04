@@ -81,7 +81,7 @@ describe('AsterFlow controller and middleware registration', () => {
     const { app, driver } = makeApp()
     const method = new Method({ path: '/a' }).handler(({ response }) => response.success({ ok: true }))
     const nested = new Method({ path: '/nested/b' }).handler(({ response }: { response: AsterResponse }) => response.success({ ok: true }))
-    app.middleware({ basePath: '/v1', controllers: [method, nested] })
+    app.group({ basePath: '/v1', controllers: [method, nested] })
 
     expect((await driver.onRequest!(makeRequest('/v1/a'), new AsterResponse())).getStatus()).toBe(200)
     expect((await driver.onRequest!(makeRequest('/v1/nested/b'), new AsterResponse())).getStatus()).toBe(200)
@@ -272,7 +272,7 @@ describe('AsterFlow route introspection', () => {
     const { app } = makeApp()
     const a = new Method({ path: '/a' }).handler(({ response }) => response.success({ ok: true }))
     const b = new Method({ path: '/b', methods: ['post', 'put'] }).handler(({ response }) => response.success({ ok: true }))
-    app.middleware({ basePath: '/v1', controllers: [a, b] })
+    app.group({ basePath: '/v1', controllers: [a, b] })
 
     expect(app.routes.list().map(({ path, methods, route }) => ({ path, methods, route: route as unknown }))).toEqual([
       { path: '/v1/a', methods: ['get'], route: a },

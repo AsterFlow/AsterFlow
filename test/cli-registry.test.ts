@@ -168,7 +168,7 @@ describe('ProjectPlan and generators', () => {
     expect(small).toContain('export default new AsterFlow({ driver: adapters.node })')
     expect(small).toContain('.use(corsPlugin')
     for (const name of ['hello', 'publicCors', 'login', 'me']) expect(small).toContain(`\n  .controller(${name})`)
-    expect(small).not.toContain('.middleware(')
+    expect(small).not.toContain('.group(')
     expect(small).toContain('import { env } from \'./lib/env\'')
     expect(small).toContain('export default new AsterFlow')
     expect(small).not.toContain('const app')

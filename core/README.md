@@ -24,7 +24,7 @@ bun add asterflow@next @asterflow/router@next zod
 
 - **`new AsterFlow(options)`** - creates an app around a `driver` (an `@asterflow/adapter` instance, defaults to `adapters.node`)
 - **`.controller(route)`** - registers a `Method`, or the routes of a `Router` (a group: `group.path('/sub').handler(...)`; one without routes throws)
-- **`.middleware({ basePath, controllers })`** - registers a group of controllers under a shared path prefix
+- **`.group({ basePath, controllers })`** - registers a group of controllers under a shared path prefix
 - **Route `use` middlewares** - run before the schema, and any of them can return (or throw) a response to stop the request. They receive the body, so it is read first (up to `maxBodyBytes`); to refuse a request before its body is read, use an `onRequest` hook
 - **Schema validation** - with a [zod](https://zod.dev) schema (3.25+ or 4) or a [kfg](https://www.npmjs.com/package/kfg) `c` schema, the handler receives the parsed value as `schema`; an invalid body answers 422 `VALIDATION_FAILED` with the list of issues. Both libraries are optional peers: install the one you use
 - **Plugin system** - `.use(plugin, config)` registers an `@asterflow/plugin` instance, applies its instance extensions, and wires up its `beforeInitialize`/`afterInitialize`/`onRequest`/`onResponse`/`onSend`/`onFinal`/`beforeClose`/`onClose` hooks
@@ -153,7 +153,7 @@ The handler does not run in any of these cases, except on a `rawBody` route: the
 | `match(method, path)` | `Match` of a request, or `undefined`: `entry` (the route), `params`, `url`, `pathname` and `target`. It picks the route as a request does (exact method, `HEAD` falls back to `GET`, then `'all'`), and a query string in `path` is accepted. |
 | `find(method, path)` | Only the route: `match()?.entry`. |
 | `list()` | Every registered route, with its final path, in registration order. |
-| `add(route, base?)` | What `app.controller()` and `app.middleware()` call. Prefer those two: they also type the app. |
+| `add(route, base?)` | What `app.controller()` and `app.group()` call. Prefer those two: they also type the app. |
 
 ```ts
 const match = app.routes.match('GET', '/users/42?x=1')
@@ -183,7 +183,7 @@ Extensions grow linearly. The route context is an intersection that grows with t
 so controllers cost ~O(n²): 200 controllers still compile, but the check time goes up.
 Practical ceiling: ~100 `.use()`+`.controller()` pairs **in a single statement** (TypeScript allows 5M
 instantiations per statement). Splitting the chain into statements (`const a = app.use(...)...; const b = a.controller(...)`)
-resets that budget. For hundreds of routes, prefer grouping with `.middleware({ basePath: '/', controllers: [...] })` or a `Router`.
+resets that budget. For hundreds of routes, prefer grouping with `.group({ basePath: '/', controllers: [...] })` or a `Router`.
 
 ## Coming from 2.x
 
@@ -200,7 +200,7 @@ app.controller(new Method({ path: '/users' }).type('post').schema(schema).handle
 ## 🔗 Related Packages
 
 - [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter) - supplies the `driver` (Bun, Node) that `.listen()` delegates to
-- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `Method`/`Router`/`Middleware` classes registered by `.controller()` and `.middleware()`
+- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `Method`/`Router`/`Middleware` classes registered by `.controller()` and `.group()`
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - plugin instances and types consumed by `.use()`
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - `AsterResponse` is what every request handler works with and returns
 - [@asterflow/request](https://www.npmjs.com/package/@asterflow/request) - supplies the `Request` type passed into every route and middleware handler
