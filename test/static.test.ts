@@ -625,6 +625,7 @@ describe('precompressed', () => {
     response.setHeader('Vary', 'Origin')
     const out = await server.handle(request, response)
     expect(out?.getHeader('Vary')).toBe('Origin, Accept-Encoding')
+    await out?.toResponse({ method: 'GET' }).text()
   })
 })
 
