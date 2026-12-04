@@ -80,6 +80,15 @@ describe('stream bodies that will never be sent are released', () => {
     expect(source.destroyed).toBe(true)
   })
 
+  test('a stream prepared by an onRequest hook is destroyed when the body is refused', async () => {
+    const source = Readable.from(['never'])
+    const plugin = Plugin.create({ name: 'prepares' }).on('onRequest', ({ response }) => { response.stream(source) })
+    const route = new Method({ path: '/limited', methods: ['post'] }).handler(({ response }) => response.success('unreachable'))
+    const { url } = await serve('node', (app) => app.use(plugin).controller(route), { maxBodyBytes: 4 })
+    expect((await fetch(`${url}/limited`, { method: 'POST', body: 'too large' })).status).toBe(413)
+    expect(source.destroyed).toBe(true)
+  })
+
   test('a ReadableStream body is cancelled when an onResponse hook throws', async () => {
     let cancelled = false
     const source = new ReadableStream({ cancel() { cancelled = true } })

@@ -142,6 +142,7 @@ A value that is not one of these schemas is refused by `.schema()` with a `TypeE
 | `RouteInspector.mount(route, path)` | Gives a path to a route without one (used by `@asterflow/fs`). |
 | `app.routes` (`Routes`) | Route table of an app: `match(method, path)` returns a `Match` with the route and its params, `find(method, path)` only the route, and `list()` every route. |
 | `SchemaValidator.kind(schema)` / `.validate(schema, value)` | Recognizes and runs a zod or kfg schema. |
+| `Method.run(definition, args)` | Runs a matched route: body, middlewares, schemas and handler. The app calls it for every request; a mixin wraps the `run` method of the app. |
 | `MiddlewareRunner.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
 
 The `@asterflow/plugin` README has a [complete chain method](../plugin/README.md#add-a-method-to-the-route-chain). Exports tagged `@internal` are for the official packages and may change in any release.

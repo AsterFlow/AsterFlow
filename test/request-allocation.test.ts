@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
-import { HandlerUrl } from '../core/src/controllers/HandlerUrl'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { HookRunner, Plugin } from '../packages/plugin/src/index'
 import { createBunRequest } from '../packages/request/src/index'
@@ -25,15 +24,18 @@ describe('lazy handler url', () => {
     expect((await app.driver.onRequest!(makeRequest('/read?a=1'), new AsterResponse())).body).toBe(true)
   })
 
-  test('url is own, enumerable, spreadable and assignable', () => {
+  test('url is own, enumerable, spreadable and assignable', async () => {
     const request = makeRequest('/a')
-    const args = HandlerUrl.define({ request })
-    expect(Object.keys(args)).toEqual(['request', 'url'])
-    expect({ ...args }.url).toBe(request.url)
     const other = makeRequest('/b').url
-    args.url = other
-    expect(args.url).toBe(other)
-    expect(request.url).not.toBe(other)
+    const app = createApp().controller(new Method({ path: '/a' }).type(Method.GET).handler((args) => {
+      expect(Object.keys(args)).toEqual(['instance', 'request', 'response', 'schema', 'plugins', 'url'])
+      expect<unknown>({ ...args }.url).toBe(request.url)
+      Object.assign(args, { url: other })
+      expect<unknown>(args.url).toBe(other)
+      expect(request.url).not.toBe(other)
+      return args.response.success('checked')
+    }))
+    expect((await app.driver.onRequest!(request, new AsterResponse())).body).toBe('checked')
   })
 
   test('framework args win over middleware context keys of the same name', async () => {

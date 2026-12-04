@@ -8,7 +8,7 @@ export { Routes } from './controllers/Routes'
 export { SchemaValidator } from './controllers/SchemaValidator'
 
 export type { RouteDefinition, RouterDefinition } from './types/inspect'
-export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, PluginContexts, RouteExtensions } from './types/method'
+export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, MethodRunArgs, PluginContexts, RouteExtensions } from './types/method'
 export type { AnyMiddleware, MiddlewareContinue, MiddlewareNext, MiddlewareOptions, MiddlewareRunArgs, MiddlewareRunResult } from './types/middleware'
 export type { AnyRouter, RouterOptions } from './types/router'
 export type { MatchUrl, RouteEntry, RoutesOptions } from './types/routes'

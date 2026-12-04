@@ -148,6 +148,16 @@ export type MethodHandler<Props extends MethodProps> = (args: {
   | Promise<AsterResponse<Props['responder']>>
   | AsterResponse<Props['responder']>
 
+/** Input of `Method.run`. */
+export interface MethodRunArgs {
+  /** App that answers the request. */
+  instance: AnyAsterflow
+  request: AsterRequest<Runtime>
+  response: AsterResponse
+  /** Plugin contexts flattened into one object. */
+  plugins: Record<string, unknown>
+}
+
 /** `RequestExt` replaces (not only adds to) the keys of the base request. */
 export type ExtendedRequest<
   Drive extends Runtime,

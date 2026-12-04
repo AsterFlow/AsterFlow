@@ -22,7 +22,7 @@ export class TraceCollector {
       Mixin.into(Routes)
         .around('match', (proceed, ...args) => this.time('match', () => proceed(...args))),
       Mixin.into(AsterFlowInstance)
-        .around('runHandler', (proceed, ...args) => this.time('handler', () => proceed(...args)))
+        .around('run', (proceed, ...args) => this.time('handler', () => proceed(...args)))
         .around('handleSend', (proceed, ...args) => this.time('onSend', () => proceed(...args))),
       Mixin.into(Adapter)
         .around('dispatch', (proceed, request, send, refusal) => this.time('total', () =>

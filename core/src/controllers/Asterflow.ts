@@ -10,9 +10,8 @@ import type {
 import { ClassRegistry, HookRunner, MixinPhase, Plugin, PluginConfigError } from '@asterflow/plugin'
 import { BodyReadError, BodyTooLargeError, checkBodySetting, type Request } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream } from '@asterflow/response'
-import { MiddlewareRunner, Routes, SchemaValidator, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
+import { Method, Routes, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
 import { ErrorLog } from 'url-ast'
-import { HandlerUrl } from './HandlerUrl'
 import { Logger } from './Logger'
 import type { AsterFlowDef, AsterFlowOptions, DefaultAsterFlowDef } from '../types/asterflow'
 import type { AsterFlowApp, UseArgs, WithExtension, WithRoutes } from '../types/asterflowInternal'
@@ -397,8 +396,8 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * Routes one request: `onRequest` hooks (a returned response short-circuits),
    * route matching (404), param parsing (400), the handler (500 on error) and
    * the `onResponse` hooks. An `AsterResponse` returned or thrown by the handler or
-   * by a middleware is the response; otherwise the injected one is. A `BodyReadError` they
-   * throw (from `getBodyStream()`) is answered as when the core reads the body.
+   * by a middleware is the response; otherwise the injected one is. A `BodyReadError`, from
+   * the body read or from a handler that reads `getBodyStream()`, is answered with its status.
    *
    * @param request - Incoming request.
    * @param response - Response to fill.
@@ -429,16 +428,16 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     try {
       let returned: unknown
       try {
-        returned = await this.runHandler(match.entry.definition, request, response)
+        returned = await this.run(match.entry.definition, request, response)
       } catch (err) {
         if (isAsterResponse(err)) returned = err
-        else if (BodyReadError.is(err)) returned = this.#refuseUnreadBody(response, err)
+        else if (BodyReadError.is(err)) returned = this.#refuse(response, err)
         else throw err
       }
       if (isAsterResponse(returned) && returned !== response) {
         current = returned
         // The injected response is dropped: a stream body prepared on it is released.
-        if (response.body !== returned.body) this.#discardBody(response.body)
+        if (response.body !== returned.body) this.#discard(response.body)
       }
       if (this.#runner.hooks('onResponse').length > 0) await this.#runner.run('onResponse', { router: entry, match, request, response: current })
       return current
@@ -449,7 +448,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       // The body prepared before the failure will never be sent: a stream is released.
       const pending = current.body
       this.#errorResponse(current, err)
-      this.#discardBody(pending)
+      this.#discard(pending)
       return current
     }
   }
@@ -459,7 +458,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    *
    * @param body - Response body.
    */
-  #discardBody(body: unknown): void {
+  #discard(body: unknown): void {
     if (ResponseStream.isStream(body)) void ResponseStream.discard(body)
   }
 
@@ -504,151 +503,33 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Reads the body. One that a hook already took (as a stream, or from the native
-   * request) is `undefined`: whoever took it publishes the result.
+   * Runs the matched route with `Method.run()`. Kept on the app because mixins wrap
+   * instance methods only: this is where a plugin wraps the whole route execution.
    *
+   * @param definition - Matched route.
    * @param request - Incoming request.
-   * @returns The parsed body, or `undefined`.
-   * @throws {BodyReadError} When the body is too large, malformed, cut or too slow.
+   * @param response - Response to fill.
+   * @returns What the route returned.
    */
-  protected async readBody(request: Request<Runtime>): Promise<unknown> {
-    try {
-      return await request.getBody()
-    } catch (err) {
-      if (BodyReadError.is(err)) throw err
-      this.logger.debug('Body not available', { reason: err instanceof Error ? err.message : String(err) })
-      return undefined
-    }
+  protected run(definition: RouteDefinition<MethodProps>, request: Request<Runtime>, response: AsterResponse): Promise<unknown> {
+    return Method.run(definition, { instance: this, request, response, plugins: this.#context })
   }
 
   /**
-   * Refuses a body that failed while the handler was reading it, and releases the stream body the
-   * handler had prepared.
+   * Answers a body that could not be read, and releases the stream body already prepared.
    *
    * @param response - Response to fill.
    * @param err - Why the read failed.
    * @returns The same response.
    */
-  #refuseUnreadBody(response: AsterResponse, err: BodyReadError): AsterResponse {
+  #refuse(response: AsterResponse, err: BodyReadError): AsterResponse {
     const pending = response.body
-    this.#refuseBody(response, err)
-    this.#discardBody(pending)
-    return response
-  }
-
-  /**
-   * Fills `response` with the refusal of a body that could not be read.
-   *
-   * @param response - Response to fill.
-   * @param err - Why the read failed.
-   * @returns The same response.
-   */
-  #refuseBody(response: AsterResponse, err: BodyReadError): AsterResponse {
     // Only a malformed body was read to the end; otherwise the rest is not read and the connection is not reused.
     if (err.code !== 'INVALID_BODY') response.setHeader('Connection', 'close')
-    if (!BodyTooLargeError.is(err)) return response.status(err.status).json(HttpErrorBody.create(err.status, err.code, err.message))
-    return response.payloadTooLarge(HttpErrorBody.create(413, 'PAYLOAD_TOO_LARGE', `Request body exceeds the limit of ${err.limit} bytes`, { limit: err.limit }))
-  }
-
-  /**
-   * Runs a route: reads the body, then runs the middlewares, the schema and
-   * finally the route handler. To refuse a request before its body is read, use an
-   * `onRequest` hook. A route with `extensions.rawBody` has its body neither read
-   * nor validated: it stays intact in `request.getBodyStream()`.
-   *
-   * @param def - Route definition.
-   * @param request - Incoming request.
-   * @param response - Response to fill.
-   * @returns The handler or middleware result (a 4xx response when the body is refused).
-   */
-  protected async runHandler(def: RouteDefinition<MethodProps>, request: Request<Runtime>, response: AsterResponse): Promise<unknown> {
-    const handler: unknown = def.handler
-    if (typeof handler !== 'function') return
-
-    // `@asterflow/multipart` consumes the body in `onRequest` and publishes it on
-    // `request.body`; reading again afterwards fails on Bun, so it takes precedence.
-    const rawBody = def.extensions.rawBody === true
-    let body: unknown
-    try {
-      body = rawBody ? undefined : 'body' in request ? request.body : await this.readBody(request)
-    } catch (err) {
-      if (!BodyReadError.is(err)) throw err
-      return this.#refuseBody(response, err)
-    }
-
-    // No context object at all for a route without middlewares (the common case).
-    let context: Record<string, unknown> | undefined
-    if (def.middlewares.length > 0) {
-      const outcome = await MiddlewareRunner.run(def, { request, response, body })
-      if (outcome.response) return outcome.response
-      context = outcome.context
-    }
-
-    // The handler receives the parsed values (with `trim`/`transform` applied), as `InferSchema` types them.
-    let paramsData: unknown
-    if (def.params) {
-      const raw = request.url.getParams()
-      const input = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}
-      const result = SchemaValidator.validate(def.params, input)
-      if (!result.success) return response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
-      paramsData = result.data
-    }
-
-    let queryData: unknown
-    if (def.query) {
-      const result = SchemaValidator.validate(def.query, AsterFlowInstance.#readQuery(request))
-      if (!result.success) return response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
-      queryData = result.data
-    }
-
-    let data = body
-    const schema = rawBody ? undefined : def.schema
-    if (schema) {
-      const result = SchemaValidator.validate(schema, body)
-      if (!result.success) return response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
-      data = result.data
-    }
-
-    // `handler` is a `Function` here: its args were already typed by `MethodHandler` in the route definition.
-    // `url` stays lazy (see `HandlerUrl`): a handler that never reads it does not pay for the URL parse.
-    // Without middlewares there is no context to spread: one literal, no spread copy.
-    const plugins = this.#context
-    const args: {
-      instance: AsterFlowInstance<Def>
-      request: Request<Runtime>
-      response: AsterResponse
-      schema: unknown
-      plugins: Record<string, unknown>
-      params?: unknown
-      query?: unknown
-      [key: string]: unknown
-    } = context === undefined
-      ? { instance: this, request, response, schema: data, plugins }
-      : { ...context, instance: this, request, response, schema: data, plugins }
-    if (def.params) args.params = paramsData
-    if (def.query) args.query = queryData
-    return handler(HandlerUrl.define(args))
-  }
-
-  /**
-   * Plain query object from `request.getSearch()`: single keys become strings,
-   * repeated keys (`?a=1&a=2`) become `string[]`. Uses `Object.defineProperty` so
-   * reserved keys such as `__proto__` cannot mutate the prototype.
-   */
-  static #readQuery(request: Request<Runtime>): Record<string, string | string[]> {
-    const search = request.getSearch()
-    if (!search) return {}
-    const out: Record<string, string | string[]> = {}
-    for (const [key, value] of new URLSearchParams(search)) {
-      if (!Object.hasOwn(out, key)) {
-        Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true })
-      } else {
-        const existing = out[key]
-        if (Array.isArray(existing)) existing.push(value)
-        else if (existing !== undefined) out[key] = [existing, value]
-      }
-    }
-    return out
+    if (BodyTooLargeError.is(err)) response.payloadTooLarge(HttpErrorBody.create(413, 'PAYLOAD_TOO_LARGE', `Request body exceeds the limit of ${err.limit} bytes`, { limit: err.limit }))
+    else response.status(err.status).json(HttpErrorBody.create(err.status, err.code, err.message))
+    this.#discard(pending)
+    return response
   }
 }
 

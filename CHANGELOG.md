@@ -9,6 +9,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - The route table is `app.routes`, a `Routes` of `@asterflow/router`: `app.routes()` is `app.routes.list()`, `app.findRoute()` is `app.routes.find()` and `app.matchRoute()` is `app.routes.match()`. `app.reminist` was removed.
 - `RouteMatch` is `Match`. It and `RouteEntry` are exported by `@asterflow/router` instead of `asterflow`. `match.route` is `match.entry.route`, `match.isTemplated` is `match.templated`, `match.isDynamic` is `match.entry.url.ast.isDynamic`, and `match.tryParams()` is a `try` around `match.params`.
 - `InferReministContext<typeof app.reminist>` is `InferRoutesContext<typeof app.routes>`.
+- Routes run in `Method.run(definition, args)` of `@asterflow/router`. A mixin of the app wraps `run` instead of `runHandler`, and a body that cannot be read rejects there with a `BodyReadError` instead of returning the 4xx response. The `readBody` method of the app was removed.
 
 ## 3.0.0-beta.1
 
