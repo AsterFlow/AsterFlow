@@ -33,6 +33,7 @@ console.assert(app.routes.match('DELETE', '/posts/7') === undefined)
 | `/about` | exactly that path | |
 | `/users/:id` or `/users/[id]` | one segment | `params.id: string` |
 | `/users/:id.number` | one segment | `params.id: number`; other values answer `400 AST_ERROR` |
+| `/posts/:status.enum[draft,live]` | one segment with the listed values, separated by commas | `params.status`, an array; other values answer `400 AST_ERROR` |
 | `/docs/[...slug]` | one or more segments | `params.slug`, an array |
 | `/blog/[[page]]` | zero or one segment; it goes last | `params.page` may be missing |
 | `/docs/[[...slug]]` | zero or more segments | `params.slug`, an empty array when there are none |

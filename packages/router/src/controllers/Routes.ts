@@ -3,7 +3,7 @@ import { Analyze } from 'url-ast'
 import { METHODS } from '../types/method'
 import type { AnyRouter } from '../types/router'
 import type { RouteEntry, RoutesContext, RoutesOptions } from '../types/routes'
-import { joinRoutePath, stripQuery } from '../utils/path'
+import { joinRoutePath, stripQuery, treePath } from '../utils/path'
 import { Match } from './Match'
 import { RouteInspector } from './RouteInspector'
 import { Router } from './Router'
@@ -56,13 +56,13 @@ export class Routes<Context = {}> {
 
     const path = joinRoutePath(base, definition.path)
     // The tree indexes paths only: with its query template, `/s?page.number` would never match `/s`.
-    const pathname = stripQuery(path)
+    const pathname = treePath(path)
     const url = new Analyze(path)
     const [invalid] = url.errors
     if (invalid) throw new Error(`Invalid route path "${path}": ${invalid.message}`, { cause: invalid })
     for (const method of definition.methods) {
       const existing = this.#get(method, pathname)
-      if (existing && stripQuery(existing.path) === pathname) throw new Error(`Route already registered: ${method.toUpperCase()} ${pathname}. Remove one of the two declarations or change its path or method`)
+      if (existing && treePath(existing.path) === pathname) throw new Error(`Route already registered: ${method.toUpperCase()} ${pathname}. Remove one of the two declarations or change its path or method`)
     }
 
     const entry: RouteEntry = { path, route, definition, methods: definition.methods, url }

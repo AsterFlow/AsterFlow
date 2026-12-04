@@ -43,6 +43,16 @@ export function joinRoutePath(prefix: string, subPath: string): string {
 }
 
 /**
+ * Path of a route template as the tree takes it: without the query and without the values of an
+ * `enum[a,b]`, which are checked when the params are parsed.
+ *
+ * `/posts/:status.enum[draft,live]?page` -> `/posts/:status.enum`
+ */
+export function treePath(template: string): string {
+  return stripQuery(template).replace(/(\/[:[][^/]*?\.enum)\[[^\]/]*\]/g, '$1')
+}
+
+/**
  * Request target or route template without `?query` and `#fragment`. Runs on every
  * request: `charCodeAt`, no RegExp.
  */

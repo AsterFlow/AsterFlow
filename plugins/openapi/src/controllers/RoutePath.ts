@@ -7,8 +7,8 @@ import type { ParsedSegment, RoutePathVariant } from '../types/routePath'
  *
  * Uses the `url-ast` grammar (README table): `:x`/`[x]`,
  * types `.number|.boolean|.array|.enum[a,b]`, optional `~`, catch-all `[...x]`,
- * optional catch-all `[[...x]]`, wildcard `*`, query `?a.number=1&~b` and `#frag`.
- * An optional catch-all is expanded into two keys, since path parameters in OpenAPI are
+ * optional segment `[[x]]`, optional catch-all `[[...x]]`, wildcard `*`, query `?a.number=1&~b` and `#frag`.
+ * An optional one is expanded into two keys, since path parameters in OpenAPI are
  * always required; every other segment must be present for the route to match.
  *
  * The router refuses repeated parameter names and invalid defaults, so no template here has them.
@@ -50,6 +50,10 @@ export class RoutePath {
     }
     if (raw.startsWith('[[...') && raw.endsWith(']]')) {
       return { parameter: this.#catchAll(raw.slice(5, -2)), optional: true }
+    }
+    if (raw.startsWith('[[') && raw.endsWith(']]')) {
+      const [name, type] = RoutePath.#nameAndType(raw.slice(2, -2))
+      return { parameter: this.#pathParameter(name, type), optional: true }
     }
     if (raw.startsWith('[...') && raw.endsWith(']')) {
       return { parameter: this.#catchAll(raw.slice(4, -1)), optional: false }
