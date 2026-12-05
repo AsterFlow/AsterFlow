@@ -1,4 +1,4 @@
-import { describe, expect, jest, mock, spyOn, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { CorsPolicy, type CorsOptions, type CorsRequest } from '../plugins/cors/src/index'
@@ -30,7 +30,6 @@ describe('CorsPolicy: options', () => {
   test('normalization: only Fetch-normalized methods uppercased, header names lowercase and deduped', () => {
     const p = policy({ methods: ['get', ' Patch ', 'GET', 'delete', 'PATCH'], allowedHeaders: ['X-A', 'x-a', 'Content-Type'], exposedHeaders: ['X-Id', 'x-id'], maxAge: 0 })
     expect(p.methods).toEqual(['GET', 'Patch', 'DELETE', 'PATCH'])
-    expect(p.matcherTimeoutMs).toBe(5000)
     expect(p.allowedHeaders).toEqual(['x-a', 'content-type'])
     expect(p.exposedHeaders).toEqual(['X-Id'])
     expect(p.maxAge).toBe(0)
@@ -51,8 +50,6 @@ describe('CorsPolicy: options', () => {
       { credentials: 'true' as never },
       { preflightContinue: 1 as never },
       { allowPrivateNetwork: undefined as never },
-      { matcherTimeoutMs: 0 },
-      { matcherTimeoutMs: 1.5 },
       { exposedHeaders: 'X' as never },
       { origin: [1] as never },
       { maxAge: -1 },
@@ -67,7 +64,6 @@ describe('CorsPolicy: options', () => {
     expect(() => policy({ origin: '*', credentials: true })).toThrow('list the allowed origins, or pass origin: true')
     expect(() => policy({ optionsSuccessStatus: 201 as never })).toThrow('"optionsSuccessStatus" must be 200 or 204')
     expect(() => policy({ credentials: 'true' as never })).toThrow('"credentials" must be a boolean')
-    expect(new CorsPolicy({ ...CorsPolicy.DEFAULTS, matcherTimeoutMs: undefined }).matcherTimeoutMs).toBe(5000)
   })
 
   test('warnings', () => {
@@ -182,40 +178,6 @@ describe('CorsPolicy: origin matching', () => {
     expect(await failing.allowOrigin(req({ origin: 'https://a.test' }), logger)).toBeNull()
     expect(logger.error).toHaveBeenCalledTimes(1)
     expect(await failing.allowOrigin(req({ origin: 'https://a.test' }))).toBeNull()
-  })
-
-  test('matcher: a hung async matcher times out after the default 5000ms, is denied and logged', async () => {
-    jest.useFakeTimers()
-    try {
-      const hung = policy({ origin: () => new Promise<boolean>(() => {}) })
-      const logger = { error: mock(() => {}) }
-      const pending = hung.allowOrigin(req({ origin: 'https://a.test' }), logger)
-      // The matcher is called synchronously; the timer of the race is already scheduled.
-      expect(jest.getTimerCount()).toBe(1)
-      jest.advanceTimersByTime(4999)
-      expect(logger.error).not.toHaveBeenCalled()
-      jest.advanceTimersByTime(1)
-      expect(await pending).toBeNull()
-      expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith('CORS origin matcher timed out; origin denied', undefined, { Origin: 'https://a.test', TimeoutMs: 5000 })
-      expect(jest.getTimerCount()).toBe(0)
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  test('matcher: a fast async matcher clears its race timer', async () => {
-    jest.useFakeTimers()
-    const clear = spyOn(globalThis, 'clearTimeout')
-    try {
-      const fast = policy({ origin: async () => true })
-      expect(await fast.allowOrigin(req({ origin: 'https://a.test' }))).toBe('https://a.test')
-      expect(clear).toHaveBeenCalledTimes(1)
-      expect(jest.getTimerCount()).toBe(0)
-    } finally {
-      clear.mockRestore()
-      jest.useRealTimers()
-    }
   })
 
   test('matcher: a non-native thenable is awaited (and raced)', async () => {

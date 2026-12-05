@@ -35,7 +35,7 @@ const app = new AsterFlow()
 
 ### ✨ Features
 
-- **Origin matching** - `'*'`, `true` (reflect any), a serialized origin, a `RegExp`, a mixed list, or a (possibly async) function `(origin, request) => boolean`. Strings are normalized (`'https://App.Example.com:443/'` matches `https://app.example.com`), `RegExp`s lose their `g`/`y` flags, and a matcher that throws or exceeds `matcherTimeoutMs` denies the origin (and is logged) instead of answering 500 or hanging. A malformed `Origin` (empty, a comma-joined list of duplicated headers, with a path, userinfo, query, fragment or non-visible-ASCII characters) is always denied.
+- **Origin matching** - `'*'`, `true` (reflect any), a serialized origin, a `RegExp`, a mixed list, or a (possibly async) function `(origin, request) => boolean`. Strings are normalized (`'https://App.Example.com:443/'` matches `https://app.example.com`), `RegExp`s lose their `g`/`y` flags, and a matcher that throws or rejects denies the origin (and is logged) instead of answering 500. An async matcher is awaited as is: put a timeout around slow lookups yourself. A malformed `Origin` (empty, a comma-joined list of duplicated headers, or anything `URL` does not serialize back to the same origin, such as a path, userinfo, query or fragment) is always denied.
 - **Credentials done right** - `credentials: true` with origin `'*'` throws on `listen()`: list the allowed origins, or pass `origin: true` to explicitly opt into reflecting every origin (logged as a warning). `Access-Control-Allow-Origin` is never `*` with `Access-Control-Allow-Credentials: true`. `*` in `methods`/`allowedHeaders` reflects the requested values and `*` in `exposedHeaders` is dropped, because the spec only treats `*` as a wildcard without credentials.
 - **Preflight** - `OPTIONS` + `Origin` + `Access-Control-Request-Method` is answered with `204` (or `optionsSuccessStatus: 200`) with no body and no `Content-Type` (undici rejects a body on a 204) before route lookup, so it works even for paths without an `OPTIONS` route. `preflightContinue: true` hands it to your own `OPTIONS` route instead.
 - **Methods** - only the methods the Fetch standard normalizes (`DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`) are uppercased; any other method (e.g. `patch` vs `PATCH`) is compared by browsers case-sensitively, so it is kept exactly as configured.
@@ -58,7 +58,6 @@ const app = new AsterFlow()
 | `preflightContinue` | `false` | Let an `OPTIONS` route answer the preflight |
 | `optionsSuccessStatus` | `204` | Status of the preflight answered by the plugin (`200` or `204`) |
 | `allowPrivateNetwork` | `false` | Answer Private Network Access preflights |
-| `matcherTimeoutMs` | `5000` | Max time for an async origin function; a timeout denies the origin |
 
 With `credentials: true`, `origin` cannot be `'*'` (it throws); use an allowlist or `origin: true`.
 

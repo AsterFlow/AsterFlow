@@ -6,23 +6,11 @@ import type { OriginRule } from '../types/corsPolicy'
 /** RFC 9110 §5.6.2 `tchar` (already lowercase for header names). */
 const OPTION_NAMES: readonly (keyof CorsOptions)[] = [
   'origin', 'credentials', 'methods', 'allowedHeaders', 'exposedHeaders', 'maxAge',
-  'preflightContinue', 'optionsSuccessStatus', 'allowPrivateNetwork', 'matcherTimeoutMs'
+  'preflightContinue', 'optionsSuccessStatus', 'allowPrivateNetwork'
 ]
-/** Names other CORS libraries use. */
-const ALIASES: Readonly<Record<string, keyof CorsOptions>> = {
-  origins: 'origin', allowedOrigins: 'origin', allowOrigin: 'origin', allowMethods: 'methods', allowedMethods: 'methods',
-  allowHeaders: 'allowedHeaders', headers: 'allowedHeaders', exposeHeaders: 'exposedHeaders'
-}
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
-/**
- * A serialized origin (RFC 6454 §6.2): `scheme://host[:port]`. The host only accepts
- * visible ASCII without `@` (credentials), `?`, `#`, `/`, `,`, `\\`, space, control or obs-text.
- */
-const ORIGIN_SYNTAX = /^[a-z][a-z0-9+.-]*:\/\/[A-Za-z0-9.\-_~%!$&'()*+;=:[\]]+$/i
 /** Methods Fetch normalizes to uppercase ("normalize a method"); the others are compared with exact case. */
 const NORMALIZED_METHODS: ReadonlySet<string> = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'])
-/** Result of the race of an async matcher that exceeded `matcherTimeoutMs`. */
-const TIMEOUT = Symbol('cors.matcherTimeout')
 /** Minimum interval between two matcher failure logs on the same policy (avoids flooding the log). */
 const FAILURE_LOG_INTERVAL_MS = 60_000
 /** Prefix of the CORS protocol headers; with an active policy, only the plugin ones reach the client. */
@@ -69,8 +57,7 @@ export class CorsPolicy {
     exposedHeaders: Object.freeze([]),
     preflightContinue: false,
     optionsSuccessStatus: 204,
-    allowPrivateNetwork: false,
-    matcherTimeoutMs: 5000
+    allowPrivateNetwork: false
   })
 
   /** Actual request refused (or without `Origin`): only the `Vary`. */
@@ -88,7 +75,6 @@ export class CorsPolicy {
   readonly preflightContinue: boolean
   readonly optionsSuccessStatus: 200 | 204
   readonly allowPrivateNetwork: boolean
-  readonly matcherTimeoutMs: number
   /** Valid but risky configurations; the plugin logs them once. */
   readonly warnings: readonly string[]
   readonly #origin: OriginRule
@@ -111,13 +97,12 @@ export class CorsPolicy {
   readonly #originCache = new Map<string, string | null>()
 
   constructor(options: CorsOptions) {
-    assertKnownOptions('cors', options, OPTION_NAMES, ALIASES)
+    assertKnownOptions('cors', options, OPTION_NAMES)
     const warnings: string[] = []
     this.credentials = CorsPolicy.#boolean('credentials', options.credentials)
     this.preflightContinue = CorsPolicy.#boolean('preflightContinue', options.preflightContinue)
     this.allowPrivateNetwork = CorsPolicy.#boolean('allowPrivateNetwork', options.allowPrivateNetwork)
     this.optionsSuccessStatus = CorsPolicy.#successStatus(options.optionsSuccessStatus)
-    this.matcherTimeoutMs = CorsPolicy.#timeout(options.matcherTimeoutMs)
     this.#origin = CorsPolicy.#parseOrigin(options.origin, warnings)
     this.methods = CorsPolicy.#methods(options.methods)
     this.allowedHeaders = options.allowedHeaders === undefined ? undefined : CorsPolicy.#headerNames('allowedHeaders', options.allowedHeaders)
@@ -259,7 +244,7 @@ export class CorsPolicy {
   /**
    * `Access-Control-Allow-Origin` value: `'*'` or the request `Origin`
    * itself; `null` when absent, malformed (list, empty, with a path) or
-   * refused. A matcher that throws or exceeds `matcherTimeoutMs` refuses.
+   * refused. A matcher that throws or rejects refuses.
    */
   async allowOrigin(request: CorsRequest, logger?: CorsLogger): Promise<string | null> {
     return this.#allowOrigin(request.getHeader('origin'), request, logger)
@@ -273,7 +258,7 @@ export class CorsPolicy {
     if (origin === undefined) return null
     const rule = this.#origin
     if (rule.kind === 'list') return this.#listed(rule.exact, rule.patterns, origin)
-    if (origin !== 'null' && !ORIGIN_SYNTAX.test(origin)) return null
+    if (!CorsPolicy.#serialized(origin)) return null
     switch (rule.kind) {
     case 'any': return '*'
     case 'reflect': return origin
@@ -285,7 +270,7 @@ export class CorsPolicy {
   #listed(exact: ReadonlySet<string>, patterns: readonly RegExp[], origin: string): string | null {
     const cached = this.#originCache.get(origin)
     if (cached !== undefined) return cached
-    const verdict = (origin === 'null' || ORIGIN_SYNTAX.test(origin)) && (exact.has(origin) || patterns.some((pattern) => pattern.test(origin))) ? origin : null
+    const verdict = CorsPolicy.#serialized(origin) && (exact.has(origin) || patterns.some((pattern) => pattern.test(origin))) ? origin : null
     if (this.#originCache.size >= ORIGIN_CACHE_LIMIT) this.#originCache.clear()
     this.#originCache.set(origin, verdict)
     return verdict
@@ -352,7 +337,7 @@ export class CorsPolicy {
 
   /**
    * A synchronous matcher is called directly; any thenable (native Promise, from another
-   * realm or custom) is normalized with `Promise.resolve` and races against `matcherTimeoutMs`.
+   * realm or custom) is awaited.
    */
   #match(matcher: CorsOriginMatcher, origin: string, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
     try {
@@ -365,24 +350,23 @@ export class CorsPolicy {
     }
   }
 
-  /** Thenable verdict of a matcher, raced against `matcherTimeoutMs`. */
+  /** Thenable verdict of a matcher. */
   async #matchAsync(result: PromiseLike<boolean>, origin: string, logger: CorsLogger | undefined): Promise<string | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const verdict = await Promise.race([
-        Promise.resolve(result),
-        new Promise<typeof TIMEOUT>((resolve) => { timer = setTimeout(resolve, this.matcherTimeoutMs, TIMEOUT) })
-      ])
-      if (verdict === TIMEOUT) {
-        this.#logFailure(logger, 'CORS origin matcher timed out; origin denied', undefined, { Origin: origin, TimeoutMs: this.matcherTimeoutMs })
-        return null
-      }
-      return verdict === true ? origin : null
+      return await result === true ? origin : null
     } catch (error) {
       this.#logFailure(logger, 'CORS origin matcher failed; origin denied', error, { Origin: origin })
       return null
-    } finally {
-      clearTimeout(timer)
+    }
+  }
+
+  /** `'null'` or a serialized origin (RFC 6454 §6.2): what `URL` serializes back to the same string. */
+  static #serialized(origin: string): boolean {
+    if (origin === 'null') return true
+    try {
+      return new URL(origin).origin === origin
+    } catch {
+      return false
     }
   }
 
@@ -497,11 +481,6 @@ export class CorsPolicy {
 
   static #successStatus(value: 200 | 204): 200 | 204 {
     if (value !== 200 && value !== 204) throw new TypeError(`cors: "optionsSuccessStatus" must be 200 or 204, got ${String(value)}`)
-    return value
-  }
-
-  static #timeout(value = 5000): number {
-    if (!Number.isInteger(value) || value <= 0) throw new TypeError(`cors: "matcherTimeoutMs" must be a positive integer, got ${String(value)}`)
     return value
   }
 

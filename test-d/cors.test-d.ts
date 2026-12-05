@@ -23,7 +23,7 @@ declare const response: AsterResponse
 
 describe('cors types', () => {
   test('app.use accepts a partial config and rejects bad values', () => {
-    new AsterFlow().use(corsPlugin, { origin: ['https://a.test', /^https:\/\/b\.test$/], credentials: true, maxAge: 600, matcherTimeoutMs: 1000 })
+    new AsterFlow().use(corsPlugin, { origin: ['https://a.test', /^https:\/\/b\.test$/], credentials: true, maxAge: 600 })
     new AsterFlow().use(corsPlugin)
     expect(new AsterFlow().use).type.not.toBeCallableWith(corsPlugin, { origin: 1 })
     expect(new AsterFlow().use).type.not.toBeCallableWith(corsPlugin, { optionsSuccessStatus: 201 })
