@@ -2,13 +2,12 @@ import { assertKnownOptions, mergeDefined } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
 import type { CorsHeaders, CorsLogger, CorsOptions, CorsRequest, CorsRequestInfo, CorsRouteOptions } from '../types/cors'
 import type { OriginRule } from '../types/corsPolicy'
+import { origins, serialized, tokens, TOKEN } from './corsRules'
 
 const OPTION_NAMES: readonly (keyof CorsOptions)[] = [
   'origin', 'credentials', 'methods', 'allowedHeaders', 'exposedHeaders', 'maxAge',
   'preflightContinue', 'optionsSuccessStatus', 'allowPrivateNetwork'
 ]
-/** RFC 9110 §5.6.2 `token`. */
-const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 /** Methods Fetch normalizes to uppercase; the others keep their case. */
 const NORMALIZED_METHODS: ReadonlySet<string> = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'])
 /** Results of `inspect()`: a hand-built info is treated as a request, never trusted. */
@@ -59,10 +58,10 @@ export class CorsPolicy {
     this.allowPrivateNetwork = options.allowPrivateNetwork
     this.optionsSuccessStatus = optionsSuccessStatus
     this.maxAge = maxAge
-    this.#origin = CorsPolicy.#parseOrigin(options.origin, warnings)
-    this.methods = [...new Set(CorsPolicy.#tokens('methods', options.methods).map((method) => NORMALIZED_METHODS.has(method.toUpperCase()) ? method.toUpperCase() : method))]
-    this.allowedHeaders = options.allowedHeaders && [...new Set(CorsPolicy.#tokens('allowedHeaders', options.allowedHeaders).map((name) => name.toLowerCase()))]
-    let exposed = CorsPolicy.#tokens('exposedHeaders', options.exposedHeaders)
+    this.#origin = origins(options.origin, warnings)
+    this.methods = [...new Set(tokens('methods', options.methods).map((method) => NORMALIZED_METHODS.has(method.toUpperCase()) ? method.toUpperCase() : method))]
+    this.allowedHeaders = options.allowedHeaders && [...new Set(tokens('allowedHeaders', options.allowedHeaders).map((name) => name.toLowerCase()))]
+    let exposed = tokens('exposedHeaders', options.exposedHeaders)
       .filter((name, index, all) => all.findIndex((seen) => seen.toLowerCase() === name.toLowerCase()) === index)
 
     if (credentials) {
@@ -162,7 +161,7 @@ export class CorsPolicy {
 
   /** A matcher that throws or rejects refuses (and is logged). */
   #allow(origin: string | undefined, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
-    if (origin === undefined || !CorsPolicy.#serialized(origin)) return null
+    if (origin === undefined || !serialized(origin)) return null
     const rule = this.#origin
     if (rule.kind === 'any') return '*'
     if (rule.kind === 'reflect') return origin
@@ -180,16 +179,6 @@ export class CorsPolicy {
     }
   }
 
-  /** `'null'` or a serialized origin (RFC 6454 §6.2): what `URL` serializes back to the same string. */
-  static #serialized(origin: string): boolean {
-    if (origin === 'null') return true
-    try {
-      return new URL(origin).origin === origin
-    } catch {
-      return false
-    }
-  }
-
   /** `*` is only a wildcard without credentials; with them the requested method is reflected. */
   #methodsFor(requested: string | undefined): string | undefined {
     if (!this.methods.includes('*')) return this.methods.length > 0 ? this.methods.join(', ') : undefined
@@ -204,45 +193,5 @@ export class CorsPolicy {
     if (this.allowedHeaders === undefined || (wildcard && this.credentials)) return requested.length > 0 ? requested.join(', ') : undefined
     if (wildcard) return requested.includes('authorization') ? '*, Authorization' : '*'
     return this.allowedHeaders.length > 0 ? this.allowedHeaders.join(', ') : undefined
-  }
-
-  static #parseOrigin(origin: CorsOptions['origin'], warnings: string[]): OriginRule {
-    if (origin === true) return { kind: 'reflect' }
-    if (origin === '*') return { kind: 'any' }
-    if (typeof origin === 'function') return { kind: 'matcher', matcher: origin }
-    const entries: readonly unknown[] = Array.isArray(origin) ? origin : [origin]
-    if (entries.length === 0) throw new TypeError('cors: "origin" must not be an empty list')
-    const exact = new Set<string>()
-    const patterns: RegExp[] = []
-    for (const entry of entries) {
-      if (entry instanceof RegExp) {
-        if (!entry.source.startsWith('^') || !entry.source.endsWith('$')) warnings.push(`origin ${String(entry)} is not anchored with ^ and $ and may match unintended origins`)
-        // No `g`/`y`: `lastIndex` would make repeated tests alternate.
-        patterns.push(new RegExp(entry.source, entry.flags.replace(/[gy]/g, '')))
-      } else if (entry === 'null') {
-        warnings.push('origin "null" is allowed; it can be sent by sandboxed iframes and file: pages controlled by anyone')
-        exact.add(entry)
-      } else if (typeof entry === 'string') {
-        const url = URL.parse(entry)
-        if (!url) throw new TypeError(`cors: invalid origin "${entry}"; expected a serialized origin such as "https://example.com"`)
-        if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash || entry.includes('#') || url.username || url.password) {
-          throw new TypeError(`cors: invalid origin "${entry}"; an origin has no path, query, fragment or credentials`)
-        }
-        exact.add(`${url.protocol}//${url.host}`)
-      } else {
-        throw new TypeError(`cors: invalid origin entry ${String(entry)}; expected a string, RegExp, true or a function`)
-      }
-    }
-    return { kind: 'list', exact, patterns }
-  }
-
-  /** Valid RFC 9110 tokens without surrounding spaces; the list must be an array. */
-  static #tokens(option: string, values: readonly string[]): string[] {
-    if (!Array.isArray(values)) throw new TypeError(`cors: "${option}" must be an array of strings`)
-    return values.map((value) => {
-      const token = typeof value === 'string' ? value.trim() : ''
-      if (!TOKEN.test(token)) throw new TypeError(`cors: invalid ${option} entry ${JSON.stringify(value)}`)
-      return token
-    })
   }
 }
