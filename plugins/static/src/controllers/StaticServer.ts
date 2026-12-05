@@ -22,6 +22,17 @@ const OPTION_NAMES: readonly (keyof StaticConfig)[] = [
   'root', 'prefix', 'index', 'extensions', 'dotfiles', 'followSymlinks', 'etag', 'lastModified', 'maxAge', 'immutable', 'cacheControl',
   'acceptRanges', 'precompressed', 'fallthrough', 'spa', 'spaCacheControl', 'setHeaders', 'cache', 'mimeTypes'
 ]
+/** RFC 9110 §12.4.2 qvalue: a member with another `q` is dropped, which `negotiator` does not do. */
+const QVALUE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/
+
+/** `Accept-Encoding` for `negotiator`: `x-gzip` is `gzip` (RFC 9110 §8.4.1.3) and members with an invalid q are dropped. */
+function accepted(header: string): string {
+  return header.split(',').filter((member) => {
+    const q = /;\s*q\s*=([^;]*)/i.exec(member)?.[1]?.trim()
+    return q === undefined || QVALUE.test(q)
+  }).join(',').replace(/\bx-gzip\b/gi, 'gzip')
+}
+
 /** `negotiator` 1.x takes `{ preferred }` (server order breaks q ties); `@types/negotiator` misses it. */
 type Negotiated = { encodings(available: readonly string[], options: { preferred: readonly string[] }): string[] }
 
@@ -190,7 +201,7 @@ export class StaticServer {
     if (!header) return { file }
     // `identity` last: a coding the client likes less than identity is never chosen.
     const available = [...this.encodings, 'identity']
-    const ranked = (new Negotiator({ headers: { 'accept-encoding': header } }) as Negotiated).encodings(available, { preferred: available })
+    const ranked = (new Negotiator({ headers: { 'accept-encoding': accepted(header) } }) as Negotiated).encodings(available, { preferred: available })
     for (const encoding of ranked.slice(0, ranked.indexOf('identity') >>> 0) as PrecompressedEncoding[]) {
       const found = await this.files.file(file.path + StaticServer.EXTENSION[encoding])
       if (found) return { file: found, encoding }
