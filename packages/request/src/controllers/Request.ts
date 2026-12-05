@@ -12,15 +12,6 @@ export class AsterRequest<
   const Drive extends Runtime = Runtime.Node,
   const Extension extends Record<string, unknown> = {}
 > implements RequestAbstract, BodySettings {
-  static {
-    // Up to 3.0.0-beta.1 these were fields: ignoring the assignment would silently keep another limit.
-    for (const field of ['maxBodyBytes', 'bodyTimeoutMs', 'drainCap', 'drainTimeoutMs', 'trustProxy']) {
-      Object.defineProperty(this.prototype, field, {
-        set() { throw new TypeError(`request.${field} was removed. Use request.limits = { ...request.limits, ${field}: value }`) }
-      })
-    }
-  }
-
   raw: RequestType[Drive]
   #url: RequestUrl | undefined = undefined
   /**

@@ -23,7 +23,6 @@ import type { RouteDefinition, RouteProps } from '../types/inspect'
 import type { AnySchema } from '../types/schema'
 import type { MergeProps } from '../types/utils'
 import { stripRouteGroups } from '../utils/path'
-import { LegacyForm } from './LegacyForm'
 import { MiddlewareList } from './MiddlewareList'
 import { MiddlewareRunner } from './MiddlewareRunner'
 import { RouteState } from './RouteState'
@@ -43,10 +42,6 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   static readonly HEAD = 'head'
   static readonly PATCH = 'patch'
 
-  static {
-    LegacyForm.removedFactories(this, 'Method', ['create'], '`Method.type(\'post\').schema(...).handler(fn)` or `new Method({ path: \'/users\' })`')
-  }
-
   /** Static entry: `Method.type(Method.POST)`; without `.type()` the verb is `GET`. */
   static type<const K extends MethodKeys | readonly MethodKeys[]>(key: K) {
     return new MethodClass<OptionsProps<{}>>().type(key)
@@ -60,14 +55,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   /** Type only: carries `Props` to the core. Does not exist at runtime. */
   declare readonly [RouteProps]: Props
 
-  /**
-   * @param options - Same names as the steps of the chain, plus `path` and `name` (all optional).
-   * @throws {TypeError} For the 2.x form `new Method('post', { path, handler })`.
-   */
-  constructor(options?: MethodOptions)
-  constructor(...args: [options?: MethodOptions]) {
-    LegacyForm.checkMethod(args)
-    const options = args[0] ?? {}
+  /** @param options - Same names as the steps of the chain, plus `path` and `name` (all optional). */
+  constructor(options: MethodOptions = {}) {
     const { path = '', name, type = 'get', schema, query, params, handler } = options
     if (schema !== undefined) SchemaValidator.kind(schema)
     if (query !== undefined) SchemaValidator.kind(query)

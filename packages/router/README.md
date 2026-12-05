@@ -130,7 +130,7 @@ A value that is not one of these schemas is refused by `.schema()` with a `TypeE
 
 ### Code written for 2.x
 
-`new Method('post', { ... })`, `new Router({ methods })`, `Method.create()`, `Router.create()` and `Router.builder()` throw a `TypeError` that shows the 3.0 form. See the [migration guide](../../docs/migration/2.x-to-3.0.md).
+`new Method('post', { ... })`, `new Router({ methods })`, `Method.create()`, `Router.create()` and `Router.builder()` were removed. See the [migration guide](../../docs/migration/2.x-to-3.0.md).
 
 ## 🔌 For plugin authors
 

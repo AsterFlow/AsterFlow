@@ -62,7 +62,6 @@ test('a declared route goes in a group', async () => {
 
 test('wrong options throw', () => {
   expect(() => new Method({ handler: 1 as never })).toThrow('must be a function')
-  expect(() => new Method({ methods: ['get'] } as never)).toThrow('is now new Method({ type })')
   expect(() => new Method({ type: 'trace' as never })).toThrow('Unknown HTTP verb')
   expect(() => new Method({ type: [] })).toThrow('Unknown HTTP verb')
 })

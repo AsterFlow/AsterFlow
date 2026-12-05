@@ -1,7 +1,6 @@
 // `Router`: grouping with a prefix + middlewares inherited by the child routes.
 import type { Responders } from '@asterflow/response'
 import { MethodClass } from './Method'
-import { LegacyForm } from './LegacyForm'
 import { MiddlewareList } from './MiddlewareList'
 import { RouteState } from './RouteState'
 import type { MutableRouteState, RouterProps } from '../types/inspect'
@@ -21,10 +20,6 @@ export class RouterClass<
   const Responder extends Responders = Responders,
   const Routes extends readonly AnyRouter[] = [],
 > {
-  static {
-    LegacyForm.removedFactories(this, 'Router', ['create', 'builder'], '`new Router({ path: \'/users\' }).path(\'/:id\').type(\'get\').handler(fn)`')
-  }
-
   /** `true` for the routers of any copy of this package (an ESM app may load a CommonJS plugin). */
   static [Symbol.hasInstance](value: unknown): boolean {
     return this === RouterClass ? RouteState.router(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
@@ -35,12 +30,9 @@ export class RouterClass<
 
   /**
    * @param options - Prefix, name, description, middlewares and `controllers` (all optional).
-   * @throws {TypeError} For the 2.x form `new Router({ methods: { ... } })`, an invalid middleware or an invalid controller.
+   * @throws {TypeError} For an invalid middleware or an invalid controller.
    */
-  constructor(options?: RouterOptions<Prefix, Middlewares, Routes>)
-  constructor(...args: [options?: RouterOptions<Prefix, Middlewares, Routes>]) {
-    LegacyForm.checkRouter(args)
-    const options = args[0] ?? {}
+  constructor(options: RouterOptions<Prefix, Middlewares, Routes> = {}) {
     const { path, name, description, controllers = [] } = options
     RouteState.setRouter(this, { prefix: path ? joinRoutePath(path, '') : '', name, description, middlewares: MiddlewareList.option('new Router({ use })', options), routes: [] })
     this.controller(...controllers)

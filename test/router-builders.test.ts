@@ -59,23 +59,8 @@ describe('routes of a group', () => {
   })
 })
 
-describe('forms of 2.x', () => {
+describe('declaration checks', () => {
   const js = { Method: Method as never, Router: Router as never } as { Method: any, Router: any }
-
-  test.each([
-    ['verb and options', () => new js.Method('post', { path: '/users', handler: one }), /2\.x form.*new Method\(\{ path: '\/users' \}\)\.type\('post'\).*\.handler\(fn\).*migration/],
-    ['second argument', () => new js.Method({ path: '/users' }, {}), /2\.x form/],
-    ['methods option', () => new js.Method({ path: '/users', methods: ['post'] }), /is now new Method\(\{ type \}\)/],
-    ['method option', () => new js.Method({ path: '/users', method: 'post' }), /does not accept `method`/],
-    ['not an object', () => new js.Method(1), /expects an options object/],
-    ['Method.create', () => js.Method.create('post'), /Method\.create\(\.\.\.\) was removed in 3\.0\. Use `Method\.type/],
-    ['Router methods', () => new js.Router({ path: '/users', methods: {} }), /new Router\(\{ \.\.\. \}\) does not accept `methods`.*users\.path/],
-    ['Router.create', () => js.Router.create(), /Router\.create\(\.\.\.\) was removed/],
-    ['Router.builder', () => js.Router.builder(), /Router\.builder\(\.\.\.\) was removed/]
-  ])('%s throws a TypeError with the new form', (_name, build, message) => {
-    expect(build).toThrow(TypeError)
-    expect(build).toThrow(message)
-  })
 
   test('verbs, schemas and handlers are checked where they are declared', () => {
     expect(() => js.Method.type('POST')).toThrow('Unknown HTTP verb "POST"')

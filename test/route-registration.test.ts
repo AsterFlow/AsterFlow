@@ -89,13 +89,3 @@ describe('registering a plugin', () => {
     expect(other.warnings).toEqual([[expect.stringContaining('registered more than once'), expect.objectContaining({ Plugin: 'twice' })]])
   })
 })
-
-describe('the 2.x inline API', () => {
-  test('app.method() and app.router() throw the replacement', () => {
-    const app = new AsterFlow()
-    // @ts-expect-error - removed in 3.0: the call does not compile either
-    expect(() => app.method('post', { path: '/users' })).toThrow('app.controller(new Method({ path: \'/users\' }).type(\'post\')')
-    // @ts-expect-error - removed in 3.0: the call does not compile either
-    expect(() => app.router({ path: '/users' })).toThrow('app.group({ basePath: \'/users\'')
-  })
-})

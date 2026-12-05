@@ -110,28 +110,6 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Removed in 3.0: it only throws, with the replacement.
-   *
-   * @param removed - Not accepted; use `app.controller(new Method({ path }).type('post').handler(...))`.
-   * @throws Always.
-   */
-  method(...removed: never[]): never
-  method(): never {
-    throw new Error('app.method() was removed in AsterFlow 3.0. Replace app.method(\'post\', { path: \'/users\', schema, handler }) with app.controller(new Method({ path: \'/users\' }).type(\'post\').schema(schema).handler(handler)), with Method from @asterflow/router. See https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md')
-  }
-
-  /**
-   * Removed in 3.0: it only throws, with the replacement.
-   *
-   * @param removed - Not accepted; use `app.group({ basePath, controllers })` or `new Router({ path })`.
-   * @throws Always.
-   */
-  router(...removed: never[]): never
-  router(): never {
-    throw new Error('app.router() was removed in AsterFlow 3.0. Build one Method per verb and register them together: app.group({ basePath: \'/users\', controllers: [new Method({ path: \'/\' }).type(\'get\').handler(list), new Method({ path: \'/\' }).type(\'post\').handler(create)] }), with Method from @asterflow/router. See https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md')
-  }
-
-  /**
    * Registers a plugin: builds a `ResolvedPlugin`, registers its mixins and
    * hooks and assigns its `.extends()` members onto the app.
    *

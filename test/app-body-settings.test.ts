@@ -4,7 +4,7 @@ import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { ClassRegistry, Mixin, Plugin } from '../packages/plugin/src/index'
+import { Plugin } from '../packages/plugin/src/index'
 import { AsterRequest, createBunRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Method } from '../packages/router/src/index'
@@ -54,20 +54,6 @@ for (const runtime of ['node', 'bun'] as const) {
       expect(await (await fetch(`${url}/origin`, { headers: forwarded })).text()).toStartWith('http://127.0.0.1')
       expect(await (await fetch(`${url}/origin`, { headers: { ...forwarded, 'x-trust': '1' } })).text()).toBe('https://public.example')
     })
-  })
-
-  test(`${runtime}: a hook that assigns a removed limit field answers 500 instead of ignoring the limit`, async () => {
-    let handled = false
-    const url = await serve(runtime, (app) => app
-      .use(Plugin.create({ name: 'old-limit' }).on('onRequest', ({ request }) => { Object.assign(request, { maxBodyBytes: 4 }) }))
-      .controller(new Method({ path: '/up', type: ['post'] }).handler(({ response }) => {
-        handled = true
-        return response.send('ok')
-      })))
-    const answer = await fetch(`${url}/up`, { method: 'POST', body: '123456789' })
-    expect(answer.status).toBe(500)
-    expect(await answer.text()).toContain('request.limits = { ...request.limits, maxBodyBytes: value }')
-    expect(handled).toBe(false)
   })
 
   describe(`${runtime}: AsterFlowOptions.body drain settings are per app`, () => {
@@ -146,33 +132,6 @@ test('clone() inherits from the adapter and has its own server state', async () 
   expect(copy.upgrades).not.toBe(busy.upgrades)
   expect(Object.getPrototypeOf(copy)).toBe(busy)
   expect([adapters.bun.handle, adapters.bun.upgrades]).toEqual([handle, upgrades])
-})
-
-describe('limit fields removed from the request', () => {
-  const create = (RequestClass: new (raw: never, base: never) => AsterRequest = AsterRequest) => new RequestClass({} as never, { getHeaders: () => ({}) } as never)
-
-  for (const field of ['maxBodyBytes', 'bodyTimeoutMs', 'drainCap', 'drainTimeoutMs', 'trustProxy']) {
-    test(`assigning ${field} throws with the new form`, () => {
-      const message = `request.${field} was removed. Use request.limits = { ...request.limits, ${field}: value }`
-      const request = create()
-      expect(() => { Reflect.set(request, field, 1) }).toThrow(new TypeError(message))
-      expect(() => request.extend({ [field]: 1 })).toThrow(new TypeError(message))
-      expect(request.limits).toBeUndefined()
-      expect(Reflect.get(request, field)).toBeUndefined()
-      expect(Object.keys(request)).not.toContain(field)
-    })
-  }
-
-  test('subclasses and classes compiled by mixins throw too, and accept request.limits', () => {
-    const classes = new ClassRegistry()
-    classes.register(Mixin.into(AsterRequest).add({ hello: () => 'hi' }), 'test')
-    for (const RequestClass of [class extends AsterRequest {}, classes.get(AsterRequest)]) {
-      const request = create(RequestClass)
-      expect(() => Object.assign(request, { trustProxy: true })).toThrow('request.trustProxy was removed')
-      request.limits = { ...request.limits, trustProxy: true }
-      expect(request.limits).toEqual({ trustProxy: true })
-    }
-  })
 })
 
 describe('AsterRequest precedence', () => {

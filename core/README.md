@@ -189,7 +189,7 @@ resets that budget. For hundreds of routes, register them in one `.group({ baseP
 
 ## Coming from 2.x
 
-`app.method()` and `app.router()` are gone: they throw an error that shows the replacement. The [migration guide](https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md) lists every change with code before and after.
+`app.method()` and `app.router()` were removed. The [migration guide](https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md) lists every change with code before and after.
 
 ```ts
 // 2.x

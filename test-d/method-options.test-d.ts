@@ -77,7 +77,7 @@ describe('new Method({ ..., handler })', () => {
     new Method({ handler: () => {} })
     // @ts-expect-error - unknown verb
     new Method({ type: 'trace' })
-    // @ts-expect-error - renamed to `type`
+    // @ts-expect-error - unknown option
     new Method({ methods: ['get'] })
     // @ts-expect-error - `missing` is in no middleware
     new Method({ use: auth, handler: ({ missing, response }) => response.success({ missing }) })
