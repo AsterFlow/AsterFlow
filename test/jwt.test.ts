@@ -80,34 +80,35 @@ describe('JWT sign/verify', () => {
     expect((await new JWT({ publicKey: jwk, algorithm: 'ES256' }).verify(token, { currentDate: at(1300819000) })).payload.iss).toBe('joe')
   })
 
-  test('jose errors map to the internal codes', async () => {
+  test('jose errors fold into TOKEN_INVALID, except expiry', async () => {
     const jwt = new JWT({ secret: SECRET, verify: { currentDate: at(NOW) } })
     const [h, p] = (await forge({}, { exp: NOW + 60 })).split('.')
-    expect(await code(jwt.verify(`${h}.${p}.${'A'.repeat(43)}`))).toBe('SIGNATURE_INVALID')
-    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60 }, 'x'.repeat(40))))).toBe('SIGNATURE_INVALID')
-    expect(await code(jwt.verify('a.b'))).toBe('TOKEN_MALFORMED')
-    expect(await code(jwt.verify('x'.repeat(9000)))).toBe('TOKEN_MALFORMED')
-    expect(await code(jwt.verify(1 as never))).toBe('TOKEN_MALFORMED')
-    expect(await code(jwt.verify(new UnsecuredJWT({ exp: NOW + 60 }).encode()))).toBe('ALG_NOT_ALLOWED')
+    expect(await code(jwt.verify(`${h}.${p}.${'A'.repeat(43)}`))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60 }, 'x'.repeat(40))))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify('a.b'))).toBe('TOKEN_INVALID')
+    expect(await jwt.verify(await forge({}, {})).catch((error: { cause: { code: string } }) => error.cause.code)).toBe('ERR_JWT_CLAIM_VALIDATION_FAILED')
+    expect(await code(jwt.verify('x'.repeat(9000)))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(1 as never))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(new UnsecuredJWT({ exp: NOW + 60 }).encode()))).toBe('TOKEN_INVALID')
     expect(await code(jwt.verify(await forge({}, { exp: NOW - 1 })))).toBe('TOKEN_EXPIRED')
-    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, nbf: NOW + 30 })))).toBe('TOKEN_NOT_YET_VALID')
-    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, iat: NOW - 100 }), { maxAge: 10 }))).toBe('TOKEN_TOO_OLD')
-    expect(await code(jwt.verify(await forge({}, {})))).toBe('CLAIM_MISSING')
-    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, iss: 'x' }), { issuer: 'y' }))).toBe('CLAIM_INVALID')
-    expect(await code(jwt.verify(await forge({ typ: 'JWT' }, { exp: NOW + 60 }), { typ: 'at+jwt' }))).toBe('TYP_INVALID')
+    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, nbf: NOW + 30 })))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, iat: NOW - 100 }), { maxAge: 10 }))).toBe('TOKEN_EXPIRED')
+    expect(await code(jwt.verify(await forge({}, {})))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60, iss: 'x' }), { issuer: 'y' }))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({ typ: 'JWT' }, { exp: NOW + 60 }), { typ: 'at+jwt' }))).toBe('TOKEN_INVALID')
     expect((await jwt.verify(await forge({ typ: 'application/AT+JWT' }, { exp: NOW + 60 }), { typ: 'at+jwt' })).header.typ).toBe('application/AT+JWT')
-    expect(await code(jwt.verify(forgeRaw({ crit: ['ext'], ext: 1 }, { exp: NOW + 60 })))).toBe('CRIT_UNSUPPORTED')
+    expect(await code(jwt.verify(forgeRaw({ crit: ['ext'], ext: 1 }, { exp: NOW + 60 })))).toBe('TOKEN_INVALID')
     expect((await jwt.verify(forgeRaw({ crit: ['ext'], ext: 1 }, { exp: NOW + 60 }), { crit: { ext: true } })).header.ext).toBe(1)
-    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60 }), { algorithms: ['HS512'] }))).toBe('ALG_NOT_ALLOWED')
+    expect(await code(jwt.verify(await forge({}, { exp: NOW + 60 }), { algorithms: ['HS512'] }))).toBe('TOKEN_INVALID')
   })
 
   test('audience: strict by default (RFC 8725 §3.9)', async () => {
     const jwt = new JWT({ secret: SECRET, verify: { currentDate: at(NOW) } })
     const token = await forge({}, { exp: NOW + 60, aud: 'other' })
-    expect(await code(jwt.verify(token))).toBe('CLAIM_INVALID')
+    expect(await code(jwt.verify(token))).toBe('TOKEN_INVALID')
     expect((await jwt.verify(token, { strictAudience: false })).payload.aud).toBe('other')
     expect((await jwt.verify(token, { audience: 'other' })).payload.aud).toBe('other')
-    expect(await code(jwt.verify(token, { audience: 'mine' }))).toBe('CLAIM_INVALID')
+    expect(await code(jwt.verify(token, { audience: 'mine' }))).toBe('TOKEN_INVALID')
   })
 
   test('sign refuses tokens verify() would reject', async () => {
@@ -128,10 +129,10 @@ describe('JWT sign/verify', () => {
   test('isRevoked, decode and instance sharing', async () => {
     const jwt = new JWT({ secret: SECRET, verify: { requiredClaims: [] } })
     const token = await jwt.sign({ jti: 'j' })
-    expect(await code(jwt.verify(token, { isRevoked: (payload) => payload.jti === 'j' }))).toBe('TOKEN_REVOKED')
+    expect(await code(jwt.verify(token, { isRevoked: (payload) => payload.jti === 'j' }))).toBe('TOKEN_INVALID')
     expect((await jwt.verify(token, { isRevoked: async () => false })).payload.jti).toBe('j')
     expect(JWT.decode(token).payload.jti).toBe('j')
-    expect(await code(() => JWT.decode('a.b'))).toBe('TOKEN_MALFORMED')
+    expect(await code(() => JWT.decode('a.b'))).toBe('TOKEN_INVALID')
 
     const context = { secret: SECRET }
     expect(JWT.for(context)).toBe(JWT.for(context))
@@ -143,9 +144,9 @@ describe('JWT sign/verify', () => {
     expect(await code(new JWT({ publicKey: pair.publicKey }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ publicKey: 'not a pem', algorithm: 'ES256' }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ publicKey: pair.privateKey, algorithm: 'EdDSA' }).ready())).toBe('KEY_INVALID')
-    expect(await code(new JWT({ secret: 'short' }).ready())).toBe('KEY_TOO_SHORT')
-    expect(await code(new JWT({ secret: SECRET, algorithm: 'HS384' }).ready())).toBe('KEY_TOO_SHORT')
-    expect(await code(new JWT({ secret: SECRET, algorithm: 'RS256' }).ready())).toBe('KEY_ALG_MISMATCH')
+    expect(await code(new JWT({ secret: 'short' }).ready())).toBe('KEY_INVALID')
+    expect(await code(new JWT({ secret: SECRET, algorithm: 'HS384' }).ready())).toBe('KEY_INVALID')
+    expect(await code(new JWT({ secret: SECRET, algorithm: 'RS256' }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ publicKey: pair.publicKey, algorithm: 'EdDSA' }).sign({}))).toBe('SIGNING_KEY_MISSING')
     expect(await code(new JWT().sign({}))).toBe('SIGNING_KEY_MISSING')
 
@@ -161,8 +162,8 @@ describe('JWT sign/verify', () => {
     const pair = await generateKeyPair('RS256', { extractable: true })
     const spki = await exportSPKI(pair.publicKey)
     const jwt = new JWT({ publicKey: spki, algorithm: 'RS256' })
-    expect(await code(jwt.verify(await forge({}, { exp: 2 ** 40 }, spki)))).toBe('ALG_NOT_ALLOWED')
-    expect(await code(jwt.verify(await forge({}, { exp: 2 ** 40 }, spki), { algorithms: ['HS256'] }))).toBe('KEY_NOT_FOUND')
+    expect(await code(jwt.verify(await forge({}, { exp: 2 ** 40 }, spki)))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({}, { exp: 2 ** 40 }, spki), { algorithms: ['HS256'] }))).toBe('TOKEN_INVALID')
   })
 })
 
@@ -174,20 +175,20 @@ describe('JWKS', () => {
     return { jwk, signer }
   }
 
-  test('local set: by kid, private and oct entries ignored', async () => {
+  test('local set: by kid, oct entries ignored', async () => {
     const a = await issuer('a')
     const b = await issuer('b')
     const jwt = new JWT({ jwks: { keys: [a.jwk, b.jwk, { kty: 'oct', k: 'c2VjcmV0', kid: 'h' }] } })
     expect((await jwt.verify(await b.signer.sign({ sub: 'b' }))).payload.sub).toBe('b')
-    expect(await code(jwt.verify(await (await issuer('c')).signer.sign({})))).toBe('KEY_NOT_FOUND')
-    expect(await code(jwt.verify(await forge({ kid: 'h' }, { exp: 2 ** 40 }, 'secret')))).toBe('ALG_NOT_ALLOWED')
+    expect(await code(jwt.verify(await (await issuer('c')).signer.sign({})))).toBe('TOKEN_INVALID')
+    expect(await code(jwt.verify(await forge({ kid: 'h' }, { exp: 2 ** 40 }, 'secret')))).toBe('TOKEN_INVALID')
   })
 
   test('a token never brings its own key: jwk and jku headers are ignored (CVE-2018-0114)', async () => {
     const legit = await issuer('legit')
     const evil = await issuer('evil')
     const token = await evil.signer.sign({}, { kid: 'legit', header: { jwk: evil.jwk, jku: 'https://evil.test/jwks' } })
-    expect(await code(new JWT({ jwks: { keys: [legit.jwk] } }).verify(token))).toBe('SIGNATURE_INVALID')
+    expect(await code(new JWT({ jwks: { keys: [legit.jwk] } }).verify(token))).toBe('TOKEN_INVALID')
   })
 
   test('remote set through jose, and an outage answers JWKS_UNAVAILABLE', async () => {
@@ -241,9 +242,9 @@ describe('JWTError', () => {
   test('status and public code maps', () => {
     const codes = Object.values(JWTErrorCodes) as JWTErrorCode[]
     expect(Object.keys(JWTError.STATUS).sort()).toEqual([...codes].sort())
-    expect(Object.keys(JWTError.PUBLIC).sort()).toEqual([...codes].sort())
+    expect(new JWTError('x', 'PAYLOAD_INVALID').publicCode).toBe('INTERNAL')
     expect(new JWTError('x', 'TOKEN_EXPIRED').publicCode).toBe('TOKEN_EXPIRED')
-    expect(new JWTError('x', 'SIGNATURE_INVALID').publicCode).toBe('TOKEN_INVALID')
+    expect(new JWTError('x', 'TOKEN_INVALID').publicCode).toBe('TOKEN_INVALID')
     expect(new JWTError('x', 'KEY_INVALID').status).toBe(500)
     expect(new JWTError('x', 'KEY_INVALID').name).toBe('JWTError')
     const cause = new Error('boom')

@@ -1,16 +1,15 @@
+import { createPublicKey, KeyObject } from 'node:crypto'
 import {
   createLocalJWKSet,
   createRemoteJWKSet,
   decodeJwt,
   decodeProtectedHeader,
   errors,
-  exportJWK,
   importJWK,
   importPKCS8,
   importSPKI,
   jwtVerify,
   SignJWT,
-  type CryptoKey,
   type JWK,
   type JWTVerifyGetKey
 } from 'jose'
@@ -25,18 +24,11 @@ import type {
   JWTSignOptions,
   JWTVerifyOptions
 } from '../types/jwt'
-import type { JWTErrorCode } from '../types/error'
 import type { JWTVerifyResult, KeyRing } from '../types/verify'
 import { JWTError } from './JWTError'
 import { JWTErrorCodes } from './JWTErrorCodes'
 
 const C = JWTErrorCodes
-const HMAC = new Set<string>(['HS256', 'HS384', 'HS512'])
-const ASYMMETRIC: readonly JWTAlgorithmName[] = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA', 'Ed25519']
-/** RFC 7518 §3.2: an HMAC key must be at least as long as the hash output. */
-const MIN_SECRET: Record<string, number> = { HS256: 32, HS384: 48, HS512: 64 }
-/** JWK members that only a private or symmetric key has. */
-const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'] as const
 
 /**
  * Signs and verifies compact JWS with `jose`. Construction is synchronous; the keys
@@ -44,6 +36,8 @@ const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'] as const
  */
 export class JWT<Payload extends object = JWTRegisteredPayload> {
   static readonly DEFAULT_MAX_TOKEN_LENGTH = 8192
+  /** JWS algorithms `jose` signs and verifies here (RFC 7518, RFC 8037, RFC 9864); `none` is never accepted. */
+  static readonly ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA', 'Ed25519'] as const
   static readonly #instances = new WeakMap<object, JWT>()
 
   readonly #options: JWTOptions
@@ -60,7 +54,7 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
         ? jwks
         : typeof jwks === 'string' || jwks instanceof URL
           ? createRemoteJWKSet(new URL(jwks), jwksOptions)
-          : createLocalJWKSet({ keys: jwks.keys.map(JWT.#publicJWK).filter((key): key is JWK => key !== undefined) })
+          : createLocalJWKSet(jwks)
   }
 
   /** One instance per object (plugin context): `app.jwt`, `app.plugin(jwtPlugin).jwt` and the guard share it. */
@@ -75,7 +69,7 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
     try {
       return { header: decodeProtectedHeader(token) as JWTHeaderParameters, payload: decodeJwt(token) as P }
     } catch (cause) {
-      throw new JWTError('The token is malformed', C.TOKEN_MALFORMED, { cause })
+      throw new JWTError('The token is malformed', C.TOKEN_INVALID, { cause })
     }
   }
 
@@ -98,23 +92,14 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
 
   async sign(payload: Payload, options: JWTSignOptions = {}): Promise<string> {
     const ring = await this.#keyRing()
-    const key = ring.signer === undefined ? undefined : HMAC.has(ring.signer) ? ring.secret : ring.privateKey
+    const key = ring.signer === undefined ? undefined : hmac(ring.signer) ? ring.secret : ring.privateKey
     if (!key) throw new JWTError('No signing key is configured', C.SIGNING_KEY_MISSING)
-    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
-      throw new JWTError('The payload must be a plain object', C.PAYLOAD_INVALID)
-    }
-
     const opts = { ...this.#options.sign, ...options }
-    const claims: JWTPayload = { ...payload as JWTPayload }
-    if (opts.issuer !== undefined) claims.iss = opts.issuer
-    if (opts.audience !== undefined) claims.aud = opts.audience
-    if (opts.subject !== undefined) claims.sub = opts.subject
-    if (opts.jwtId !== undefined) claims.jti = opts.jwtId === true ? crypto.randomUUID() : opts.jwtId
-    JWT.#assertTypes(claims)
+    const { iss = opts.issuer, aud = opts.audience, sub = opts.subject, jti = opts.jwtId === true ? crypto.randomUUID() : opts.jwtId, exp, nbf, iat, ...rest } = payload as JWTPayload
 
     // Same rule as `verify()` on this instance: a token it would always reject is never issued.
-    const set = (claim: string) => claims[claim] !== undefined || (claim === 'exp' && opts.expiresIn !== undefined) || (claim === 'nbf' && opts.notBefore !== undefined) || claim === 'iat'
-    const missing = (this.#options.verify?.requiredClaims ?? ['exp']).find((claim) => !set(claim))
+    const claims: Record<string, unknown> = { ...rest, iss, aud, sub, jti, exp: exp ?? opts.expiresIn, nbf: nbf ?? opts.notBefore, iat: true }
+    const missing = (this.#options.verify?.requiredClaims ?? ['exp']).find((claim) => claims[claim] === undefined)
     if (missing !== undefined) {
       throw new JWTError(
         missing === 'exp'
@@ -124,14 +109,18 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
       )
     }
 
-    const kid = opts.kid
     try {
-      // Relative durations and registered times are computed by jose.
-      const jwt = new SignJWT(claims)
-        .setProtectedHeader({ ...opts.header, alg: ring.signer!, typ: opts.typ ?? 'JWT', ...(kid === undefined ? {} : { kid }) })
-      if (claims.iat === undefined) jwt.setIssuedAt()
-      if (opts.expiresIn !== undefined) jwt.setExpirationTime(JWT.#relative(opts.expiresIn))
-      if (opts.notBefore !== undefined) jwt.setNotBefore(JWT.#relative(opts.notBefore))
+      // The setters check the registered claim types; durations and times are computed by jose.
+      const jwt = new SignJWT(rest).setProtectedHeader({ ...opts.header, alg: ring.signer!, typ: opts.typ ?? 'JWT', ...(opts.kid === undefined ? {} : { kid: opts.kid }) })
+      if (iss !== undefined) jwt.setIssuer(iss)
+      if (aud !== undefined) jwt.setAudience(aud as string | string[])
+      if (sub !== undefined) jwt.setSubject(sub)
+      if (jti !== undefined) jwt.setJti(jti)
+      jwt.setIssuedAt(iat as number | undefined)
+      const expires = exp ?? relative(opts.expiresIn)
+      if (expires !== undefined) jwt.setExpirationTime(expires as number | string)
+      const before = nbf ?? relative(opts.notBefore)
+      if (before !== undefined) jwt.setNotBefore(before as number | string)
       return await jwt.sign(key)
     } catch (cause) {
       throw new JWTError('The payload could not be signed', C.PAYLOAD_INVALID, { cause })
@@ -141,8 +130,8 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
   /** Verifies signature, header and claims with `jose`; throws `JWTError` with the exact reason. */
   async verify(token: string, options?: JWTVerifyOptions): Promise<JWTVerifyResult<Payload>> {
     const opts = options === undefined ? this.#options.verify ?? {} : { ...this.#options.verify, ...options }
-    if (typeof token !== 'string') throw new JWTError('The token must be a string', C.TOKEN_MALFORMED)
-    if (token.length > (opts.maxTokenLength ?? JWT.DEFAULT_MAX_TOKEN_LENGTH)) throw new JWTError('The token is too long', C.TOKEN_MALFORMED)
+    if (typeof token !== 'string') throw new JWTError('The token must be a string', C.TOKEN_INVALID)
+    if (token.length > (opts.maxTokenLength ?? JWT.DEFAULT_MAX_TOKEN_LENGTH)) throw new JWTError('The token is too long', C.TOKEN_INVALID)
 
     const ring = await this.#keyRing()
     const now = opts.currentDate?.()
@@ -170,22 +159,22 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
     const header = result.protectedHeader as JWTHeaderParameters
     // RFC 8725 §3.9: without a configured audience, a token issued for another service is refused.
     if (opts.audience === undefined && opts.strictAudience !== false && payload.aud !== undefined) {
-      throw new JWTError('The token has an audience and none is configured', C.CLAIM_INVALID)
+      throw new JWTError('The token has an audience and none is configured', C.TOKEN_INVALID)
     }
-    if (opts.isRevoked && await opts.isRevoked(payload, header)) throw new JWTError('The token was revoked', C.TOKEN_REVOKED)
+    if (opts.isRevoked && await opts.isRevoked(payload, header)) throw new JWTError('The token was revoked', C.TOKEN_INVALID)
     return { payload: payload as Payload, header }
   }
 
   /** HMAC with the secret, otherwise the static public key, otherwise the JWKS (HMAC never comes from the JWKS). */
   #getKey(ring: KeyRing): JWTVerifyGetKey {
     return (header, token) => {
-      if (HMAC.has(header.alg ?? '')) {
-        if (!ring.secret) throw new JWTError('No key matches the token', C.KEY_NOT_FOUND)
+      if (hmac(header.alg ?? '')) {
+        if (!ring.secret) throw new JWTError('No key matches the token', C.TOKEN_INVALID)
         return ring.secret
       }
       if (ring.publicKey && (!this.#jwks || header.kid === undefined || header.kid === ring.kid)) return ring.publicKey
       if (this.#jwks) return this.#jwks(header, token)
-      throw new JWTError('No key matches the token', C.KEY_NOT_FOUND)
+      throw new JWTError('No key matches the token', C.TOKEN_INVALID)
     }
   }
 
@@ -196,127 +185,69 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
   /** Imports the keys once and derives the signing algorithm and the allowlist. */
   async #loadKeys(): Promise<KeyRing> {
     const { secret, privateKey, publicKey, algorithm, verify, sign } = this.#options
-    const hmac = algorithm !== undefined && HMAC.has(algorithm)
-    if (secret !== undefined && algorithm !== undefined && !hmac && privateKey === undefined && publicKey === undefined) {
-      throw new JWTError(`A secret cannot be used with ${algorithm}`, C.KEY_ALG_MISMATCH)
-    }
     const ring: KeyRing = { algorithms: [], kid: sign?.kid }
-
     if (secret !== undefined) {
       // Next to a key pair with another `algorithm`, the secret only verifies HS256 tokens.
-      const alg = hmac ? algorithm : 'HS256'
+      const alg = algorithm !== undefined && hmac(algorithm) ? algorithm : 'HS256'
       const bytes = typeof secret === 'string' ? new TextEncoder().encode(secret) : secret.slice()
-      if (bytes.byteLength < MIN_SECRET[alg]!) throw new JWTError(`${alg} needs a secret of at least ${MIN_SECRET[alg]} bytes`, C.KEY_TOO_SHORT)
+      // RFC 7518 §3.2 (jose does not check it): the key is at least as long as the hash output.
+      if (bytes.byteLength * 8 < Number(alg.slice(2))) throw new JWTError(`${alg} needs a secret of at least ${Number(alg.slice(2)) / 8} bytes`, C.KEY_INVALID)
       ring.secret = bytes
-      if (algorithm === undefined || hmac) ring.signer = alg
+      if (algorithm === undefined || algorithm === alg) ring.signer = alg
       ring.algorithms.push(alg)
     }
     if (privateKey !== undefined || publicKey !== undefined) {
-      const alg = algorithm ?? JWT.#jwkAlgorithm(privateKey ?? publicKey!)
+      const input = privateKey ?? publicKey!
+      const alg = algorithm ?? (typeof input === 'string' || input instanceof CryptoKey ? undefined : (input as JWK).alg as JWTAlgorithmName | undefined)
       if (alg === undefined) throw new JWTError('Set `algorithm` to use privateKey/publicKey', C.KEY_INVALID)
-      if (HMAC.has(alg)) throw new JWTError(`${alg} needs a secret, not a key pair`, C.KEY_ALG_MISMATCH)
       try {
         if (privateKey !== undefined) {
-          const key = await JWT.#import(privateKey, alg, true)
-          ring.privateKey ??= key
+          ring.privateKey = await JWT.#import(privateKey, alg, 'private')
           ring.signer ??= alg
-          if (publicKey === undefined) ring.publicKey = await JWT.#publicOf(key, privateKey, alg)
+          // Public half, so `privateKey` alone also verifies (a non-extractable `CryptoKey` only signs).
+          if (publicKey === undefined && ring.privateKey.extractable) {
+            ring.publicKey = await importSPKI(createPublicKey(KeyObject.from(ring.privateKey)).export({ type: 'spki', format: 'pem' }) as string, alg)
+          }
         }
-        if (publicKey !== undefined) ring.publicKey = await JWT.#import(publicKey, alg, false)
+        if (publicKey !== undefined) ring.publicKey = await JWT.#import(publicKey, alg, 'public')
       } catch (cause) {
-        if (cause instanceof JWTError) throw cause
-        throw new JWTError(`The key is not a valid ${alg} key`, C.KEY_INVALID, { cause })
+        throw cause instanceof JWTError ? cause : new JWTError(`The key is not a valid ${alg} key`, C.KEY_INVALID, { cause })
       }
       ring.algorithms.push(alg)
     }
-    if (algorithm !== undefined && ring.signer !== undefined && ring.signer !== algorithm) {
-      throw new JWTError(`No signing key is bound to ${algorithm}`, C.KEY_ALG_MISMATCH)
-    }
-    if (this.#jwks) for (const alg of ASYMMETRIC) if (!ring.algorithms.includes(alg)) ring.algorithms.push(alg)
+    if (algorithm !== undefined && !ring.algorithms.includes(algorithm)) throw new JWTError(`No key is bound to ${algorithm}`, C.KEY_INVALID)
+    if (this.#jwks) for (const alg of JWT.ALGORITHMS) if (!hmac(alg) && !ring.algorithms.includes(alg)) ring.algorithms.push(alg)
     if (verify?.algorithms) ring.algorithms = [...verify.algorithms]
     return ring
   }
 
-  /** PEM (PKCS8 / SPKI), JWK or `CryptoKey`. */
-  static async #import(input: JWTKeyInput, alg: JWTAlgorithmName, isPrivate: boolean): Promise<CryptoKey> {
-    if (typeof input === 'string') {
-      return isPrivate ? importPKCS8(input, alg, { extractable: true }) : importSPKI(input, alg)
-    }
-    if (JWT.#isCryptoKey(input)) {
-      if (input.type !== (isPrivate ? 'private' : 'public')) throw new JWTError(`Expected a ${isPrivate ? 'private' : 'public'} key`, C.KEY_INVALID)
-      return input
-    }
-    if (!isPrivate && JWT.#publicJWK(input) === undefined) throw new JWTError('A public key must not carry private members', C.KEY_INVALID)
-    const key = await importJWK({ ...input, ext: true }, alg)
-    if (key instanceof Uint8Array) throw new JWTError('Expected an asymmetric key', C.KEY_INVALID)
+  /** PEM (PKCS8 / SPKI), JWK or `CryptoKey`, which must be of the expected `type`. */
+  static async #import(input: JWTKeyInput, alg: JWTAlgorithmName, type: 'private' | 'public'): Promise<CryptoKey> {
+    const key = typeof input === 'string'
+      ? await (type === 'private' ? importPKCS8(input, alg, { extractable: true }) : importSPKI(input, alg))
+      : input instanceof CryptoKey ? input : await importJWK({ ...input, ext: true }, alg)
+    if (!(key instanceof CryptoKey) || key.type !== type) throw new JWTError(`Expected a ${type} key`, C.KEY_INVALID)
     return key
   }
 
-  /** Public half of a private key, so `privateKey` alone also verifies. */
-  static async #publicOf(key: CryptoKey, input: JWTKeyInput, alg: JWTAlgorithmName): Promise<CryptoKey | undefined> {
-    const jwk = typeof input === 'object' && !JWT.#isCryptoKey(input) ? input : key.extractable ? await exportJWK(key) : undefined
-    if (!jwk) return undefined
-    const pub = { ...jwk }
-    for (const member of PRIVATE_MEMBERS) delete pub[member]
-    delete pub.key_ops
-    return await importJWK(pub, alg) as CryptoKey
-  }
-
-  /** JWKS entries keep only public keys: `oct` and anything with a private member are dropped. */
-  static #publicJWK(jwk: JWK): JWK | undefined {
-    if (jwk.kty === 'oct' || PRIVATE_MEMBERS.some((member) => jwk[member] !== undefined)) return undefined
-    return jwk
-  }
-
-  static #isCryptoKey(input: unknown): input is CryptoKey {
-    return typeof input === 'object' && input !== null && 'algorithm' in input && 'type' in input && 'usages' in input
-  }
-
-  static #jwkAlgorithm(input: JWTKeyInput): JWTAlgorithmName | undefined {
-    if (typeof input !== 'object' || JWT.#isCryptoKey(input)) return undefined
-    return input.alg as JWTAlgorithmName | undefined
-  }
-
-  /** Seconds from now (`900`) or a jose duration (`'15m'`, `'1 hour'`, `'7 days'`). */
-  static #relative(input: JWTDurationInput): string {
-    if (typeof input === 'number') {
-      if (!Number.isFinite(input) || input < 0) throw new JWTError(`Invalid duration: ${input}`, C.PAYLOAD_INVALID)
-      return `${input}s`
-    }
-    return input
-  }
-
-  /** A signed `exp: 'soon'` would only fail in `verify()`, in production: it fails here. */
-  static #assertTypes(claims: JWTPayload): void {
-    const numeric = ['exp', 'nbf', 'iat'].every((claim) => claims[claim] === undefined || (typeof claims[claim] === 'number' && Number.isFinite(claims[claim])))
-    const strings = ['iss', 'sub', 'jti'].every((claim) => claims[claim] === undefined || typeof claims[claim] === 'string')
-    const aud = claims.aud === undefined || typeof claims.aud === 'string' || (Array.isArray(claims.aud) && claims.aud.every((value) => typeof value === 'string'))
-    if (!numeric || !strings || !aud) throw new JWTError('The payload has a registered claim of the wrong type', C.PAYLOAD_INVALID)
-  }
-
-  /** `jose` error -> `JWTError` with the exact internal code. */
+  /** `jose` error -> `JWTError`: only expiry and an unreachable JWKS stand out, the rest is `TOKEN_INVALID` (the jose error is the `cause`). */
   static #map(error: unknown): JWTError {
     if (error instanceof JWTError) return error
-    let code: JWTErrorCode = C.INTERNAL
-    if (error instanceof errors.JWTExpired) code = error.claim === 'iat' ? C.TOKEN_TOO_OLD : C.TOKEN_EXPIRED
-    else if (error instanceof errors.JWTClaimValidationFailed) {
-      code = error.claim === 'typ'
-        ? C.TYP_INVALID
-        : error.reason === 'missing'
-          ? C.CLAIM_MISSING
-          : error.claim === 'nbf'
-            ? C.TOKEN_NOT_YET_VALID
-            : error.claim === 'iat' && error.reason === 'check_failed' ? C.TOKEN_TOO_OLD : C.CLAIM_INVALID
-    } else if (error instanceof errors.JWSSignatureVerificationFailed) code = C.SIGNATURE_INVALID
-    else if (error instanceof errors.JOSEAlgNotAllowed) code = C.ALG_NOT_ALLOWED
-    else if (error instanceof errors.JWKSNoMatchingKey) code = C.KEY_NOT_FOUND
-    else if (error instanceof errors.JWKSMultipleMatchingKeys) code = C.JWKS_MULTIPLE_KEYS
-    else if (error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) code = C.JWKS_UNAVAILABLE
-    else if (error instanceof errors.JOSENotSupported) code = /Extension/.test(error.message) ? C.CRIT_UNSUPPORTED : C.ALG_UNSUPPORTED
-    else if (error instanceof errors.JWSInvalid || error instanceof errors.JWTInvalid) code = C.TOKEN_MALFORMED
-    // A remote JWKS that answers with a bad status or cannot be reached (network error).
-    else if (error instanceof errors.JOSEError) code = /JSON Web Key Set/.test(error.message) ? C.JWKS_UNAVAILABLE : C.TOKEN_MALFORMED
-    else if (error instanceof TypeError || (error as { name?: string })?.name === 'AbortError') code = C.JWKS_UNAVAILABLE
+    // A remote JWKS that times out, answers with a bad status or a bad set, or cannot be reached (fetch `TypeError`/`AbortError`).
+    const code = !(error instanceof errors.JOSEError)
+      ? C.JWKS_UNAVAILABLE
+      : error.code === 'ERR_JWT_EXPIRED'
+        ? C.TOKEN_EXPIRED
+        : error.code === 'ERR_JWKS_TIMEOUT' || error.code === 'ERR_JWKS_INVALID' || (error.code === 'ERR_JOSE_GENERIC' && /JSON Web Key Set/.test(error.message)) ? C.JWKS_UNAVAILABLE : C.TOKEN_INVALID
     return new JWTError(error instanceof Error ? error.message : 'Verification failed', code, { cause: error })
   }
+}
+
+function hmac(alg: string): boolean {
+  return alg.startsWith('HS')
+}
+
+/** Seconds from now (`900`) or a jose duration (`'15m'`, `'1 hour'`, `'7 days'`). */
+function relative(input: JWTDurationInput | undefined): string | undefined {
+  return typeof input === 'number' ? `${input}s` : input
 }

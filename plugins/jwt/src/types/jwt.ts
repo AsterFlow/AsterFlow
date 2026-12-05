@@ -20,13 +20,8 @@ export interface JWTPayload {
   [claim: string]: unknown
 }
 
-/** Supported JWS algorithms (RFC 7518 + RFC 8037 + RFC 9864). `none` is never accepted. */
-export type JWTAlgorithmName =
-  | 'HS256' | 'HS384' | 'HS512'
-  | 'RS256' | 'RS384' | 'RS512'
-  | 'PS256' | 'PS384' | 'PS512'
-  | 'ES256' | 'ES384' | 'ES512'
-  | 'EdDSA' | 'Ed25519'
+/** Supported JWS algorithms (`JWT.ALGORITHMS`). `none` is never accepted. */
+export type JWTAlgorithmName = typeof JWT.ALGORITHMS[number]
 
 /** JOSE header (RFC 7515 §4.1). */
 export interface JWTHeaderParameters {
@@ -91,7 +86,7 @@ export interface JWTVerifyOptions {
   issuer?: string | readonly string[]
   audience?: string | readonly string[]
   /**
-   * Without a configured `audience`, rejects (`CLAIM_INVALID`) tokens that carry
+   * Without a configured `audience`, rejects (`TOKEN_INVALID`) tokens that carry
    * `aud` (RFC 7519 §4.1.3): a token issued for another service is not accepted
    * here (RFC 8725 §3.9). Default `true`; `false` only for legacy issuers.
    */
@@ -111,7 +106,7 @@ export interface JWTVerifyOptions {
   maxTokenLength?: number
   /** Injectable clock (tests). */
   currentDate?: () => Date
-  /** Revocation: `true` rejects the token (`TOKEN_REVOKED`). */
+  /** Revocation: `true` rejects the token (`TOKEN_INVALID`). */
   isRevoked?(payload: JWTPayload, header: JWTHeaderParameters): boolean | Promise<boolean>
 }
 

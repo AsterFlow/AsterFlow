@@ -17,59 +17,16 @@ export class JWTError extends Error {
   /** HTTP status per code. */
   static readonly STATUS: Readonly<Record<JWTErrorCode, number>> = {
     [C.TOKEN_MISSING]: 401,
-    [C.TOKEN_MALFORMED]: 401,
-    [C.ALG_NOT_ALLOWED]: 401,
-    [C.ALG_UNSUPPORTED]: 401,
-    [C.SIGNATURE_INVALID]: 401,
+    [C.TOKEN_INVALID]: 401,
     [C.TOKEN_EXPIRED]: 401,
-    [C.TOKEN_NOT_YET_VALID]: 401,
-    [C.TOKEN_TOO_OLD]: 401,
-    [C.CLAIM_MISSING]: 401,
-    [C.CLAIM_INVALID]: 401,
-    [C.TYP_INVALID]: 401,
-    [C.CRIT_UNSUPPORTED]: 401,
-    [C.TOKEN_REVOKED]: 401,
-    [C.KEY_NOT_FOUND]: 401,
-    [C.JWKS_MULTIPLE_KEYS]: 401,
     [C.JWKS_UNAVAILABLE]: 503,
     [C.INVALID_REQUEST]: 400,
     [C.INSUFFICIENT_SCOPE]: 403,
     [C.FORBIDDEN]: 403,
     [C.KEY_INVALID]: 500,
-    [C.KEY_TOO_SHORT]: 500,
-    [C.KEY_ALG_MISMATCH]: 500,
     [C.SIGNING_KEY_MISSING]: 500,
     [C.PAYLOAD_INVALID]: 500,
     [C.INTERNAL]: 500
-  }
-
-  /** Public code per internal code. */
-  static readonly PUBLIC: Readonly<Record<JWTErrorCode, JWTPublicCode>> = {
-    [C.TOKEN_MISSING]: 'TOKEN_MISSING',
-    [C.TOKEN_MALFORMED]: 'TOKEN_INVALID',
-    [C.ALG_NOT_ALLOWED]: 'TOKEN_INVALID',
-    [C.ALG_UNSUPPORTED]: 'TOKEN_INVALID',
-    [C.SIGNATURE_INVALID]: 'TOKEN_INVALID',
-    [C.TOKEN_EXPIRED]: 'TOKEN_EXPIRED',
-    [C.TOKEN_NOT_YET_VALID]: 'TOKEN_INVALID',
-    [C.TOKEN_TOO_OLD]: 'TOKEN_INVALID',
-    [C.CLAIM_MISSING]: 'TOKEN_INVALID',
-    [C.CLAIM_INVALID]: 'TOKEN_INVALID',
-    [C.TYP_INVALID]: 'TOKEN_INVALID',
-    [C.CRIT_UNSUPPORTED]: 'TOKEN_INVALID',
-    [C.TOKEN_REVOKED]: 'TOKEN_INVALID',
-    [C.KEY_NOT_FOUND]: 'TOKEN_INVALID',
-    [C.JWKS_MULTIPLE_KEYS]: 'TOKEN_INVALID',
-    [C.JWKS_UNAVAILABLE]: 'JWKS_UNAVAILABLE',
-    [C.INVALID_REQUEST]: 'INVALID_REQUEST',
-    [C.INSUFFICIENT_SCOPE]: 'INSUFFICIENT_SCOPE',
-    [C.FORBIDDEN]: 'FORBIDDEN',
-    [C.KEY_INVALID]: 'INTERNAL',
-    [C.KEY_TOO_SHORT]: 'INTERNAL',
-    [C.KEY_ALG_MISMATCH]: 'INTERNAL',
-    [C.SIGNING_KEY_MISSING]: 'INTERNAL',
-    [C.PAYLOAD_INVALID]: 'INTERNAL',
-    [C.INTERNAL]: 'INTERNAL'
   }
 
   /** Fixed messages of the HTTP body (and of `error_description`): without `"` or `\`. */
@@ -100,8 +57,9 @@ export class JWTError extends Error {
     return JWTError.STATUS[this.code]
   }
 
+  /** The code itself, except server-side failures (key, payload), which are all `INTERNAL`. */
   get publicCode(): JWTPublicCode {
-    return JWTError.PUBLIC[this.code]
+    return this.status === 500 ? 'INTERNAL' : this.code as JWTPublicCode
   }
 
   /** Status, public code and fixed message: what may go to the client. */

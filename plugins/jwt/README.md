@@ -41,10 +41,10 @@ export const token = await app.jwt.sign({ sub: 'user-1', scope: 'read:me' })
   - `exp` is required. `sign()` throws `PAYLOAD_INVALID` when a claim in `verify.requiredClaims` (default `['exp']`) is missing, so set `sign.expiresIn` or pass `expiresIn`; for tokens that never expire, set `verify: { requiredClaims: [] }`. Tokens longer than 8192 bytes are rejected before they are decoded.
   - A token that carries `aud` is rejected when no `verify.audience` is configured (RFC 7519 §4.1.3), so a token issued for another service is not replayed here. Set `verify.strictAudience: false` only for legacy issuers.
   - `sign()` refuses registered claims of the wrong type (`exp: 'soon'`, `aud: 5`) with `PAYLOAD_INVALID`, instead of producing a token that `verify()` would always reject.
-  - A wrong `algorithm` fails at boot: `{ secret, algorithm: 'RS256' }` or an `algorithm` that no signing key is bound to throws `KEY_ALG_MISMATCH`.
+  - A wrong `algorithm` fails at boot: `{ secret, algorithm: 'RS256' }` or an `algorithm` that no signing key is bound to throws `KEY_INVALID`, like a short secret or a key `jose` cannot import.
   - `zip`, nested JWTs, `b64: false` and unknown `crit` entries are refused, and `jku`/`x5u`/`jwk` are never followed.
 - **Claim validation**: `exp`, `nbf`, `iat`/`maxAge`, `iss`, `aud`, `sub`, `typ` (`at+jwt`), `requiredClaims`, `clockTolerance` and an `isRevoked` hook.
-- **JWKS (RFC 7517)**: a local `{ keys }` set or a remote URL, through `jose`'s `createLocalJWKSet` and `createRemoteJWKSet` (cache, cooldown and timeout are its `jwksOptions`). Only public signing keys are used: `oct` entries and any private member (`d`, `k`, `p`...) are dropped, and HMAC tokens never consult the JWKS. Any `jose` key resolver also works as `jwks`. Key rotation by `kid` goes through the JWKS.
+- **JWKS (RFC 7517)**: a local `{ keys }` set or a remote URL, through `jose`'s `createLocalJWKSet` and `createRemoteJWKSet` (cache, cooldown and timeout are its `jwksOptions`). `jose` only picks asymmetric keys by `kty`, so `oct` entries are never used, and HMAC tokens never consult the JWKS. Publish public keys only: a private entry fails verification. Any `jose` key resolver also works as `jwks`. Key rotation by `kid` goes through the JWKS.
 - **Route guard (RFC 6750)**: the token is read from `Authorization: Bearer` (or from a cookie if you enable one). Failures answer `401` with a `WWW-Authenticate: Bearer` challenge, `400` for `invalid_request` and `403` for `insufficient_scope`. If the JWKS endpoint is down, the answer is `503` with `Retry-After: 30`.
 - **Fails at boot**: a route with `.jwt()` on an app without `jwtPlugin` makes `listen()` reject (and throws when it is added after `listen()`), so a guard is never skipped. A bad key, or routes with `.jwt()` and no verification key (`secret`, `publicKey`, `privateKey` or `jwks`), make `listen()` reject with `KEY_INVALID` instead of answering 401 to every request.
 - **OpenAPI without boilerplate**: with `@asterflow/openapi` installed on the app, routes using `.jwt()` are documented with bearer security automatically; calling `.openapi()` is optional and only enriches the operation (covered by `test/openapi.test.ts`). A `.jwt({ optional: true })` route is documented with optional security (`[{ bearerAuth: [] }, {}]`). To change it for one route use `.openapi({ security: [] })` or `.openapi({ hide: true })`; to turn it off for the whole app pass `autoSecurity: false` to the openapi plugin.
@@ -122,7 +122,7 @@ try {
   const { payload, header } = await jwt.verify(token, { maxAge: '1h' })
   console.log(payload.sub, header.alg)
 } catch (error) {
-  if (error instanceof JWTError) console.log(error.code) // e.g. TOKEN_EXPIRED, SIGNATURE_INVALID, ALG_NOT_ALLOWED
+  if (error instanceof JWTError) console.log(error.code, error.cause) // e.g. TOKEN_INVALID with jose's JWSSignatureVerificationFailed as cause
 }
 ```
 

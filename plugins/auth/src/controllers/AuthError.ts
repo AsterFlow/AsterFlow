@@ -36,7 +36,7 @@ export class AuthError extends Error {
   /** Equivalent `JWTError` code (only UNAVAILABLE/CONFIG_INVALID/TOKEN_INVALID differ in name). */
   static readonly JWT_CODES: Readonly<Record<AuthErrorCode, JWTErrorCode>> = {
     [C.TOKEN_MISSING]: JWTErrorCodes.TOKEN_MISSING,
-    [C.TOKEN_INVALID]: JWTErrorCodes.TOKEN_MALFORMED,
+    [C.TOKEN_INVALID]: JWTErrorCodes.TOKEN_INVALID,
     [C.TOKEN_EXPIRED]: JWTErrorCodes.TOKEN_EXPIRED,
     [C.INVALID_REQUEST]: JWTErrorCodes.INVALID_REQUEST,
     [C.INSUFFICIENT_SCOPE]: JWTErrorCodes.INSUFFICIENT_SCOPE,

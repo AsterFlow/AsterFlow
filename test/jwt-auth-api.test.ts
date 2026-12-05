@@ -89,7 +89,7 @@ describe('JWTError.toPublic and toResponse challenge', () => {
     for (const code of Object.values(JWTErrorCodes) as JWTErrorCode[]) {
       const error = new JWTError('secret detail', code)
       const view = error.toPublic()
-      expect(view).toEqual({ status: JWTError.STATUS[code], publicCode: JWTError.PUBLIC[code], message: JWTError.MESSAGES[JWTError.PUBLIC[code]] })
+      expect(view).toEqual({ status: JWTError.STATUS[code], publicCode: error.publicCode, message: JWTError.MESSAGES[error.publicCode] })
       expect(JSON.stringify(view)).not.toContain('secret detail')
     }
   })

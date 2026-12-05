@@ -118,7 +118,7 @@ describe('AuthError thrown by a lookup keeps its code', () => {
 
 describe('strategies are checked by listen()', () => {
   test('a short or missing JWT secret fails the boot', async () => {
-    await expect(start(new BearerStrategy({ jwt: { secret: 'short' } }))).rejects.toMatchObject({ code: 'KEY_TOO_SHORT' })
+    await expect(start(new BearerStrategy({ jwt: { secret: 'short' } }))).rejects.toMatchObject({ code: 'KEY_INVALID' })
     await expect(start(new BearerStrategy({ jwt: { secret: undefined } }))).rejects.toMatchObject({ code: 'CONFIG_INVALID' })
   })
 
