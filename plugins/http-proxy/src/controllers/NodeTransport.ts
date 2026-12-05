@@ -66,7 +66,7 @@ export class NodeTransport {
       headers: Object.fromEntries(headers),
       body,
       signal,
-      // The proxy runs its own deadline (`UpstreamTimer`), which pauses while the client uploads.
+      // The proxy runs its own deadline (`deadline`), which pauses while the client uploads.
       headersTimeout: 0,
       bodyTimeout: 0
     })

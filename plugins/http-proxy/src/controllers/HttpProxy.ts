@@ -9,7 +9,7 @@ import { ForwardedHeaders } from './ForwardedHeaders'
 import { HopByHop } from './HopByHop'
 import { NodeTransport } from './NodeTransport'
 import { ProxyError, ProxyErrorCodes } from './ProxyError'
-import { UpstreamTimer } from './UpstreamTimer'
+import { deadline } from './deadline'
 
 /** Shared no-op (silent logger and ignored `cancel()` failures). */
 const NOOP = (): void => {}
@@ -294,9 +294,11 @@ export class HttpProxy {
       timedOut = true
       controller.abort(new ProxyError(504, ProxyErrorCodes.GATEWAY_TIMEOUT, 'Upstream timed out'))
     }
-    const headersTimer = new UpstreamTimer(this.options.timeout ?? 30_000, abortOnTimeout)
+    const headersTimer = deadline(this.options.timeout ?? 30_000, abortOnTimeout)
     headersTimer.start()
-    if (body instanceof ReadableStream) body = headersTimer.watch(body)
+    // The transports report a failed upload as their own connection error: keep the real one.
+    let uploadError: unknown
+    if (body instanceof ReadableStream) body = headersTimer.watch(body, (error) => { uploadError = error })
     const totalTimer = this.options.proxyTimeout ? setTimeout(abortOnTimeout, this.options.proxyTimeout) : undefined
     const onClientAbort = () => controller.abort(new ClientAbort())
     clientSignal.addEventListener('abort', onClientAbort, { once: true })
@@ -312,7 +314,7 @@ export class HttpProxy {
       upstream = await this.send({ url, method, headers, body, signal: controller.signal })
     } catch (failed) {
       finish()
-      const cause = headersTimer.uploadError ?? failed
+      const cause = uploadError ?? failed
       if (clientSignal.aborted) throw new ClientAbort()
       if (timedOut) throw new ProxyError(504, ProxyErrorCodes.GATEWAY_TIMEOUT, 'Upstream timed out', undefined, { cause })
       const failure = cause as FetchErrorCause & { code?: unknown }
