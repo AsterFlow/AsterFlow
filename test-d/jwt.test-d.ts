@@ -1,5 +1,5 @@
 import { AsterFlow } from 'asterflow'
-import { Method, RouteInspector, type RouteExtensions } from '@asterflow/router'
+import { Method, inspect, type RouteExtensions } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 import {
   AuthChallenge,
@@ -132,7 +132,7 @@ describe('jwt types', () => {
     expect(route).type.not.toHaveProperty('path')
     expect(route).type.not.toHaveProperty('getHandler')
     expect(route).type.not.toHaveProperty('mount')
-    expect(RouteInspector.inspect(route).extensions.jwt).type.toBe<JWTRouteOptions<object> | undefined>()
+    expect(inspect(route).extensions.jwt).type.toBe<JWTRouteOptions<object> | undefined>()
   })
 })
 

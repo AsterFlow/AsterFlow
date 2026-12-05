@@ -5,7 +5,7 @@ import type { AnyRouter } from '../types/router'
 import type { RouteEntry, RoutesContext, RoutesOptions } from '../types/routes'
 import { joinRoutePath, stripQuery, treePath } from '../utils/path'
 import { Match } from './Match'
-import { RouteInspector } from './RouteInspector'
+import { inspect } from '../utils/route'
 import { Router } from './Router'
 
 /** Tree key of each verb by its usual spellings: `match()` skips `toLowerCase()` (a new string) for them. */
@@ -40,12 +40,12 @@ export class Routes<Pairs = never> {
    */
   add(route: AnyRouter, base = '/'): void {
     if (route instanceof Router) {
-      const { routes } = RouteInspector.inspect(route)
+      const { routes } = inspect(route)
       if (routes.length === 0) throw new Error('A Router is a group and this one has no routes: register routes with group.path(\'/sub\').handler(fn) before app.controller(group)')
       for (const child of routes) this.add(child, base)
       return
     }
-    const definition = RouteInspector.inspect(route)
+    const definition = inspect(route)
     if (!definition.path) {
       this.#options.logger.warn('Route not registered (no path declared)', {
         Route: definition.name,

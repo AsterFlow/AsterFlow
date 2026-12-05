@@ -1,4 +1,4 @@
-import { Method, SchemaValidator, type AnySchema, type InferSchema, type SchemaIssue } from '@asterflow/router'
+import { Method, validate, type AnySchema, type InferSchema, type SchemaIssue } from '@asterflow/router'
 import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { describe, expect, test } from 'tstyche'
@@ -63,8 +63,8 @@ describe('InferSchema', () => {
   })
 })
 
-test('SchemaValidator narrows its result', () => {
-  const result = SchemaValidator.validate(z.string(), 1)
+test('validate narrows its result', () => {
+  const result = validate(z.string(), 1)
   if (result.success) expect(result.data).type.toBe<unknown>()
   else expect(result.issues).type.toBe<SchemaIssue[]>()
 })

@@ -132,10 +132,9 @@ Past the cap the connection is closed, after the response was sent.
 `getBodyStream()` gives the raw bytes as a `ReadableStream<Uint8Array>`, read on demand. In an app, mark the route with `rawBody`, or the core reads the body first:
 
 ```ts
-import { Method, RouteInspector } from '@asterflow/router'
+import { extend, Method } from '@asterflow/router'
 
-export default RouteInspector
-  .extend(new Method({ path: '/upload' }).type('post'), { rawBody: true })
+export default extend(new Method({ path: '/upload' }).type('post'), { rawBody: true })
   .handler(async ({ request, response }) => {
     let size = 0
     const body = request.getBodyStream({ maxBytes: 100 * 1024 * 1024 })

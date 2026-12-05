@@ -10,7 +10,7 @@ import { getFilesRecursively } from '../plugins/fs/src/utils/glob'
 import { loadRoutesFromDir } from '../plugins/fs/src/utils/loader'
 import { FsRoutes, fsRoutingPlugin } from '../plugins/fs/src/index'
 import { AsterFlow } from '../core/src/index'
-import { Method, RouteInspector, Router } from '../packages/router/src/index'
+import { Method, inspect, Router } from '../packages/router/src/index'
 
 const dirs: string[] = []
 
@@ -113,10 +113,10 @@ describe('codegen', () => {
 
     expect(source).toContain('const routes = [')
     expect(source).toContain('globalThis.__ASTERFLOW_ROUTES__ = routes')
-    expect(source).toContain('RouteInspector.mount(Route0, "/users/:id")')
-    expect(source).toContain('RouteInspector.mount(Route1, "/explicit")')
-    expect(source).toContain('RouteInspector.mount(Route2, "/")')
-    expect(source).toContain('RouteInspector.mount(Route3, "/router")')
+    expect(source).toContain('mount(Route0, "/users/:id")')
+    expect(source).toContain('mount(Route1, "/explicit")')
+    expect(source).toContain('mount(Route2, "/")')
+    expect(source).toContain('mount(Route3, "/router")')
     expect(source).not.toContain('helper')
     expect(source).toContain('/users/:id')
     expect(warn).toHaveBeenCalled()
@@ -134,8 +134,8 @@ describe('loader', () => {
 
     const [group, method, plain] = await loadRoutesFromDir(dir)
     expect(group).toBeInstanceOf(Router)
-    expect(group instanceof Router && RouteInspector.inspect(group).prefix).toBe('/group')
-    expect(method instanceof Method && RouteInspector.inspect(method).path).toBe('/method')
+    expect(group instanceof Router && inspect(group).prefix).toBe('/group')
+    expect(method instanceof Method && inspect(method).path).toBe('/method')
     expect(plain).toEqual({ invalid: true })
   })
 })
@@ -227,7 +227,7 @@ describe('fs plugin', () => {
     const routes = join(dir, 'routes')
     const router = JSON.stringify(join(import.meta.dir, '../packages/router/src/index'))
     await mkdir(routes)
-    // The manifest imports `RouteInspector` from `@asterflow/router` (a dependency of fs in real projects).
+    // The manifest imports `mount` from `@asterflow/router` (a dependency of fs in real projects).
     // Here a local package re-exports `src` (same `Method` instance as the tests).
     const pkg = join(dir, 'node_modules', '@asterflow', 'router')
     await mkdir(pkg, { recursive: true })
@@ -243,7 +243,7 @@ describe('fs plugin', () => {
     delete globalThis.__ASTERFLOW_ROUTES__
 
     expect(manifest[0]).toBeInstanceOf(Method)
-    expect(RouteInspector.inspect(manifest[0]).path).toBe('/hello')
+    expect(inspect(manifest[0]).path).toBe('/hello')
     expect(manifest[1]).toEqual({ invalid: true })
     expect(manifest[2]).toBe(1)
   })

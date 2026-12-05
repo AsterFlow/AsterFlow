@@ -197,12 +197,12 @@ With `@asterflow/fs` the path comes from the file, and the route does not declar
 
 ## Reading a registered route
 
-A route exposes only its builder steps. Plugins and tools read the rest with `RouteInspector`:
+A route exposes only its builder steps. Plugins and tools read the rest with `inspect`:
 
 ```ts
-import { Method, RouteInspector } from '@asterflow/router'
+import { Method, inspect } from '@asterflow/router'
 
 const route = new Method({ path: '/users', name: 'list users' }).handler(({ response }) => response.success({}))
-const definition = RouteInspector.inspect(route)
+const definition = inspect(route)
 console.assert(definition.path === '/users' && definition.methods[0] === 'get')
 ```

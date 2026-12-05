@@ -104,12 +104,12 @@ Hooks of one event run by `order` (`'first'`, the default, or `'last'`), then `p
 
 ## Adding a step to the routes
 
-`RouteInspector.addMethod` adds a step to the route builder and `RouteInspector.extend` returns the new route with the data. A hook reads it from the matched route:
+`augment` adds a step to the route builder and `extend` returns the new route with the data. A hook reads it from the matched route:
 
 ```ts
 import { AsterFlow } from 'asterflow'
 import { Plugin } from '@asterflow/plugin'
-import { Method, RouteInspector, type DefaultMethodProps, type MethodProps } from '@asterflow/router'
+import { Method, extend, augment, type DefaultMethodProps, type MethodProps } from '@asterflow/router'
 
 declare module '@asterflow/router' {
   interface RouteExtensions {
@@ -121,8 +121,8 @@ declare module '@asterflow/router' {
   }
 }
 
-RouteInspector.addMethod('cacheFor', function (seconds: number) {
-  return RouteInspector.extend(this, { cacheFor: seconds })
+augment('cacheFor', function (seconds: number) {
+  return extend(this, { cacheFor: seconds })
 })
 
 const cacheControl = Plugin.create({ name: 'cache-control' })
@@ -141,8 +141,8 @@ console.assert((await fetch('http://localhost:3000/rates')).headers.get('cache-c
 
 ## Rules for a published plugin
 
-- Declare `asterflow` as a peer dependency, and validate the schemas of the routes with `SchemaValidator` of `@asterflow/router`: they are Standard Schemas, so you need no schema library.
-- Validate schemas with [`SchemaValidator`](schemas.md#validating-outside-a-route).
+- Declare `asterflow` as a peer dependency, and validate the schemas of the routes with `validate` of `@asterflow/router`: they are Standard Schemas, so you need no schema library.
+- Validate schemas with [`validate`](schemas.md#validating-outside-a-route).
 - If the plugin answers a route by itself, run its [middlewares](middleware.md#routes-answered-by-a-plugin) first.
-- If it reads the body as a stream, set `rawBody` on the route with `RouteInspector.extend(route, { rawBody: true })` and put a limit on what it reads.
+- If it reads the body as a stream, set `rawBody` on the route with `extend(route, { rawBody: true })` and put a limit on what it reads.
 - Refuse a bad configuration in `beforeInitialize`, so that `listen()` fails.

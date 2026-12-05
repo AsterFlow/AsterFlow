@@ -10,7 +10,7 @@ import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { Plugin } from '../packages/plugin/src/index'
 import { BodyTooLargeError } from '../packages/request/src/index'
 import { AsterResponse, FileBody } from '../packages/response/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
 
 class QuietLogger extends Logger {
@@ -105,7 +105,7 @@ describe('Bun: a default close() after a cancelled-body 413 is prompt', () => {
   // close() hits the 3000 ms deadline and the test fails (instead of hiding the delay).
   for (const drainCap of [0, 1024]) {
     test(`drainCap=${drainCap}: resolves well under graceMs`, async () => {
-      const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+      const route = extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
         try {
           return response.success(await new Response(request.getBodyStream()).text())
         } catch (err) {

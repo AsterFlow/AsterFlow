@@ -15,7 +15,7 @@ import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
-import { Method, Middleware, RouteInspector } from '../packages/router/src/index'
+import { Method, Middleware, extend } from '../packages/router/src/index'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -330,7 +330,7 @@ describe('streaming request bodies', () => {
   test('a rawBody route gets the live stream before the upload finished (node)', async () => {
     const first = signal()
     const seen: { didRead?: boolean, schema?: unknown, middleware?: unknown } = {}
-    const route = RouteInspector.extend(new Method({ path: '/upload', type: ['post'] })
+    const route = extend(new Method({ path: '/upload', type: ['post'] })
       .use(new Middleware({ name: 'peek', onRun: ({ schema, next }) => {
         seen.middleware = schema
         return next({})

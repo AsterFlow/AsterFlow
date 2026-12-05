@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, inspect, mount } from '../packages/router/src/index'
 import { DEFAULT_CONFIG, WebSocketHub, websocketPlugin, type WebSocketConfig } from '../plugins/websocket/src/index'
 import { WebSocketConnection } from '../plugins/websocket/src/controllers/WebSocketConnection'
 import { BunTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
@@ -258,9 +258,9 @@ describe('websocket on bun', () => {
 describe('websocket on path-less routes', () => {
   test('fs-style mounted routes upgrade and answer 426 on plain GET', async () => {
     const fsRoute = new Method().type(Method.GET).ws({ open(conn) { conn.json({ params: conn.params }) } })
-    RouteInspector.mount(fsRoute, '/fs/:room')
+    mount(fsRoute, '/fs/:room')
     const plain = new Method().type(Method.GET).ws({ open(conn) { conn.send('mounted') } })
-    RouteInspector.mount(plain, '/plain')
+    mount(plain, '/plain')
     const app = new AsterFlow({ driver: adapters.bun, logger: new MemoryLogger() })
       .use(websocketPlugin)
       .controller(fsRoute)
@@ -268,7 +268,7 @@ describe('websocket on path-less routes', () => {
     apps.push(app)
     await app.listen({ port: 0, hostname: '127.0.0.1' })
 
-    expect(RouteInspector.inspect(fsRoute).extensions.ws).toBeDefined()
+    expect(inspect(fsRoute).extensions.ws).toBeDefined()
     const a = new Client(url(app, '/fs/lobby'))
     await a.opened
     expect(JSON.parse((await a.next())[0]!)).toEqual({ params: { room: 'lobby' } })

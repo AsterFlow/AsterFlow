@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { AsterFlow } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { createBunRequest } from '../packages/request/src/index'
-import { Method, Middleware, RouteInspector, Router, type AnyRouter } from '../packages/router/src/index'
+import { Method, Middleware, inspect, Router, type AnyRouter } from '../packages/router/src/index'
 
 const auth = new Middleware({ name: 'auth', onRun: ({ request, response, next }) => request.getHeader('x-user') ? next({ user: 'ana' }) : response.unauthorized({ error: 'no' }) })
 const params = z.object({ id: z.coerce.number() })
@@ -49,11 +49,11 @@ describe('new Method({ ..., handler }) answers as the chain', () => {
 })
 
 test('type and use take one value or a list', () => {
-  const one = RouteInspector.inspect(new Method({ type: 'post', use: auth }))
-  const list = RouteInspector.inspect(new Method({ type: ['get', 'post'], use: [auth, auth] }))
+  const one = inspect(new Method({ type: 'post', use: auth }))
+  const list = inspect(new Method({ type: ['get', 'post'], use: [auth, auth] }))
   expect([one.methods, one.middlewares]).toEqual([['post'], [auth]])
   expect([list.methods, list.middlewares]).toEqual([['get', 'post'], [auth, auth]])
-  expect(RouteInspector.inspect(new Method()).methods).toEqual(['get'])
+  expect(inspect(new Method()).methods).toEqual(['get'])
 })
 
 test('a declared route goes in a group', async () => {

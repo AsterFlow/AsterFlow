@@ -30,7 +30,7 @@ console.log(JSON.stringify({
   copies: esm.AsterResponse !== cjs.AsterResponse,
   response: new (registry.get(esm.AsterResponse))().hello(),
   request: registry.get(esm.AsterRequest).prototype.who(),
-  route: [route instanceof esm.MethodClass, esm.RouteInspector.inspect(route).path],
+  route: [route instanceof esm.MethodClass, esm.inspect(route).path],
   group: group instanceof esm.Router
 }))`)
 })

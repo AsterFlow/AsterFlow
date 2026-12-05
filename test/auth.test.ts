@@ -3,7 +3,7 @@ import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request, type AsterRequest } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, inspect, mount, type AnyRouter } from '../packages/router/src/index'
 import { openapiPlugin, type OpenAPIObject } from '../plugins/openapi/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
 import { JWT, JWTError, type JWTVerifyOptions } from '../plugins/jwt/src/index'
@@ -109,8 +109,8 @@ describe('plugin shape', () => {
   test('default export, name and route extension', () => {
     expect(defaultExport).toBe(authPlugin)
     expect(authPlugin.name).toBe('auth')
-    expect(RouteInspector.inspect(new Method({ path: '/x' }).auth({ roles: ['admin'], optional: true })).extensions.auth).toEqual({ roles: ['admin'], optional: true })
-    expect(RouteInspector.inspect(new Method({ path: '/y' }).auth()).extensions.auth).toEqual({})
+    expect(inspect(new Method({ path: '/x' }).auth({ roles: ['admin'], optional: true })).extensions.auth).toEqual({ roles: ['admin'], optional: true })
+    expect(inspect(new Method({ path: '/y' }).auth()).extensions.auth).toEqual({})
     expect(() => new Method({ path: '/z' }).auth({ scopes: ['bad scope'] })).toThrow(TypeError)
   })
 
@@ -136,7 +136,7 @@ describe('plugin shape', () => {
 describe('builder style (fs mount, no path)', () => {
   test('new Method().type().auth() mounted from a file: 401 and success', async () => {
     const route = new Method().type(Method.GET).auth().handler(({ request, response }) => response.success({ user: request.user }))
-    RouteInspector.mount(route, '/files/me')
+    mount(route, '/files/me')
     const app = await ready({ strategies: [bearer] }, route)
     const denied = await call(app, '/files/me')
     expect(denied.getStatus()).toBe(401)
@@ -149,8 +149,8 @@ describe('builder style (fs mount, no path)', () => {
   test('openapi documents .auth() security without .openapi()', async () => {
     const required = new Method().type(Method.GET).auth({ scopes: ['users:read'] }).handler(({ response }) => response.success({}))
     const optional = new Method().type(Method.GET).auth({ optional: true }).handler(({ response }) => response.success({}))
-    RouteInspector.mount(required, '/doc/required')
-    RouteInspector.mount(optional, '/doc/optional')
+    mount(required, '/doc/required')
+    mount(optional, '/doc/optional')
     const app = new AsterFlow({ driver }).use(authPlugin, { strategies: [bearer] }).use(openapiPlugin)
     app.controller(required)
     app.controller(optional)

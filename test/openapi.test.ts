@@ -10,7 +10,7 @@ import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Method, Middleware, RouteInspector, Router, type AnyRouter, type MethodProps } from '../packages/router/src/index'
+import { Method, Middleware, inspect, extend, mount, Router, type AnyRouter, type MethodProps } from '../packages/router/src/index'
 import '@asterflow/multipart'
 import { jwtPlugin } from '@asterflow/jwt'
 import { csrfPlugin } from '@asterflow/csrf'
@@ -90,9 +90,9 @@ function build(routes: OpenApiRouteSource[], config: OpenApiConfig = {}, reserve
 }
 
 /** Minimal builder input, from a real `Method`. */
-// Real route -> `OpenApiRouteSource` (`definition` is the live state, through `RouteInspector`).
+// Real route -> `OpenApiRouteSource` (`definition` is the live state, through `inspect`).
 function entry(route: Method<MethodProps>, path?: string): OpenApiRouteSource {
-  const def = RouteInspector.inspect(route)
+  const def = inspect(route)
   return { path: path ?? def.path, methods: def.methods, definition: def }
 }
 
@@ -566,7 +566,7 @@ describe('openapi plugin: config and cache', () => {
     const route = new Method({ path: '/a' }).openapi({ summary: 'Before' }).handler(ok)
     const { app } = await makeApp(undefined, [route])
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('Before')
-    RouteInspector.inspect(route).extensions.openapi = { summary: 'After' }
+    inspect(route).extensions.openapi = { summary: 'After' }
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('Before')
     app.openapi.invalidate()
     expect(app.openapi.document().paths['/a']?.get?.summary).toBe('After')
@@ -661,9 +661,9 @@ describe('openapi plugin: config and cache', () => {
   test('the route extension stores metadata and keeps the chain', () => {
     const builder = new Method({ path: '/a' })
     builder.openapi({ summary: 'A' })
-    expect(RouteInspector.inspect(builder).extensions.openapi).toBeUndefined()
+    expect(inspect(builder).extensions.openapi).toBeUndefined()
     const route = builder.openapi({ summary: 'B' }).handler(ok)
-    expect(RouteInspector.inspect(route).extensions.openapi).toEqual({ summary: 'B' })
+    expect(inspect(route).extensions.openapi).toEqual({ summary: 'B' })
   })
 })
 
@@ -857,11 +857,11 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('multipart routes (extension data shape)', () => {
-    const withSchema = RouteInspector.extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true }, title: { required: true } } })
+    const withSchema = extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true }, title: { required: true } } })
       .handler(ok)
-    const withoutSchema = RouteInspector.extend(new Method({ path: '/docs-up', type: ['post'] }), { multipart: { docs: { multiple: true } } })
+    const withoutSchema = extend(new Method({ path: '/docs-up', type: ['post'] }), { multipart: { docs: { multiple: true } } })
       .handler(ok)
-    const requiredOnly = RouteInspector.extend(new Method({ path: '/req-up', type: ['post'] }), { multipart: { file: { required: true } } }).handler(ok)
+    const requiredOnly = extend(new Method({ path: '/req-up', type: ['post'] }), { multipart: { file: { required: true } } }).handler(ok)
     const { doc } = build([entry(withSchema), entry(withoutSchema), entry(requiredOnly)])
     const file = { type: 'string', contentMediaType: 'application/octet-stream' }
     expect(doc.paths['/up']?.post?.requestBody).toEqual({
@@ -889,7 +889,7 @@ describe('OpenApiBuilder: operations', () => {
 
   test('a shared object returned by convertSchema is not mutated', () => {
     const shared: JsonSchema = { type: 'object', properties: { title: { type: 'string' } } }
-    const route = RouteInspector.extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true } } })
+    const route = extend(new Method({ path: '/up', type: ['post'], schema: z.object({ title: z.string() }) }), { multipart: { avatar: { required: true } } })
       .handler(ok)
     const { doc } = build([entry(route)], { convertSchema: () => shared })
     expect(shared).toEqual({ type: 'object', properties: { title: { type: 'string' } } })
@@ -1092,7 +1092,7 @@ describe('openapi plugin: every route documented without .openapi()', () => {
   const ok = () => new AsterResponse().send('ok')
   /** Route in the new style, with the path coming from outside (as `@asterflow/fs` does). */
   function mounted<R extends Method<MethodProps>>(route: R, path: string): R {
-    RouteInspector.mount(route, path)
+    mount(route, path)
     return route
   }
 
@@ -1129,9 +1129,9 @@ describe('openapi plugin: every route documented without .openapi()', () => {
   })
 
   test('auth strategies, optional guards, declared schemes, csrf(false) and autoSecurity: false', () => {
-    const auth = (options: object) => RouteInspector.extend(new Method({ path: '/auth', type: ['post'] }), { auth: options, csrf: { header: 'X-Token' } }).handler(ok)
+    const auth = (options: object) => extend(new Method({ path: '/auth', type: ['post'] }), { auth: options, csrf: { header: 'X-Token' } }).handler(ok)
     const schemes = { session: { type: 'apiKey', in: 'cookie', name: 'sid' }, bearerAuth: { type: 'http', scheme: 'bearer' } } as const
-    const both = RouteInspector.extend(new Method({ path: '/both', type: ['get'] }), { jwt: { optional: true }, auth: {}, csrf: false }).handler(ok)
+    const both = extend(new Method({ path: '/both', type: ['get'] }), { jwt: { optional: true }, auth: {}, csrf: false }).handler(ok)
     const { doc } = build([entry(auth({ strategies: ['session', 'unknown'], scopes: ['s'] })), entry(both)], { securitySchemes: { ...schemes } })
     expect(doc.paths['/auth']?.post?.security).toEqual([{ session: ['s'] }])
     expect(doc.paths['/auth']?.post?.parameters?.[0]?.name).toBe('X-Token')

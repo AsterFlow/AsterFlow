@@ -10,7 +10,7 @@ import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, inspect } from '../packages/router/src/index'
 import { ClientAbort } from '../plugins/http-proxy/src/controllers/ClientAbort'
 import { ForwardedHeaders } from '../plugins/http-proxy/src/controllers/ForwardedHeaders'
 import { HopByHop } from '../plugins/http-proxy/src/controllers/HopByHop'
@@ -190,9 +190,9 @@ describe('module', () => {
 })
 
 describe('route extension', () => {
-  test('.proxy() stores the normalized target through RouteInspector', () => {
-    expect(RouteInspector.inspect(new Method().proxy('http://u')).extensions.proxy).toEqual({ target: 'http://u' })
-    expect(RouteInspector.inspect(new Method().type(Method.POST).proxy({ target: 'http://u', changeOrigin: true })).extensions.proxy).toEqual({ target: 'http://u', changeOrigin: true })
+  test('.proxy() stores the normalized target through inspect', () => {
+    expect(inspect(new Method().proxy('http://u')).extensions.proxy).toEqual({ target: 'http://u' })
+    expect(inspect(new Method().type(Method.POST).proxy({ target: 'http://u', changeOrigin: true })).extensions.proxy).toEqual({ target: 'http://u', changeOrigin: true })
   })
 })
 

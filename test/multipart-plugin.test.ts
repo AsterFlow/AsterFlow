@@ -5,7 +5,7 @@ import { AsterFlow } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, mount, type AnyRouter } from '../packages/router/src/index'
 import * as multipartModule from '../plugins/multipart/src/index'
 import { MultipartParser, MultipartRequest, multipartPlugin } from '../plugins/multipart/src/index'
 import { tempDir } from './helpers/temp-dir'
@@ -58,7 +58,7 @@ function uploadRoute(seen: unknown[]) {
       seen.push({ filename: file.filename, all: helpers.getFiles().length, has: helpers.hasFiles() })
       return response.success({ ok: true })
     })
-  RouteInspector.mount(route, '/upload')
+  mount(route, '/upload')
   return route
 }
 
@@ -92,7 +92,7 @@ describe('multipartPlugin onRequest', () => {
       seen.push({ all: request.getFiles?.(), has: request.hasFiles?.() })
       return response.success({ ok: true })
     })
-    RouteInspector.mount(route, '/plain')
+    mount(route, '/plain')
     const app = makeApp(route)
     const { status } = await send(app, '/plain', { body: '{}', headers: { 'content-type': 'application/json' } })
 
@@ -122,7 +122,7 @@ describe('multipartPlugin onRequest', () => {
       })
       return response.success({ ok: true })
     })
-    RouteInspector.mount(route, '/helpers')
+    mount(route, '/helpers')
     const { status } = await send(makeApp(route), '/helpers', multipartInit())
 
     expect(status).toBe(200)
@@ -137,7 +137,7 @@ describe('multipartPlugin onRequest', () => {
       await helpers.cleanupMultipart()
       return response.success({ ok: true })
     })
-    RouteInspector.mount(route, '/empty')
+    mount(route, '/empty')
     const { status } = await send(makeApp(route), '/empty', { body: '{}', headers: { 'content-type': 'application/json' } })
 
     expect(status).toBe(200)

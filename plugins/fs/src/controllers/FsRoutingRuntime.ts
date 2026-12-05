@@ -1,4 +1,4 @@
-import { RouteInspector, Router } from '@asterflow/router'
+import { inspect, Router } from '@asterflow/router'
 import type { PluginLogger } from '@asterflow/plugin'
 import type { AnyAsterflow } from 'asterflow'
 import type { FsRoutingSetupArgs } from '../types/plugin'
@@ -16,7 +16,7 @@ export class FsRoutingRuntime {
    * registered with that router, so its own file (`export default group.type(...)`) adds nothing.
    */
   static registerRoutes(instance: AnyAsterflow, logger: PluginLogger, routes: readonly unknown[]): void {
-    const grouped = new Set<unknown>(routes.flatMap((route) => route instanceof Router ? RouteInspector.inspect(route).routes : []))
+    const grouped = new Set<unknown>(routes.flatMap((route) => route instanceof Router ? inspect(route).routes : []))
     for (const route of routes) {
       if (grouped.has(route)) continue
       if (loader.isRoute(route)) instance.controller(route)

@@ -5,7 +5,7 @@ import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { BodyTooLargeError } from '../packages/request/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -49,7 +49,7 @@ const classify = (err: unknown) => BodyTooLargeError.is(err) ? (err.perCall ? 'p
 const text = 'hello world, more than five bytes'
 
 async function run(runtime: typeof RUNTIMES[number], maxBodyBytes?: number) {
-  const route = RouteInspector.extend(new Method({ path: '/b', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+  const route = extend(new Method({ path: '/b', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
     const limited = await Promise.resolve(request.getBody({ maxBytes: 5 })).then(() => 'ok', classify)
     const plain = await Promise.resolve(request.getBody()).then((v) => v, classify)
     return response.success({ limited, plain })

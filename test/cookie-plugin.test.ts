@@ -9,7 +9,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { AsterRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, inspect, type AnyRouter } from '../packages/router/src/index'
 import {
   CookieError,
   CookieSigner,
@@ -83,9 +83,9 @@ describe('plugin shape', () => {
 
     const schema = z.object({ a: z.string() })
     const plain = new Method({ path: '/x' }).cookies(schema)
-    expect(RouteInspector.inspect(plain).extensions.cookies).toEqual({ schema, signed: [] })
+    expect(inspect(plain).extensions.cookies).toEqual({ schema, signed: [] })
     const signed = new Method({ path: '/y' }).cookies(schema, { signed: ['a'] })
-    expect(RouteInspector.inspect(signed).extensions.cookies?.signed).toEqual(['a'])
+    expect(inspect(signed).extensions.cookies?.signed).toEqual(['a'])
   })
 })
 

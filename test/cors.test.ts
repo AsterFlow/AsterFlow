@@ -6,7 +6,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, mount, type AnyRouter } from '../packages/router/src/index'
 import { CorsRuntime } from '../plugins/cors/src/controllers/CorsRuntime'
 import * as cors from '../plugins/cors/src/index'
 import defaultExport, { CorsPolicy, corsPlugin, type CorsOptions } from '../plugins/cors/src/index'
@@ -289,8 +289,8 @@ describe('cors plugin: actual requests', () => {
   test('path-less new Method().type(...).cors(...) mounted by path (fs style)', async () => {
     const off = new Method().type(Method.GET).cors(false).handler(({ response }) => response.success({ ok: true }))
     const only = new Method().type(Method.PUT).cors({ origin: 'https://only.test' }).handler(({ response }) => response.success({ put: true }))
-    RouteInspector.mount(off, '/fs-off')
-    RouteInspector.mount(only, '/fs-only')
+    mount(off, '/fs-off')
+    mount(only, '/fs-only')
     const app = await listen(makeApp({}, { extra: [off, only] }))
     const disabled = await call(app, '/fs-off', { headers: ORIGIN })
     expect(disabled.status).toBe(200)

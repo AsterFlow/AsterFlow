@@ -1,4 +1,4 @@
-import { Method, RouteInspector } from '@asterflow/router'
+import { Method, inspect } from '@asterflow/router'
 import { AsterResponse, type ErrorDetails } from '@asterflow/response'
 import {
   DEFAULT_CONFIG,
@@ -117,7 +117,7 @@ describe('route extensions', () => {
   test('multipart augments RouteExtensions with its schema type', () => {
     const route = new Method().type(Method.POST).multipart({ avatar: { required: true } })
 
-    expect(RouteInspector.inspect(route).extensions.multipart).type.toBe<MultipartFields | undefined>()
+    expect(inspect(route).extensions.multipart).type.toBe<MultipartFields | undefined>()
     expect(route).type.not.toHaveProperty('extensions')
     expect(route).type.not.toHaveProperty('path')
     expect(route).type.not.toHaveProperty('getSchema')

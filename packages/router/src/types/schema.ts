@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 /**
  * Schema accepted by `.schema()`, `.query()` and `.params()`: any [Standard Schema](https://standardschema.dev)
- * (zod 3.24+, zod 4, valibot, arktype, or kfg through `@asterflow/kfg`).
+ * (zod 3.24+, zod 4, valibot, arktype...).
  */
 export type AnySchema = StandardSchemaV1
 
@@ -21,7 +21,7 @@ export interface SchemaIssue {
   code: string
 }
 
-/** Result of `SchemaValidator.validate`. */
+/** Result of `validate`. */
 export type SchemaResult<Output = unknown> =
   | { success: true, data: Output }
   | { success: false, issues: SchemaIssue[] }

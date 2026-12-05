@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SchemaValidator, type AnySchema, type SchemaIssue } from '@asterflow/router'
+import { vendor, validate, type AnySchema, type SchemaIssue } from '@asterflow/router'
 import { z as zod3 } from 'zod'
 import { z as zod4 } from 'zod4'
 import * as zod4Subpath from 'zod/v4'
@@ -15,38 +15,38 @@ const even = {
 } as const satisfies AnySchema
 
 function issuesOf(schema: AnySchema, value: unknown): SchemaIssue[] {
-  const result = SchemaValidator.validate(schema, value)
+  const result = validate(schema, value)
   if (result.success) throw new Error('expected a failure')
   return result.issues
 }
 
-describe('SchemaValidator.kind', () => {
+describe('vendor', () => {
   test('returns the vendor of a Standard Schema: zod 3, every zod 4 entry point, any other library', () => {
-    expect([zod3.string(), zod4.string(), zod4Subpath.string(), zodMini.string()].map((schema) => SchemaValidator.kind(schema))).toEqual(['zod', 'zod', 'zod', 'zod'])
-    expect(SchemaValidator.kind(even)).toBe('custom')
+    expect([zod3.string(), zod4.string(), zod4Subpath.string(), zodMini.string()].map((schema) => vendor(schema))).toEqual(['zod', 'zod', 'zod', 'zod'])
+    expect(vendor(even)).toBe('custom')
   })
 
   test.each([undefined, null, 'x', {}, { safeParse() {} }, { '~standard': {} }, () => {}])('refuses %p with the accepted forms in the message', (value) => {
-    expect(() => SchemaValidator.kind(value)).toThrow(/Unsupported schema: expected a Standard Schema/)
-    expect(() => SchemaValidator.validate(value as never, 1)).toThrow(TypeError)
+    expect(() => vendor(value)).toThrow(/Unsupported schema: expected a Standard Schema/)
+    expect(() => validate(value as never, 1)).toThrow(TypeError)
   })
 })
 
 test('any Standard Schema validates, with `custom` when the library has no issue code', () => {
-  expect(SchemaValidator.validate(even, 2)).toEqual({ success: true, data: 2 })
+  expect(validate(even, 2)).toEqual({ success: true, data: 2 })
   expect(issuesOf(even, 3)).toEqual([{ path: ['n', 0], message: 'odd', code: 'custom' }])
 })
 
 test('an async Standard Schema is refused', () => {
   const async = { '~standard': { version: 1, vendor: 'custom', validate: async (value: unknown) => ({ value }) } } as const
-  expect(() => SchemaValidator.validate(async, 1)).toThrow('Async schemas are not supported')
+  expect(() => validate(async, 1)).toThrow('Async schemas are not supported')
 })
 
 describe.each([['zod 3', zod3], ['zod 4', zod4 as unknown as typeof zod3]])('%s', (_name, z) => {
   test('returns the parsed output, with defaults and transforms, and keeps the input', () => {
     const schema = z.object({ name: z.string().trim(), age: z.number().default(18), tag: z.string().transform((tag) => tag.length) })
     const input = Object.freeze({ name: ' ana ', tag: 'abc', extra: 1 })
-    expect(SchemaValidator.validate(schema, input)).toEqual({ success: true, data: { name: 'ana', age: 18, tag: 3 } })
+    expect(validate(schema, input)).toEqual({ success: true, data: { name: 'ana', age: 18, tag: 3 } })
   })
 
   test('reports path, message and code of every failure', () => {
@@ -66,7 +66,7 @@ describe.each([['zod 3', zod3], ['zod 4', zod4 as unknown as typeof zod3]])('%s'
   })
 
   test('refuses async refinements instead of accepting the value', () => {
-    expect(() => SchemaValidator.validate(z.string().refine(async () => false), 'x')).toThrow()
+    expect(() => validate(z.string().refine(async () => false), 'x')).toThrow()
   })
 })
 

@@ -12,7 +12,7 @@ export declare const RouteProps: unique symbol
 /** Phantom key of the `Router` (prefix and middlewares of the group, and what was given to `controller()`). */
 export declare const RouterProps: unique symbol
 
-/** Internal state of a route, read by core/plugins via `RouteInspector.inspect(route)`. */
+/** Internal state of a route, read by core/plugins via `inspect(route)`. */
 export interface RouteDefinition<Props extends MethodProps = MethodProps> {
   /** Final path (without route groups); `''` until `@asterflow/fs` mounts it. */
   readonly path: Props['path']
@@ -22,7 +22,7 @@ export interface RouteDefinition<Props extends MethodProps = MethodProps> {
   readonly middlewares: Props['middlewares']
   /** Optional name (logs). */
   readonly name?: string
-  /** Plugin records written by `RouteInspector.extend`. */
+  /** Plugin records written by `extend`. */
   readonly extensions: RouteExtensions
   /** Handler of `.handler(fn)`. */
   readonly handler: Props['handler']

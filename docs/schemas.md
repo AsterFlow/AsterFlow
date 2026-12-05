@@ -84,12 +84,12 @@ AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It was replaced by `c`; see the [mig
 Plugins use the same entry point as the core:
 
 ```ts
-import { SchemaValidator } from '@asterflow/router'
+import { vendor, validate } from '@asterflow/router'
 import { z } from 'zod'
 
-const result = SchemaValidator.validate(z.object({ id: z.number() }), { id: 'x' })
+const result = validate(z.object({ id: z.number() }), { id: 'x' })
 console.assert(!result.success && result.issues[0]?.path[0] === 'id')
-console.assert(SchemaValidator.kind(z.string()) === 'zod')
+console.assert(vendor(z.string()) === 'zod')
 ```
 
 `AnySchema` and `InferSchema<S>` are the matching types.

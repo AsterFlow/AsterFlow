@@ -5,7 +5,7 @@ import {
   Method,
   Router,
   type MiddlewareNext,
-  RouteInspector,
+  inspect,
   type PropsOf
 } from '@asterflow/router'
 import type { MiddlewareOutput } from '../packages/router/src/types/middleware'
@@ -62,6 +62,6 @@ describe('Middleware', () => {
   test('Router keeps the middleware tuple', () => {
     const router = new Router({ path: '/api', use: [auth] })
 
-    expect(RouteInspector.inspect(router).middlewares).type.toBe<readonly [typeof auth]>()
+    expect(inspect(router).middlewares).type.toBe<readonly [typeof auth]>()
   })
 })

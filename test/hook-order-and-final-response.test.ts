@@ -14,7 +14,7 @@ import { createBunRequest } from '../packages/request/src/adapters/bun'
 import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 import { IncomingMessage } from 'http'
 import { Socket } from 'net'
 
@@ -335,7 +335,7 @@ describe('maxBodyBytes', () => {
   })
 
   test('getBodyStream is limited on every adapter path (raw body route)', async () => {
-    const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+    const route = extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
       try {
         return response.success(await new Response(request.getBodyStream()).text())
       } catch (err) {

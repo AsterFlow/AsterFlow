@@ -12,7 +12,7 @@ import { BodyTooLargeError } from '../packages/request/src/controllers/BodyReadE
 import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
 import { BodyParser } from '../packages/request/src/utils/BodyParser'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Method, RouteInspector, Router } from '../packages/router/src/index'
+import { Method, inspect, extend, Router } from '../packages/router/src/index'
 
 class MemoryLogger extends Logger {
   protected override createChild(): this {
@@ -205,7 +205,7 @@ describe('Bun getBody() with maxBodyBytes', () => {
   })
 
   test('getBodyStream is limited on Bun (raw body route)', async () => {
-    const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+    const route = extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
       try {
         return response.success(await new Response(request.getBodyStream()).text())
       } catch (err) {
@@ -269,8 +269,8 @@ describe('router coverage', () => {
   test('Router.type() and Method.type()', () => {
     const router = new Router({ path: '/r' })
     const route = router.type('post')
-    expect(RouteInspector.inspect(route).methods).toEqual(['post'])
-    expect(RouteInspector.inspect(router).routes).toContain(route)
-    expect(RouteInspector.inspect(Method.type(Method.PUT)).methods).toEqual(['put'])
+    expect(inspect(route).methods).toEqual(['post'])
+    expect(inspect(router).routes).toContain(route)
+    expect(inspect(Method.type(Method.PUT)).methods).toEqual(['put'])
   })
 })

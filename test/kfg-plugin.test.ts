@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { kfg, type KfgSchema } from '@asterflow/kfg'
-import { Method, SchemaValidator, type SchemaIssue } from '@asterflow/router'
+import { Method, vendor, validate, type SchemaIssue } from '@asterflow/router'
 import { c } from 'kfg'
 
-const validate = (schema: KfgSchema, value: unknown) => SchemaValidator.validate(kfg(schema), value)
+const check = (schema: KfgSchema, value: unknown) => validate(kfg(schema), value)
 
 function issuesOf(schema: KfgSchema, value: unknown): SchemaIssue[] {
-  const result = validate(schema, value)
+  const result = check(schema, value)
   if (result.success) throw new Error('expected a failure')
   return result.issues
 }
@@ -15,12 +15,12 @@ test('kfg() returns the same schema, marked once as a Standard Schema of vendor 
   const schema = c.string()
   expect(kfg(schema) as object).toBe(schema)
   expect(kfg(schema)['~standard']).toBe(schema['~standard' as never])
-  expect(SchemaValidator.kind(schema)).toBe('kfg')
+  expect(vendor(schema)).toBe('kfg')
   expect(Object.keys(schema)).not.toContain('~standard')
 })
 
 test('a c schema without kfg() is refused where the route is declared', () => {
-  expect(() => new Method().schema(c.object({}) as never)).toThrow('kfg(c.object({ ... }))')
+  expect(() => new Method().schema(c.object({}) as never)).toThrow('expected a Standard Schema')
 })
 
 describe('kfg', () => {
@@ -35,7 +35,7 @@ describe('kfg', () => {
   test('applies defaults and conversions without touching the input or the schema', () => {
     const input = { name: 'ana', address: { zip: 12345, port: '80' } }
     const schemaBefore = JSON.stringify(user)
-    expect(validate(user, input)).toEqual({
+    expect(check(user, input)).toEqual({
       success: true,
       data: { name: 'ana', role: 'user', tags: [], address: { zip: '12345', port: 80 } }
     })
@@ -54,10 +54,10 @@ describe('kfg', () => {
   })
 
   test('accepts every root: primitive, array, record and optional', () => {
-    expect(validate(c.number({ minimum: 1 }), '5')).toEqual({ success: true, data: 5 })
-    expect(validate(c.array(c.number()), [1, '2'])).toEqual({ success: true, data: [1, 2] })
-    expect(validate(c.record(c.string(), c.number()), { a: 1 })).toEqual({ success: true, data: { a: 1 } })
-    expect(validate(c.optional(c.string()), undefined)).toEqual({ success: true, data: undefined })
+    expect(check(c.number({ minimum: 1 }), '5')).toEqual({ success: true, data: 5 })
+    expect(check(c.array(c.number()), [1, '2'])).toEqual({ success: true, data: [1, 2] })
+    expect(check(c.record(c.string(), c.number()), { a: 1 })).toEqual({ success: true, data: { a: 1 } })
+    expect(check(c.optional(c.string()), undefined)).toEqual({ success: true, data: undefined })
     expect(issuesOf(c.string(), undefined)).toEqual([{ path: [], message: 'Expected string', code: 'invalid_type' }])
   })
 
@@ -73,7 +73,7 @@ describe('kfg', () => {
     const schema = c.object({ one: even, list: c.array(even), map: c.record(c.string(), even), skipped: c.optional(even) }, {
       refines: [(value: unknown) => (value as { one: number }).one < 10]
     })
-    expect(validate(schema, { one: '2', list: [4], map: { a: 6 } }).success).toBe(true)
+    expect(check(schema, { one: '2', list: [4], map: { a: 6 } }).success).toBe(true)
     expect(issuesOf(schema, { one: 11, list: [2, 3], map: { a: 5 } })).toEqual([
       { path: [], message: 'Invalid value', code: 'custom' },
       { path: ['one'], message: 'must be even', code: 'custom' },
@@ -90,24 +90,24 @@ describe('kfg', () => {
 
   test('drops a __proto__ key and keeps class instances by reference', () => {
     const file = new Blob(['x'])
-    const result = validate(c.object({ file: c.any() }), JSON.parse('{"__proto__":{"admin":true},"file":null}'))
+    const result = check(c.object({ file: c.any() }), JSON.parse('{"__proto__":{"admin":true},"file":null}'))
     expect(result.success && (result.data as { admin?: boolean }).admin).toBeUndefined()
-    const kept = validate(c.object({ file: c.any() }), { file })
+    const kept = check(c.object({ file: c.any() }), { file })
     expect(kept.success && (kept.data as { file: Blob }).file).toBe(file)
   })
 
   test('an error thrown by a refine is not reported as a validation failure', () => {
     const schema = c.string({ refines: [() => { throw new Error('refine bug') }] })
-    expect(() => validate(schema, 'x')).toThrow('refine bug')
+    expect(() => check(schema, 'x')).toThrow('refine bug')
   })
 
   test('a refine may validate with the same schema', () => {
     let nested = 0
     const schema = c.number({ refines: [(value: unknown) => {
-      if (value === 1) nested = (validate(schema, 2) as { data: number }).data
+      if (value === 1) nested = (check(schema, 2) as { data: number }).data
       return true
     }] })
-    expect(validate(schema, 1)).toEqual({ success: true, data: 1 })
+    expect(check(schema, 1)).toEqual({ success: true, data: 1 })
     expect(nested).toBe(2)
   })
 })

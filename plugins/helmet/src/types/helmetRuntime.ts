@@ -18,7 +18,7 @@ export interface HelmetAppState {
   readonly warned: Set<string>
   /**
    * Invalid route values already logged (objects or primitives such as a `true` written via
-   * `RouteInspector.extend()` / `.helmet()` from untyped JS); they use the app policy. The valid ones stay in the `HelmetPolicy.for` cache.
+   * `extend()` / `.helmet()` from untyped JS); they use the app policy. The valid ones stay in the `HelmetPolicy.for` cache.
    */
   readonly invalid: Set<unknown>
 }

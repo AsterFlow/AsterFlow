@@ -62,7 +62,7 @@ Passing `routes` explicitly still works (it takes precedence over the global), a
 
 For a static manifest, generate it ahead of time, usually via the `asterflow generate` CLI command, or by calling the generator directly from a build script:
 
-> When at least one route is found, the generated manifest imports `RouteInspector` from `@asterflow/router`, so `@asterflow/router` must be a **direct dependency of your app** (it already is in practice, since route files import `Method`/`Router` from it). Under strict installs (pnpm without hoisting) a transitive copy through `@asterflow/fs` will not resolve.
+> When at least one route is found, the generated manifest imports `mount` from `@asterflow/router`, so `@asterflow/router` must be a **direct dependency of your app** (it already is in practice, since route files import `Method`/`Router` from it). Under strict installs (pnpm without hoisting) a transitive copy through `@asterflow/fs` will not resolve.
 
 ```ts
 import { FsRoutes } from '@asterflow/fs'

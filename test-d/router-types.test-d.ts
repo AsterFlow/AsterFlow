@@ -9,7 +9,7 @@ import {
   type NormalizeRouterPrefix,
   type RouterOptions,
   type StripRouteGroups,
-  RouteInspector
+  inspect, extend
 } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
@@ -28,7 +28,7 @@ describe('Router type helpers', () => {
     const router = new Router(options)
 
     expect(options.path).type.toBe<'/api' | undefined>()
-    expect(RouteInspector.inspect(router).prefix).type.toBe<'/api'>()
+    expect(inspect(router).prefix).type.toBe<'/api'>()
   })
 
   test('finished Method and Router satisfy AnyRouter', () => {
@@ -50,7 +50,7 @@ describe('Router type helpers', () => {
     expect(chained).type.toBeAssignableTo<AnyRouter>()
     expect(new Router().controller(chained)).type.toBeAssignableTo<AnyRouter>()
     expect(new Router().controller).type.not.toBeCallableWith({})
-    expect(RouteInspector.inspect(chained).routes).type.toBe<readonly AnyRouter[]>()
+    expect(inspect(chained).routes).type.toBe<readonly AnyRouter[]>()
   })
 
   test('MethodKeys covers the supported verbs', () => {
@@ -64,9 +64,9 @@ describe('Router type helpers', () => {
 
 describe('rawBody route extension', () => {
   test('rawBody is a typed boolean extension', () => {
-    const route = RouteInspector.extend(new Method({ path: '/upload', type: ['post'] }), { rawBody: true })
-    expect(RouteInspector.inspect(route).extensions.rawBody).type.toBe<boolean | undefined>()
+    const route = extend(new Method({ path: '/upload', type: ['post'] }), { rawBody: true })
+    expect(inspect(route).extensions.rawBody).type.toBe<boolean | undefined>()
     // @ts-expect-error - rawBody is a boolean
-    RouteInspector.extend(new Method(), { rawBody: 'yes' })
+    extend(new Method(), { rawBody: 'yes' })
   })
 })

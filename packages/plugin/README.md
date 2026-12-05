@@ -129,7 +129,7 @@ A plugin can add a step such as `.cache(60)` to every route. It needs the type, 
 
 ```ts
 import { Plugin } from '@asterflow/plugin'
-import { Method, type MethodProps, RouteInspector } from '@asterflow/router'
+import { Method, type MethodProps, extend, augment } from '@asterflow/router'
 
 declare module '@asterflow/router' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the parameter must match the class
@@ -141,8 +141,8 @@ declare module '@asterflow/router' {
   }
 }
 
-RouteInspector.addMethod('cache', function (seconds: number) {
-  return RouteInspector.extend(this, { cache: seconds, requiredPlugins: ['cache'] })
+augment('cache', function (seconds: number) {
+  return extend(this, { cache: seconds, requiredPlugins: ['cache'] })
 })
 
 export const cachePlugin = Plugin.create({ name: 'cache' })
@@ -160,7 +160,7 @@ export default new Method({ path: '/news' })
 
 `extend()` returns a new route: return it. `addMethod()` throws when the name belongs to the builder or to another plugin.
 
-A plugin that answers the request itself, so that its routes have no `.handler()`, declares it with `RouteInspector.extend(this, { servedBy: '<plugin name>' })`.
+A plugin that answers the request itself, so that its routes have no `.handler()`, declares it with `extend(this, { servedBy: '<plugin name>' })`.
 
 ## 🧬 Mixins
 
@@ -243,7 +243,7 @@ The exports tagged `@internal` (`HookRunner`, `ClassRegistry`, `ResolvedPlugin`,
 ## 🔗 Related Packages
 
 - [asterflow](https://www.npmjs.com/package/asterflow) - the core framework, which registers plugins with `app.use()`.
-- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `RouteInspector`, for plugins that work with routes.
+- [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `inspect`, `extend` and `augment`, for plugins that work with routes.
 - [@asterflow/multipart](https://www.npmjs.com/package/@asterflow/multipart) - an official plugin built with mixins.
 
 ## 📄 License

@@ -67,7 +67,7 @@ export class WebSocketConnection<Params extends Record<string, unknown> = Record
     this.params = init.params
     this.protocol = init.protocol ?? ''
     this.data = init.data
-    // Erased options (`RouteInspector.inspect(route).extensions.ws`) handled with the types of this connection
+    // Erased options (`inspect(route).extensions.ws`) handled with the types of this connection
     this.#route = init.route as WebSocketRouteOptions<AnySchema | undefined, Params, Data>
     this.#config = init.config
     this.#hub = init.hub

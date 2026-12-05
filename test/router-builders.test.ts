@@ -1,18 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import { Method, MethodClass, Middleware, RouteInspector, Router, type AnyRouter } from '@asterflow/router'
+import { Method, MethodClass, Middleware, inspect, extend, augment, mount, Router, type AnyRouter } from '@asterflow/router'
 import { z } from 'zod'
 
 const guard = new Middleware({ name: 'guard', onRun: ({ next }) => next({ user: 1 }) })
-const handlerOf = (route: AnyRouter) => (RouteInspector.inspect(route as Method)).handler as unknown
+const handlerOf = (route: AnyRouter) => (inspect(route as Method)).handler as unknown
 const one = () => 'one' as never
 const two = () => 'two' as never
 
 describe('immutable route builders', () => {
   test('every step returns a new route and leaves the previous one as it was', () => {
     const base = new Method({ path: '/a' })
-    const steps = [base.type('post'), base.use(guard), base.schema(z.string()), base.query(z.object({})), base.params(z.object({})), base.handler(one), RouteInspector.extend(base, { tag: 1 })]
+    const steps = [base.type('post'), base.use(guard), base.schema(z.string()), base.query(z.object({})), base.params(z.object({})), base.handler(one), extend(base, { tag: 1 })]
     expect(new Set([base, ...steps] as object[]).size).toBe(8)
-    expect(RouteInspector.inspect(base)).toEqual({ path: '/a', name: undefined, methods: ['get'], middlewares: [], extensions: {}, handler: undefined, schema: undefined, query: undefined, params: undefined })
+    expect(inspect(base)).toEqual({ path: '/a', name: undefined, methods: ['get'], middlewares: [], extensions: {}, handler: undefined, schema: undefined, query: undefined, params: undefined })
   })
 
   test('two handlers on the same base are two routes', () => {
@@ -23,11 +23,11 @@ describe('immutable route builders', () => {
   })
 
   test('extend merges the previous extensions into the new route only', () => {
-    const base = RouteInspector.extend(new Method({ path: '/a' }), { a: 1 })
-    const extended = RouteInspector.extend(base, { b: 2 })
-    expect(RouteInspector.inspect(base).extensions).toEqual({ a: 1 })
-    expect(RouteInspector.inspect(extended).extensions).toEqual({ a: 1, b: 2 })
-    expect(() => RouteInspector.extend({} as MethodClass, {})).toThrow('Expected a route')
+    const base = extend(new Method({ path: '/a' }), { a: 1 })
+    const extended = extend(base, { b: 2 })
+    expect(inspect(base).extensions).toEqual({ a: 1 })
+    expect(inspect(extended).extensions).toEqual({ a: 1, b: 2 })
+    expect(() => extend({} as MethodClass, {})).toThrow('Expected a route')
   })
 })
 
@@ -35,8 +35,8 @@ describe('routes of a group', () => {
   test('a chain is one route: its last step', () => {
     const group = new Router({ path: '/users', use: [guard] })
     const route = group.path('/:id').type('post').schema(z.string()).handler(one)
-    expect(RouteInspector.inspect(group).routes).toEqual([route])
-    expect(RouteInspector.inspect(route)).toMatchObject({ path: '/users/:id', methods: ['post'], middlewares: [guard] })
+    expect(inspect(group).routes).toEqual([route])
+    expect(inspect(route)).toMatchObject({ path: '/users/:id', methods: ['post'], middlewares: [guard] })
   })
 
   test('a branched chain is one route per branch', () => {
@@ -44,18 +44,18 @@ describe('routes of a group', () => {
     const base = group.path('/:id')
     const read = base.type('get').handler(one)
     const write = base.type('put').handler(two)
-    expect(RouteInspector.inspect(group).routes).toEqual([read, write])
+    expect(inspect(group).routes).toEqual([read, write])
   })
 
   test('mount() re-bases the finished routes of a group without its own prefix', () => {
     const group = new Router()
     const route = group.path('me').handler(one)
     const bare = group.type('get').handler(one)
-    RouteInspector.mount(group, '/users')
-    RouteInspector.mount(group, '/ignored')
-    expect(RouteInspector.inspect(route).path).toBe('/users/me')
-    expect(RouteInspector.inspect(bare).path).toBe('')
-    RouteInspector.mount(null, '/x')
+    mount(group, '/users')
+    mount(group, '/ignored')
+    expect(inspect(route).path).toBe('/users/me')
+    expect(inspect(bare).path).toBe('')
+    mount(null, '/x')
   })
 })
 
@@ -94,19 +94,19 @@ describe('invalid middlewares', () => {
 
   test('a middleware of another copy of the package is accepted', () => {
     const foreign = { name: 'foreign', onRun: guard.onRun }
-    expect(RouteInspector.inspect(new js.Method({ path: '/a' }).use(foreign)).middlewares).toEqual([foreign])
+    expect(inspect(new js.Method({ path: '/a' }).use(foreign)).middlewares).toEqual([foreign])
   })
 })
 
 describe('route methods of plugins', () => {
   test('addMethod adds a typed-by-augmentation step and refuses a taken name', () => {
-    const tag = function (this: MethodClass, value: string) { return RouteInspector.extend(this, { tag: value }) }
-    RouteInspector.addMethod('routerTestTag', tag)
-    RouteInspector.addMethod('routerTestTag', tag)
+    const tag = function (this: MethodClass, value: string) { return extend(this, { tag: value }) }
+    augment('routerTestTag', tag)
+    augment('routerTestTag', tag)
     const route = (new Method({ path: '/a' }) as unknown as { routerTestTag(value: string): MethodClass }).routerTestTag('x')
-    expect(RouteInspector.inspect(route).extensions).toEqual({ tag: 'x' })
-    expect(() => RouteInspector.addMethod('routerTestTag', function () { return this })).toThrow('already has a `routerTestTag` method')
-    expect(() => RouteInspector.addMethod('handler', tag)).toThrow('already has a `handler` method')
+    expect(inspect(route).extensions).toEqual({ tag: 'x' })
+    expect(() => augment('routerTestTag', function () { return this })).toThrow('already has a `routerTestTag` method')
+    expect(() => augment('handler', tag)).toThrow('already has a `handler` method')
     Reflect.deleteProperty(MethodClass.prototype, 'routerTestTag')
   })
 })
@@ -117,7 +117,7 @@ describe('instanceof', () => {
     const group = new Router()
     expect([route instanceof MethodClass, group instanceof MethodClass]).toEqual([true, false])
     expect([(group as object) instanceof Router, (route as object) instanceof Router, (null as unknown as object) instanceof Router]).toEqual([true, false, false])
-    expect(() => RouteInspector.inspect({} as Method)).toThrow('expected a route')
+    expect(() => inspect({} as Method)).toThrow('expected a route')
   })
 
   test('keeps the usual meaning for subclasses', () => {

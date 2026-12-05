@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'url'
-import { Method, RouteInspector, Router, type AnyRouter } from '@asterflow/router'
+import { Method, mount, Router, type AnyRouter } from '@asterflow/router'
 import { transformPathToUrl } from './format'
 import { listRouteFiles } from './glob'
 import type { RouteModule } from '../types/loader'
@@ -15,7 +15,7 @@ export async function loadRoutesFromDir(routesDir: string): Promise<unknown[]> {
   for (const file of await listRouteFiles(routesDir)) {
     const { default: route }: RouteModule = await import(pathToFileURL(file).href)
     if (route == null) continue
-    if (isRoute(route)) RouteInspector.mount(route, transformPathToUrl(file, routesDir))
+    if (isRoute(route)) mount(route, transformPathToUrl(file, routesDir))
     routes.push(route)
   }
   return routes

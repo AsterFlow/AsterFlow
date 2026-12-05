@@ -6,7 +6,7 @@ import { adapters } from '../packages/adapter/src/index'
 import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { BodyTooLargeError, createNodeRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -20,7 +20,7 @@ afterAll(() => {
 })
 
 async function bunApp(maxBodyBytes: number): Promise<{ host: string, port: number }> {
-  const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+  const route = extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
     try {
       return response.success(await new Response(request.getBodyStream()).text())
     } catch (err) {

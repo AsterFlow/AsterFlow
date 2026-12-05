@@ -4,15 +4,13 @@ import type { AnyShortCircuit, MiddlewareNext, MiddlewareOptions, MiddlewareRunA
 import { describe } from '../utils/describe'
 
 /**
- * What `next(params)` returns at runtime. Only this class continues a chain, so an object a
- * guard returns by mistake (`{ status: 401 }`, a web `Response`) never lets a request through.
+ * Brand of what `next(params)` returns. Only an object carrying it continues a chain, so an
+ * object a guard returns by mistake (`{ status: 401 }`, a web `Response`) never lets a request through.
  */
-class Continuation {
-  constructor(readonly parameters: object) {}
-}
+const proceed = Symbol('next')
 
 /** The type of `next()` is opaque to the middleware, which only returns it. */
-const next = ((parameters: object) => new Continuation(parameters)) as unknown as MiddlewareNext
+const next = ((parameters: object) => ({ [proceed]: parameters })) as unknown as MiddlewareNext
 
 /**
  * Step that runs before the handler of a route. `onRun` returns `next(params)` to continue or
@@ -51,10 +49,11 @@ export class Middleware<
         result = error
       }
       if (isAsterResponse(result)) return { response: result, context }
-      if (!(result instanceof Continuation)) {
+      const parameters: unknown = typeof result === 'object' && result !== null ? Reflect.get(result, proceed) : undefined
+      if (parameters === undefined) {
         throw new TypeError(`Middleware "${middleware.name}" returned ${describe(result)}: return \`next({ ... })\` to continue or a response (\`return response.unauthorized(...)\`) to stop`)
       }
-      Object.assign(context, result.parameters)
+      Object.assign(context, parameters)
     }
     return { context }
   }

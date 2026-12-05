@@ -1,4 +1,4 @@
-import { SchemaValidator, type AnySchema } from '@asterflow/router'
+import { vendor, validate, type AnySchema } from '@asterflow/router'
 import type { JsonSchema, SchemaConvertHook } from '../types/openapi'
 import type { KfgNode, RecursionState, SchemaConverterOptions, Zod4Like, ZodCheck, ZodDef, ZodLike } from '../types/schemaConverter'
 import { KfgSchemaReader } from './KfgSchemaReader'
@@ -39,7 +39,7 @@ export class SchemaConverter {
   /** `true` for a supported validation schema, `false` for raw JSON Schema and anything else. */
   static isSchema(value: unknown): value is AnySchema {
     try {
-      SchemaValidator.kind(value)
+      vendor(value)
       return true
     } catch {
       return false
@@ -53,7 +53,7 @@ export class SchemaConverter {
   isRequired(schema: unknown): boolean {
     if (!SchemaConverter.isSchema(schema)) return true
     try {
-      return !SchemaValidator.validate(schema, undefined).success
+      return !validate(schema, undefined).success
     } catch {
       const optional = SchemaConverter.#structurallyOptional(schema)
       if (optional === undefined) this.#warnings.add('Could not determine whether a schema is optional (it threw on `undefined`); assumed required')
@@ -85,7 +85,7 @@ export class SchemaConverter {
     // Copy: the hook may return a cached/shared object and the builder changes it (multipart).
     if (custom.value) return structuredClone(custom.value)
     if (!SchemaConverter.isSchema(schema)) return this.#unsupported('Unknown schema type; pass `convertSchema` to document it')
-    if (SchemaValidator.kind(schema) === 'kfg') return KfgSchemaReader.read(schema as unknown as KfgNode, (result, value) => this.#withDefault(result, () => value))
+    if (vendor(schema) === 'kfg') return KfgSchemaReader.read(schema as unknown as KfgNode, (result, value) => this.#withDefault(result, () => value))
     const result = this.#zod(schema)
     // `z.describe()` of zod 4 writes to a registry that the `description` getter reads.
     const { description } = schema as { description?: string }

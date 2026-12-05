@@ -1,6 +1,6 @@
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody } from '@asterflow/response'
-import { SchemaValidator, type RouteEntry } from '@asterflow/router'
+import { validate, type RouteEntry } from '@asterflow/router'
 import type { CookieIssue } from '../types/cookie'
 import type { CookieHookArgs, CookieSetupArgs } from '../types/cookieRuntime'
 import { CookieError } from './CookieError'
@@ -73,7 +73,7 @@ export class CookieRuntime {
       input = verified
     }
 
-    const parsed = SchemaValidator.validate(spec.schema, input)
+    const parsed = validate(spec.schema, input)
     if (!parsed.success) {
       // Path and code only: a custom message may repeat the value, often a session token (OWASP Logging Cheat Sheet).
       const issues: CookieIssue[] = parsed.issues.map(({ path, code }) => ({ path, code }))

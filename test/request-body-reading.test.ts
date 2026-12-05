@@ -6,7 +6,7 @@ import { BodyAbortedError, BodyReadError, BodyTimeoutError, BodyTooLargeError, I
 import { createBunRequest, createNodeRequest, DEFAULT_MAX_BODY_BYTES } from '../packages/request/src/index'
 import { BodyParser } from '../packages/request/src/utils/BodyParser'
 import { requestTarget } from '../packages/request/src/utils/requestTarget'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -108,7 +108,7 @@ describe('limits on a served app', () => {
     })
 
     test(`${name}: getBodyStream({ maxBytes }) raises or lowers the limit of one route`, async () => {
-      const read = (path: string, maxBytes: number) => RouteInspector.extend(new Method({ path, type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
+      const read = (path: string, maxBytes: number) => extend(new Method({ path, type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
         try {
           return response.send({ size: (await new Response(request.getBodyStream({ maxBytes })).arrayBuffer()).byteLength })
         } catch (err) {

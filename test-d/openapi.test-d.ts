@@ -1,5 +1,5 @@
 import { AsterFlow } from 'asterflow'
-import { Method, type MethodClass, type MethodProps, type RouteExtensions, RouteInspector } from '@asterflow/router'
+import { Method, type MethodClass, type MethodProps, type RouteExtensions, inspect } from '@asterflow/router'
 import defaultPlugin, {
   openapiPlugin,
   type OpenAPIObject,
@@ -20,7 +20,7 @@ describe('openapi types', () => {
     expect(route).type.toBeAssignableTo<MethodClass>()
     const handled = route.handler(({ response }) => response.success({ ok: true }))
     expect(handled).type.toBeAssignableTo<Method<MethodProps>>()
-    expect(RouteInspector.inspect(handled).extensions.openapi).type.toBe<OpenApiRouteMeta | undefined>()
+    expect(inspect(handled).extensions.openapi).type.toBe<OpenApiRouteMeta | undefined>()
   })
 
   test('route extension rejects bad metadata', () => {

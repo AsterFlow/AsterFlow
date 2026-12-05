@@ -6,7 +6,7 @@ import { fsRoutingPlugin } from '@asterflow/fs'
 import { openapiPlugin } from '@asterflow/openapi'
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
-import { Method, Middleware, RouteInspector } from '@asterflow/router'
+import { Method, Middleware, mount } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
@@ -73,7 +73,7 @@ describe('Method.query() and Method.params()', () => {
       .query(querySchema)
       .handler(({ params, query, response }) => response.success({ id: params.id, variant: query.variant }))
 
-    RouteInspector.mount(route, '/v1/records/:id/media')
+    mount(route, '/v1/records/:id/media')
 
     const app = makeApp().use(fsRoutingPlugin, { routes: [route] })
     await Reflect.apply(app.listen, app, [{}])

@@ -1,4 +1,4 @@
-import { SchemaValidator } from '@asterflow/router'
+import { validate } from '@asterflow/router'
 import type { WebSocketParseOptions, WebSocketParseResult } from '../types/websocketMessage'
 
 const decoder = new TextDecoder()
@@ -30,7 +30,7 @@ export const WebSocketMessage = Object.freeze({
     } catch {
       return { ok: false, code: WebSocketCloseCode.INVALID_PAYLOAD, message: 'Invalid JSON' }
     }
-    const result = SchemaValidator.validate(schema, value)
+    const result = validate(schema, value)
     if (result.success) return { ok: true, data: result.data }
     return { ok: false, code: WebSocketCloseCode.INVALID_PAYLOAD, message: 'Invalid message', issues: result.issues }
   },

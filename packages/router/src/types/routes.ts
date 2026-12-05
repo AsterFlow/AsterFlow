@@ -19,7 +19,7 @@ export type RouteEntry<Path extends string = string, Route extends AnyRouter = M
   readonly path: Path
   /** Registered route object (finished builder; no inspection members). */
   readonly route: Route
-  /** Live route state (`RouteInspector.inspect(route)`), read by the core and plugins at no per-request cost. */
+  /** Live route state (`inspect(route)`), read by the core and plugins at no per-request cost. */
   readonly definition: RouteDefinition<[PropsOf<Route>] extends [never] ? MethodProps : PropsOf<Route>>
   readonly methods: Route extends { readonly [RouteProps]: { methods: infer Methods extends readonly MethodKeys[] } } ? Methods : readonly MethodKeys[]
   readonly url: Analyze<Path>

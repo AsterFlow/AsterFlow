@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, inspect } from '../packages/router/src/index'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { MultipartParser, parseMultipart } from '../plugins/multipart/src/controllers/MultipartParser'
 import '../plugins/multipart/src/controllers/multipartExtension'
@@ -88,7 +88,7 @@ describe('multipartExtension', () => {
 
     const route = new Method().type(Method.POST)
     const extended = route.multipart({ avatar: { required: true } })
-    expect(RouteInspector.inspect(extended).extensions.multipart).toEqual({ avatar: { required: true } })
+    expect(inspect(extended).extensions.multipart).toEqual({ avatar: { required: true } })
   })
 })
 

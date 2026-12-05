@@ -3,7 +3,7 @@ import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, inspect, mount, type AnyRouter } from '../packages/router/src/index'
 import { JWT, JWTError, jwtPlugin, type JWTPluginConfig } from '../plugins/jwt/src/index'
 import defaultExport from '../plugins/jwt/src/index'
 
@@ -53,14 +53,14 @@ describe('plugin shape and lifecycle', () => {
     expect(defaultExport).toBe(jwtPlugin)
     expect(jwtPlugin.name).toBe('jwt')
     const route = new Method({ path: '/x' }).jwt({ scopes: ['read'], optional: true })
-    expect(RouteInspector.inspect(route).extensions.jwt).toEqual({ scopes: ['read'], optional: true })
-    expect(RouteInspector.inspect(new Method({ path: '/y' }).jwt()).extensions.jwt).toEqual({})
+    expect(inspect(route).extensions.jwt).toEqual({ scopes: ['read'], optional: true })
+    expect(inspect(new Method({ path: '/y' }).jwt()).extensions.jwt).toEqual({})
     expect(() => new Method({ path: '/z' }).jwt({ scopes: ['bad scope'] })).toThrow(TypeError)
   })
 
   test('pathless new Method().type().jwt() mounted like @asterflow/fs', async () => {
     const route = new Method().type(Method.GET).jwt().handler(({ request, response }) => response.success({ sub: request.jwt.sub ?? null }))
-    RouteInspector.mount(route, '/fs-me')
+    mount(route, '/fs-me')
     const app = makeApp({ secret: SECRET }, route)
     await listen(app)
     expect((await call(app, '/fs-me')).getStatus()).toBe(401)

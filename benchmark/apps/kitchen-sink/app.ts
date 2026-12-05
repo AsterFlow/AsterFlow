@@ -14,7 +14,7 @@ import { AsterFlow, Logger } from '../../../core/src/index.ts'
 import { adapters } from '../../../packages/adapter/src/index.ts'
 import { Mixin, Plugin } from '../../../packages/plugin/src/index.ts'
 import { AsterResponse } from '../../../packages/response/src/index.ts'
-import { Method, RouteInspector } from '../../../packages/router/src/index.ts'
+import { Method, extend } from '../../../packages/router/src/index.ts'
 import { ApiKeyStrategy, authPlugin, BearerStrategy } from '../../../plugins/auth/src/index.ts'
 import { compressionPlugin } from '../../../plugins/compression/src/index.ts'
 import { cookiePlugin } from '../../../plugins/cookie/src/index.ts'
@@ -137,7 +137,7 @@ function kitchenPlugin(events: KitchenEvents) {
 }
 
 /** Raw-body route: the core skips `getBody()` so the handler reads the live stream. */
-const rawUpload = RouteInspector.extend(new Method({ path: '/stream/upload' }).type(Method.POST), { rawBody: true })
+const rawUpload = extend(new Method({ path: '/stream/upload' }).type(Method.POST), { rawBody: true })
   .csrf(false)
   .handler(async ({ request, response }) => {
     const stream = request.getBodyStream()

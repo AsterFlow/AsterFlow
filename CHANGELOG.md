@@ -12,8 +12,9 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Breaking
 
 - The 2.x forms no longer throw an error with the replacement: they were removed. `app.method()`, `app.router()`, `Method.create()`, `Router.create()` and `Router.builder()` do not exist, `new Method('post', { ... })` and the `methods` option are not checked at runtime, and assigning `request.maxBodyBytes`, `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` or `trustProxy` is ignored. Use the forms in the [migration guide](docs/migration/2.x-to-3.0.md).
-- kfg is no longer read by `@asterflow/router`: wrap each `c` schema with `kfg()` of `@asterflow/kfg`. `zod` and `kfg` are no longer peer dependencies of the router, `SchemaValidator.kind()` returns the vendor of the schema (`'zod'`, `'kfg'`...) and `SchemaKind` was removed. Async schemas throw when they validate.
+- kfg is no longer read by `@asterflow/router`: wrap each `c` schema with `kfg()` of `@asterflow/kfg`. `zod` and `kfg` are no longer peer dependencies of the router, `vendor(schema)` returns the vendor of the schema (`'zod'`, `'kfg'`...) and `SchemaKind` was removed. Async schemas throw when they validate.
 - `MiddlewareRunner.run(route, args)` is `Middleware.run(route, args)`. `RouteInspector.isMethod(value)` was removed: use `value instanceof MethodClass`, which also recognizes the routes of another copy of the package.
+- `RouteInspector` and `SchemaValidator` are plain functions of `@asterflow/router`: `inspect(route)`, `extend(route, data)`, `augment(name, method)` (was `addMethod`), `mount(route, path)`, `validate(schema, value)` and `vendor(schema)` (was `kind`).
 
 ## 3.0.0-beta.2
 

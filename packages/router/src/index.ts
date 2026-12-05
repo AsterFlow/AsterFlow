@@ -1,10 +1,10 @@
 export { Method, MethodClass } from './controllers/Method'
 export { Match } from './controllers/Match'
 export { Middleware } from './controllers/Middleware'
-export { RouteInspector } from './controllers/RouteInspector'
 export { Router, RouterClass } from './controllers/Router'
 export { Routes } from './controllers/Routes'
-export { SchemaValidator } from './controllers/SchemaValidator'
+export { augment, extend, inspect, mount } from './utils/route'
+export { validate, vendor } from './utils/schema'
 
 export type { RouteDefinition, RouterDefinition } from './types/inspect'
 export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, MethodRunArgs, PluginContexts, RouteExtensions } from './types/method'

@@ -9,7 +9,7 @@ import { Adapter, adapters, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
+import { Method, inspect, type AnyRouter } from '../packages/router/src/index'
 import defaultExport, {
   CompressibleType,
   Compressor,
@@ -665,7 +665,7 @@ describe.each(['compression-first', 'mutator-first'] as const)('onSend order ind
 describe('route extension (builder style)', () => {
   test('.compression() stores options in extensions and keeps the builder surface clean', () => {
     const route = new Method({ path: '/x' }).type(Method.GET).compression({ threshold: 0 })
-    const def = RouteInspector.inspect(route)
+    const def = inspect(route)
     expect(def.extensions.compression).toEqual({ threshold: 0 })
     expect(def.methods).toContain(Method.GET)
     expect(Object.keys(route)).not.toContain('extensions')

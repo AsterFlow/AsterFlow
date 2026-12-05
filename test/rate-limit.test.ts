@@ -5,7 +5,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { createNodeRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, mount } from '../packages/router/src/index'
 import {
   MemoryStore,
   rateLimitPlugin,
@@ -606,7 +606,7 @@ describe('route without path (fs style)', () => {
         namespaces.push(request.rateLimit?.namespace)
         return response.success({ ok: true })
       })
-    RouteInspector.mount(route, '/login')
+    mount(route, '/login')
     const app = new AsterFlow({ driver, logger: new CaptureLogger() })
       .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 100 })
       .controller(route)

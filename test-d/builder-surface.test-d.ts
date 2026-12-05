@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values exist only for tstyche */
-// Requirement (A): the builder only exposes building operations; internals live in `RouteInspector`.
+// Requirement (A): the builder only exposes building operations; internals are read with `inspect()`.
 import { AsterFlow } from 'asterflow'
-import { Method, Middleware, Router, RouteInspector, type MethodProps, type RouteDefinition } from '@asterflow/router'
+import { Method, Middleware, Router, inspect, type MethodProps, type RouteDefinition } from '@asterflow/router'
 import '@asterflow/multipart'
 import '@asterflow/jwt'
 import '@asterflow/openapi'
@@ -80,7 +80,7 @@ describe('inference preserved', () => {
     expect(app.routes.list()).type.not.toBe<never>()
   })
   test('inspector tipado', () => {
-    expect(RouteInspector.inspect(done)).type.toBeAssignableTo<RouteDefinition<MethodProps>>()
-    expect(RouteInspector.inspect(done).methods).type.toBe<readonly ['post']>()
+    expect(inspect(done)).type.toBeAssignableTo<RouteDefinition<MethodProps>>()
+    expect(inspect(done).methods).type.toBe<readonly ['post']>()
   })
 })

@@ -5,7 +5,7 @@ import { AsterFlow, type InferRoutesContext } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Middleware, Method, RouteInspector, Router, type AnyMiddleware, type AnyRouter, type MethodProps } from '../packages/router/src/index'
+import { Middleware, Method, inspect, extend, mount, Router, type AnyMiddleware, type AnyRouter, type MethodProps } from '../packages/router/src/index'
 
 const auth = new Middleware<Responders, 'auth', { user: string }>({
   name: 'auth',
@@ -15,7 +15,7 @@ const auth = new Middleware<Responders, 'auth', { user: string }>({
 })
 
 type AnyGroup = Router<string, readonly AnyMiddleware[], Responders, readonly AnyRouter[]>
-const routesOf = (group: AnyGroup) => RouteInspector.inspect(group).routes as readonly Method<MethodProps>[]
+const routesOf = (group: AnyGroup) => inspect(group).routes as readonly Method<MethodProps>[]
 
 describe('Middleware', () => {
   test('stores name and onRun', () => {
@@ -28,18 +28,18 @@ describe('MethodClass', () => {
   test('constructor normalizes path, defaults to GET and stores middleware', () => {
     const route = new Method({ path: '/(protected)/users/:id', use: [auth] })
 
-    expect(RouteInspector.inspect(route).path).toBe('/users/:id')
-    expect(RouteInspector.inspect(route).methods.join(',')).toBe('get')
-    expect(RouteInspector.inspect(route).middlewares).toEqual([auth])
-    expect(RouteInspector.inspect(route).extensions).toEqual({})
+    expect(inspect(route).path).toBe('/users/:id')
+    expect(inspect(route).methods.join(',')).toBe('get')
+    expect(inspect(route).middlewares).toEqual([auth])
+    expect(inspect(route).extensions).toEqual({})
   })
 
   test('constructor accepts a single verb and .handler() stores it', () => {
     const handler = ({ response }: { response: AsterResponse }) => response.success({ ok: true })
     const route = new Method({ path: '/post', type: ['post'] }).handler(handler)
 
-    expect(RouteInspector.inspect(route).methods.join(',')).toBe('post')
-    expect(RouteInspector.inspect(route).handler).toBe(handler)
+    expect(inspect(route).methods.join(',')).toBe('post')
+    expect(inspect(route).handler).toBe(handler)
   })
 
   test('constructor accepts an array of verbs', () => {
@@ -48,7 +48,7 @@ describe('MethodClass', () => {
       type: ['get', 'put']
     }).handler(({ response }: { response: AsterResponse }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).methods.join(',')).toBe('get,put')
+    expect(inspect(route).methods.join(',')).toBe('get,put')
   })
 
   test('constructor accepts schema and handler together', () => {
@@ -56,8 +56,8 @@ describe('MethodClass', () => {
     const handler = ({ response }: { response: AsterResponse }) => response.success({ ok: true })
     const route = new Method({ path: '/x', schema }).handler(handler)
 
-    expect(RouteInspector.inspect(route).schema).toBe(schema)
-    expect(RouteInspector.inspect(route).handler).toBe(handler)
+    expect(inspect(route).schema).toBe(schema)
+    expect(inspect(route).handler).toBe(handler)
   })
 
   test('middleware context is available in the handler', () => {
@@ -66,13 +66,13 @@ describe('MethodClass', () => {
       use: [auth]
     }).handler(({ user, response }: { user: string, response: AsterResponse }) => response.success({ user }))
 
-    expect(RouteInspector.inspect(route).middlewares).toEqual([auth])
+    expect(inspect(route).middlewares).toEqual([auth])
   })
 
-  test('RouteInspector.extend keeps plugin data on the route', () => {
-    const route = RouteInspector.extend(new Method({ path: '/ext' }), { multipart: { field: {} } })
+  test('extend keeps plugin data on the route', () => {
+    const route = extend(new Method({ path: '/ext' }), { multipart: { field: {} } })
 
-    expect(RouteInspector.inspect(route).extensions.multipart).toEqual({ field: {} })
+    expect(inspect(route).extensions.multipart).toEqual({ field: {} })
   })
 
   test('constructor rejects a non-function handler', () => {
@@ -87,56 +87,56 @@ describe('Router', () => {
   test('constructor normalizes prefix and applies middleware', () => {
     const router = new Router({ path: '/(protected)/api/', use: [auth] })
 
-    expect(RouteInspector.inspect(router).prefix).toBe('/api')
-    expect(RouteInspector.inspect(router).middlewares).toEqual([auth])
+    expect(inspect(router).prefix).toBe('/api')
+    expect(inspect(router).middlewares).toEqual([auth])
   })
 
-  test('path composes prefix and RouteInspector.mount() rebases children', () => {
+  test('path composes prefix and mount() rebases children', () => {
     const router = new Router()
     const child = router.path('/users/')
-    expect(RouteInspector.inspect(child).path).toBe('/users')
-    expect(RouteInspector.inspect(router).routes).toEqual([child])
+    expect(inspect(child).path).toBe('/users')
+    expect(inspect(router).routes).toEqual([child])
 
-    RouteInspector.mount(router, '/v2/')
-    expect(RouteInspector.inspect(router).prefix).toBe('/v2')
-    expect(RouteInspector.inspect(child).path).toBe('/v2/users')
+    mount(router, '/v2/')
+    expect(inspect(router).prefix).toBe('/v2')
+    expect(inspect(child).path).toBe('/v2/users')
   })
 
-  test('RouteInspector.mount() keeps an explicit prefix or path', () => {
+  test('mount() keeps an explicit prefix or path', () => {
     const router = new Router({ path: '/api' })
-    RouteInspector.mount(router, '/file')
-    expect(RouteInspector.inspect(router).prefix).toBe('/api')
+    mount(router, '/file')
+    expect(inspect(router).prefix).toBe('/api')
 
     const declared = new Method({ path: '/declared' })
-    RouteInspector.mount(declared, '/file')
-    expect(RouteInspector.inspect(declared).path).toBe('/declared')
+    mount(declared, '/file')
+    expect(inspect(declared).path).toBe('/declared')
 
     const derived = new Method()
-    RouteInspector.mount(derived, '/file')
-    expect(RouteInspector.inspect(derived).path).toBe('/file')
+    mount(derived, '/file')
+    expect(inspect(derived).path).toBe('/file')
   })
 
-  test('controller() attaches standalone Methods and rebases them on RouteInspector.mount()', () => {
+  test('controller() attaches standalone Methods and rebases them on mount()', () => {
     const list = new Method().handler(({ response }) => response.success({ ok: true }))
     const create = new Method().type(Method.POST).handler(({ response }) => response.created({ ok: true }))
     const sub = new Method({ path: '/location' }).type(Method.PATCH).handler(({ response }) => response.success({ ok: true }))
 
     const router = new Router({ use: [auth] }).controller(list, create, sub)
-    RouteInspector.mount(router, '/v1/records')
+    mount(router, '/v1/records')
 
     const routes = routesOf(router)
     expect(routes).toHaveLength(3)
-    expect(RouteInspector.inspect(routes[0]!).path).toBe('/v1/records')
-    expect(RouteInspector.inspect(routes[0]!).methods).toEqual(['get'])
-    expect(RouteInspector.inspect(routes[0]!).middlewares).toEqual([auth])
-    expect(RouteInspector.inspect(routes[1]!).path).toBe('/v1/records')
-    expect(RouteInspector.inspect(routes[1]!).methods).toEqual(['post'])
-    expect(RouteInspector.inspect(routes[2]!).path).toBe('/v1/records/location')
-    expect(RouteInspector.inspect(routes[2]!).methods).toEqual(['patch'])
+    expect(inspect(routes[0]!).path).toBe('/v1/records')
+    expect(inspect(routes[0]!).methods).toEqual(['get'])
+    expect(inspect(routes[0]!).middlewares).toEqual([auth])
+    expect(inspect(routes[1]!).path).toBe('/v1/records')
+    expect(inspect(routes[1]!).methods).toEqual(['post'])
+    expect(inspect(routes[2]!).path).toBe('/v1/records/location')
+    expect(inspect(routes[2]!).methods).toEqual(['patch'])
 
     // Original standalone Method instances stay immutable
-    expect(RouteInspector.inspect(list).path).toBe('')
-    expect(RouteInspector.inspect(list).middlewares).toEqual([])
+    expect(inspect(list).path).toBe('')
+    expect(inspect(list).middlewares).toEqual([])
   })
 
   test('the paths in the types are the registered ones', () => {
@@ -169,11 +169,11 @@ describe('Router', () => {
 
     const routes = routesOf(root)
     expect(routes).toHaveLength(1)
-    expect(RouteInspector.inspect(routes[0]!).path).toBe('/v1/records/:id')
+    expect(inspect(routes[0]!).path).toBe('/v1/records/:id')
   })
 
   const ok = () => new AsterResponse()
-  const paths = (router: AnyGroup) => routesOf(router).map((route) => RouteInspector.inspect(route).path)
+  const paths = (router: AnyGroup) => routesOf(router).map((route) => inspect(route).path)
 
   test('controller() keeps the prefix and the middlewares of the group a route came from', () => {
     const outer = new Middleware({ name: 'outer', onRun: ({ next }) => next({}) })
@@ -182,7 +182,7 @@ describe('Router', () => {
     const api = new Router({ path: '/api', use: [outer], controllers: [route] })
 
     expect(paths(api)).toEqual(['/api/in/b'])
-    expect(RouteInspector.inspect(routesOf(api)[0]!).middlewares).toEqual([outer, auth])
+    expect(inspect(routesOf(api)[0]!).middlewares).toEqual([outer, auth])
     expect(paths(new Router({ path: '/v2' }).controller(inner))).toEqual(['/v2/in/b'])
     expect(paths(inner)).toEqual(['/in/b'])
   })
@@ -193,7 +193,7 @@ describe('Router', () => {
     const root = new Router().controller(middle)
     expect(paths(root)).toEqual(['/leaf', '/leaf/x'])
 
-    RouteInspector.mount(root, '/v1')
+    mount(root, '/v1')
     expect(paths(root)).toEqual(['/v1/leaf', '/v1/leaf/x'])
     expect(paths(middle)).toEqual(['/leaf', '/leaf/x'])
   })

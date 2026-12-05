@@ -3,7 +3,7 @@ import { AsterFlow, Logger } from '../core/src/index'
 import { adapters } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { createBunRequest } from '../packages/request/src/index'
-import { Method, RouteInspector } from '../packages/router/src/index'
+import { Method, extend } from '../packages/router/src/index'
 
 /** Keeps every warning with its details. */
 class Recorder extends Logger {
@@ -49,7 +49,7 @@ describe('a route that nobody answers', () => {
   })
 
   test('answered by a plugin, it needs that plugin registered', async () => {
-    const served = () => RouteInspector.extend(new Method({ path: '/live' }), { servedBy: 'live' })
+    const served = () => extend(new Method({ path: '/live' }), { servedBy: 'live' })
     await expect(new AsterFlow().controller(served()).listen({ port: 0 })).rejects.toThrow('Route GET /live uses the plugin "live", which is not registered')
     const app = new AsterFlow().controller(served()).use(Plugin.create({ name: 'live' }))
     await app.listen({ port: 0 })

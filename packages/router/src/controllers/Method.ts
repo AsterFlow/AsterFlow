@@ -1,6 +1,6 @@
 // Route builder: `new Method({ path }).type(Method.POST).use(...).schema(...).handler(...)`.
 // The state lives under a symbol (invisible to autocomplete); core and plugins read it
-// through `RouteInspector.inspect(route)`. `Props` travels in a phantom symbol key.
+// through `inspect(route)`. `Props` travels in a phantom symbol key.
 import type { Runtime } from '@asterflow/adapter'
 import { BodyReadError, type AsterRequest } from '@asterflow/request'
 import { HttpErrorBody } from '@asterflow/response'
@@ -26,7 +26,7 @@ import { stripRouteGroups } from '../utils/path'
 import { attach, derive, routeOf } from '../utils/state'
 import { middlewares as checked } from '../utils/use'
 import { Middleware } from './Middleware'
-import { SchemaValidator } from './SchemaValidator'
+import { validate, vendor } from '../utils/schema'
 
 /**
  * Route builder behind `Method`. Immutable: every step returns a new route, so a shared
@@ -58,9 +58,9 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   /** @param options - Same names as the steps of the chain, plus `path` and `name` (all optional). */
   constructor(options: MethodOptions = {}) {
     const { path = '', name, type = 'get', schema, query, params, handler } = options
-    if (schema !== undefined) SchemaValidator.kind(schema)
-    if (query !== undefined) SchemaValidator.kind(query)
-    if (params !== undefined) SchemaValidator.kind(params)
+    if (schema !== undefined) vendor(schema)
+    if (query !== undefined) vendor(query)
+    if (params !== undefined) vendor(params)
     // Route groups (`(protected)`) are organizational: they never go into the URL.
     attach(this, {
       path: stripRouteGroups(path),
@@ -95,12 +95,12 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the body: the handler receives the parsed value as `schema`, and an
    * invalid body is answered with 422 before it runs.
    *
-   * @param schema - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @param schema - Standard Schema (zod, valibot, arktype...).
    * @throws {TypeError} When the schema is not a Standard Schema.
    */
   schema<const S extends AnySchema>(schema: S): MethodClass<MergeProps<Props, { schema: S }>>
   schema(schema: AnySchema): unknown {
-    SchemaValidator.kind(schema)
+    vendor(schema)
     return derive(this, { schema })
   }
 
@@ -108,12 +108,12 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the query string: the handler receives the parsed value as `query`, and an
    * invalid query is answered with 422 before it runs.
    *
-   * @param query - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @param query - Standard Schema (zod, valibot, arktype...).
    * @throws {TypeError} When the schema is not a Standard Schema.
    */
   query<const Q extends AnySchema>(query: Q): MethodClass<MergeProps<Props, { query: Q }>>
   query(query: AnySchema): unknown {
-    SchemaValidator.kind(query)
+    vendor(query)
     return derive(this, { query })
   }
 
@@ -122,12 +122,12 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * params are answered with 422 before it runs. Works with `@asterflow/fs` routes whose path
    * comes from the filename.
    *
-   * @param params - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @param params - Standard Schema (zod, valibot, arktype...).
    * @throws {TypeError} When the schema is not a Standard Schema.
    */
   params<const P extends AnySchema>(params: P): MethodClass<MergeProps<Props, { params: P }>>
   params(params: AnySchema): unknown {
-    SchemaValidator.kind(params)
+    vendor(params)
     return derive(this, { params })
   }
 
@@ -224,7 +224,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * @returns `false` when it is invalid: `args.response` is then the 422.
    */
   static #validate(args: Record<string, unknown> & Pick<MethodRunArgs, 'response'>, key: 'params' | 'query' | 'schema', schema: AnySchema, value: unknown): boolean {
-    const result = SchemaValidator.validate(schema, value)
+    const result = validate(schema, value)
     if (result.success) args[key] = result.data
     else args.response.validationError(HttpErrorBody.create(422, 'VALIDATION_FAILED', 'Validation failed', { issues: result.issues }))
     return result.success

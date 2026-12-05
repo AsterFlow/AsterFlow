@@ -4,7 +4,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
 import { AsterRequest, BodyTooLargeError, Request, createBunRequest, createNodeRequest } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, RouteInspector, type AnyRouter, type MethodClass } from '../packages/router/src/index'
+import { Method, inspect, type AnyRouter, type MethodClass } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import {
   CSRF_FAILURE_CODES,
@@ -137,8 +137,8 @@ describe('plugin shape', () => {
     expect(defaultExport).toBe(csrfPlugin)
     expect(csrfPlugin.name).toBe('csrf')
     expect(csrfPlugin.mixins).toEqual([CsrfRequest, CsrfResponse])
-    expect(RouteInspector.inspect(new Method({ path: '/a' }).csrf(false)).extensions.csrf).toBe(false)
-    expect(RouteInspector.inspect(new Method({ path: '/a' }).csrf({ header: 'X-A' })).extensions.csrf).toEqual({ header: 'X-A' })
+    expect(inspect(new Method({ path: '/a' }).csrf(false)).extensions.csrf).toBe(false)
+    expect(inspect(new Method({ path: '/a' }).csrf({ header: 'X-A' })).extensions.csrf).toEqual({ header: 'X-A' })
     expect(DEFAULT_CSRF_CONFIG.ignoredMethods).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
     expect(CSRF_FAILURE_CODES.TOKEN_MISSING).toBe('CSRF_TOKEN_MISSING')
   })

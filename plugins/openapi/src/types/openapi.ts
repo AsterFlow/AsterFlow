@@ -327,7 +327,7 @@ export interface ResolvedOpenApiOptions {
 export interface OpenApiRouteSource {
   readonly path: string
   readonly methods: readonly string[]
-  /** Route state (`entry.definition`, read via `RouteInspector`). */
+  /** Route state (`entry.definition`, read via `inspect`). */
   readonly definition: {
     readonly name?: string
     readonly middlewares: readonly { readonly name: string }[]

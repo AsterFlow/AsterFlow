@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 
 import { AsterFlow, type InferRoutesContext, type RouteResponses } from 'asterflow'
-import { Method, Middleware, RouteInspector, Router, type AnyMiddleware, type AnyRouter, type MethodKeys, type PropsOf, type RouterOptions } from '@asterflow/router'
+import { Method, Middleware, inspect, Router, type AnyMiddleware, type AnyRouter, type MethodKeys, type PropsOf, type RouterOptions } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 
 const auth = new Middleware({
@@ -159,7 +159,7 @@ describe('routes of a Router in the app', () => {
     new Users().path('/me').handler(({ userId, response }) => response.success({ userId }))
     expect(make('/m', [auth])).type.toBe<Router<'/m', readonly [typeof auth]>>()
     const value: unknown = new Users()
-    if (value instanceof Router) expect(RouteInspector.inspect(value).middlewares).type.not.toBe<[]>()
+    if (value instanceof Router) expect(inspect(value).middlewares).type.not.toBe<[]>()
   })
 
   test('routes started with group.path() are typed when they are registered themselves', () => {

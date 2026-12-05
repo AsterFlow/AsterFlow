@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values/aliases exist only for tstyche */
 
 import { AsterFlow, type BuildRouteContext, type InferPath, type InferRoutesContext, type RouteResponse } from 'asterflow'
-import { Method, Router, Middleware, RouteInspector, type PropsOf } from '@asterflow/router'
+import { Method, Router, Middleware, inspect, extend, type PropsOf } from '@asterflow/router'
 import type { AsterResponse, Responders } from '@asterflow/response'
 import { z } from 'zod'
 import { describe, expect, test } from 'tstyche'
@@ -15,8 +15,8 @@ describe('Method', () => {
       type: ['get']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get']>()
-    expect(RouteInspector.inspect(route).path).type.toBe<'/x'>()
+    expect(inspect(route).methods).type.toBe<readonly ['get']>()
+    expect(inspect(route).path).type.toBe<'/x'>()
   })
 
   test('put and explicit path are preserved', () => {
@@ -25,8 +25,8 @@ describe('Method', () => {
       type: ['put']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).path).type.toBe<'/put'>()
-    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['put']>()
+    expect(inspect(route).path).type.toBe<'/put'>()
+    expect(inspect(route).methods).type.toBe<readonly ['put']>()
   })
 
   test('array of verbs is preserved', () => {
@@ -35,7 +35,7 @@ describe('Method', () => {
       type: ['get', 'post']
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get', 'post']>()
+    expect(inspect(route).methods).type.toBe<readonly ['get', 'post']>()
   })
 
   test('default verb is get', () => {
@@ -43,7 +43,7 @@ describe('Method', () => {
       path: '/default'
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).methods).type.toBe<readonly ['get']>()
+    expect(inspect(route).methods).type.toBe<readonly ['get']>()
   })
 
   test('invalid verb is rejected', () => {
@@ -61,13 +61,13 @@ describe('Router', () => {
   test('prefix and subpath are preserved', () => {
     const route = new Router({ path: '/api' }).path('users/:id')
 
-    expect(RouteInspector.inspect(route).path).type.toBe<'/api/users/:id'>()
+    expect(inspect(route).path).type.toBe<'/api/users/:id'>()
   })
 
   test('route groups and trailing slashes are normalized', () => {
     const router = new Router({ path: '/(protected)/api/' })
 
-    expect(RouteInspector.inspect(router).prefix).type.toBe<'/api'>()
+    expect(inspect(router).prefix).type.toBe<'/api'>()
     expect<PropsOf<ReturnType<typeof router.path<'users/'>>>['path']>().type.toBe<'/api/users'>()
     expect<PropsOf<ReturnType<typeof router.path<'/admin/'>>>['path']>().type.toBe<'/api/admin'>()
   })
@@ -75,7 +75,7 @@ describe('Router', () => {
   test('empty prefix is preserved for fs-derived groups', () => {
     const router = new Router({ path: '' })
 
-    expect(RouteInspector.inspect(router).prefix).type.toBe<''>()
+    expect(inspect(router).prefix).type.toBe<''>()
     expect<PropsOf<ReturnType<typeof router.path<'users'>>>['path']>().type.toBe<'/users'>()
     expect<PropsOf<ReturnType<typeof router.path<''>>>['path']>().type.toBe<'/'>()
   })
@@ -206,7 +206,7 @@ describe('Path normalization', () => {
       path: '/(protected)/api'
     }).handler(({ response }) => response.success({ ok: true }))
 
-    expect(RouteInspector.inspect(route).path).type.toBe<'/api'>()
+    expect(inspect(route).path).type.toBe<'/api'>()
   })
 
   test('InferPath strips route groups', () => {
@@ -228,7 +228,7 @@ describe('Path normalization', () => {
 
 describe('extend', () => {
   test('extend without a type argument keeps the request intact', () => {
-    RouteInspector.extend(new Method({ path: '/ext' }), { flag: true }).handler(({ request, response }) => {
+    extend(new Method({ path: '/ext' }), { flag: true }).handler(({ request, response }) => {
       expect(request.getBody).type.not.toBe<unknown>()
       return response.success({ ok: true })
     })

@@ -7,7 +7,7 @@ import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { MixinConflictError, Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter, RouteInspector } from '../packages/router/src/index'
+import { Method, type AnyRouter, extend } from '../packages/router/src/index'
 import { HelmetResponse } from '../plugins/helmet/src/controllers/HelmetResponse'
 import { HelmetRuntime } from '../plugins/helmet/src/controllers/HelmetRuntime'
 import * as helmet from '../plugins/helmet/src/index'
@@ -629,7 +629,7 @@ describe('helmet plugin: per-route', () => {
 
   test('a non-object route value set via extend() after listen() is memoized: logged once, app policy used', async () => {
     const app = await listen(makeApp())
-    app.controller(RouteInspector.extend(new Method({ path: '/late-true' }), { helmet: true as never }).handler(({ response }) => response.success({})))
+    app.controller(extend(new Method({ path: '/late-true' }), { helmet: true as never }).handler(({ response }) => response.success({})))
     for (let i = 0; i < 3; i++) expectDefaults((await call(app, '/late-true')).headers)
     expect(error).toHaveBeenCalledTimes(1)
   })

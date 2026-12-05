@@ -4,7 +4,7 @@ import { adapters } from '../packages/adapter/src/index'
 import { createBunRequest, InvalidBodyError } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { Method, RouteInspector, Router } from '../packages/router/src/index'
+import { Method, extend, Router } from '../packages/router/src/index'
 import { NodeProbe } from './helpers/node-probe'
 import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
 
@@ -75,8 +75,8 @@ describe('wrong arguments say what to pass', () => {
 
   test('a route with a handler still needs its plugins, before and after listen()', async () => {
     const ok = ({ response }: { response: AsterResponse }) => response.send('reached')
-    const served = RouteInspector.extend(new Method({ path: '/served' }), { servedBy: 'live' }).handler(ok)
-    const guarded = RouteInspector.extend(new Method({ path: '/guarded' }), { requiredPlugins: ['known', 'guard'] }).handler(ok)
+    const served = extend(new Method({ path: '/served' }), { servedBy: 'live' }).handler(ok)
+    const guarded = extend(new Method({ path: '/guarded' }), { requiredPlugins: ['known', 'guard'] }).handler(ok)
     const app = new AsterFlow().use(Plugin.create({ name: 'known' })).controller(guarded)
     await expect(app.listen({ port: 0 })).rejects.toThrow('Route GET /guarded uses the plugin "guard", which is not registered: call app.use(...) with it before listen()')
 

@@ -151,5 +151,5 @@ export interface WebSocketRouteOptions<
   drain?(conn: WebSocketConnection<Params, Data>): void | Promise<void>
 }
 
-/** Erased shape of the options, as they sit in `RouteInspector.inspect(route).extensions.ws`. */
+/** Erased shape of the options, as they sit in `inspect(route).extensions.ws`. */
 export type AnyWebSocketRouteOptions = WebSocketRouteOptions<AnySchema | undefined, Record<string, unknown>, object>

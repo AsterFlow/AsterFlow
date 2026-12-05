@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { Readable } from 'node:stream'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../../../core/src/index'
 import { adapters } from '../../../packages/adapter/src/index'
-import { Method, RouteInspector } from '../../../packages/router/src/index'
+import { Method, extend } from '../../../packages/router/src/index'
 
 /** Text of every error thrown by the routes: it must not reach a client in production. */
 export const SECRET = 'secret-db-password'
@@ -88,7 +88,7 @@ export class StreamFailures {
       },
       cancel: () => release()
     }))))
-    app.controller(RouteInspector.extend(new Method({ path: '/upload' }).type('post'), { rawBody: true }).handler(async ({ request, response }) => {
+    app.controller(extend(new Method({ path: '/upload' }).type('post'), { rawBody: true }).handler(async ({ request, response }) => {
       let size = 0
       const body = request.getBodyStream()
       if (body) for await (const chunk of body) size += chunk.byteLength

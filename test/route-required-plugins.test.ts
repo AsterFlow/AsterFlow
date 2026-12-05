@@ -5,7 +5,7 @@ import { cookiePlugin } from '@asterflow/cookie'
 import { csrfPlugin } from '@asterflow/csrf'
 import { jwtPlugin } from '@asterflow/jwt'
 import type { AsterResponse } from '@asterflow/response'
-import { type AnyRouter, Method, RouteInspector } from '@asterflow/router'
+import { type AnyRouter, Method, inspect } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { z } from 'zod'
 
@@ -50,10 +50,10 @@ describe.each(routes)('a route that uses the %s plugin', (name, route, registere
 })
 
 test('a route that opts out of csrf needs no plugin', () => {
-  expect(RouteInspector.inspect(path().csrf(false)).extensions).toEqual({ csrf: false })
+  expect(inspect(path().csrf(false)).extensions).toEqual({ csrf: false })
 })
 
 test('every route option adds its plugin once', () => {
   const route = path().auth().jwt().auth()
-  expect(RouteInspector.inspect(route).extensions.requiredPlugins).toEqual(['auth', 'jwt'])
+  expect(inspect(route).extensions.requiredPlugins).toEqual(['auth', 'jwt'])
 })
