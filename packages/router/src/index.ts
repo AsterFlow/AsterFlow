@@ -4,14 +4,14 @@ export { Middleware } from './controllers/Middleware'
 export { Router, RouterClass } from './controllers/Router'
 export { Routes } from './controllers/Routes'
 export { augment, extend, inspect, mount } from './utils/route'
-export { register, validate, vendor } from './utils/schema'
+export { validate, vendor } from './utils/schema'
 
 export type { RouteDefinition, RouterDefinition } from './types/inspect'
 export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, MethodRunArgs, PluginContexts, RouteExtensions } from './types/method'
 export type { AnyMiddleware, MiddlewareContinue, MiddlewareNext, MiddlewareOptions, MiddlewareRunArgs, MiddlewareRunResult } from './types/middleware'
 export type { AnyRouter, RouterOptions } from './types/router'
 export type { MatchUrl, RouteEntry, RoutesOptions } from './types/routes'
-export type { AnySchema, InferSchema, SchemaAdapter, SchemaIssue, SchemaResult, Schemas } from './types/schema'
+export type { AnySchema, InferSchema, SchemaIssue, SchemaResult } from './types/schema'
 
 /* Named by the types of `Method` and `Router` chains: an exported route needs them in its declaration file. */
 export type { RouteProps, RouterProps } from './types/inspect'

@@ -30,7 +30,6 @@
 
     // Relative to this file, also for the configs that extend it.
     "paths": {
-      "@asterflow/router/typebox": ["../packages/router/src/typebox.ts"],
       "@asterflow/*": ["../packages/*/src/index.ts", "./*/src/index.ts"],
       "asterflow": ["../core/src/index.ts"]
     }

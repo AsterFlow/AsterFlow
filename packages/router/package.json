@@ -36,20 +36,10 @@
         "types": "./dist/types/index.d.cts",
         "default": "./dist/cjs/index.cjs"
       }
-    },
-    "./typebox": {
-      "import": {
-        "types": "./dist/types/typebox.d.ts",
-        "default": "./dist/mjs/typebox.js"
-      },
-      "require": {
-        "types": "./dist/types/typebox.d.cts",
-        "default": "./dist/cjs/typebox.cjs"
-      }
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "dependencies": {
     "@asterflow/adapter": "workspace:*",

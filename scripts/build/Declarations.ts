@@ -4,7 +4,6 @@ import { glob } from 'glob'
 import { dirname, join, relative } from 'path'
 import ts from 'typescript'
 import type { PackageManifest } from '../utils'
-import { Bundler } from './Bundler'
 import { DependencyRules } from './DependencyRules'
 
 /** The `.d.ts` files of one built package. */
@@ -13,7 +12,7 @@ export class Declarations {
 
   /**
    * Makes the declarations usable by every module resolution mode: relative
-   * specifiers get the extension Node16 requires, and `index.d.cts` (and one per subpath) is created.
+   * specifiers get the extension Node16 requires, and `index.d.cts` is created.
    *
    * @throws When a relative specifier leads nowhere or a package is not declared in the manifest.
    */
@@ -48,10 +47,8 @@ export class Declarations {
     }
     if (problems.length > 0) throw new Error(problems.sort().join('\n'))
 
-    for (const name of ['index', ...Bundler.subpaths(this.manifest)]) {
-      const file = join(this.directory, `${name}.d.ts`)
-      if (existsSync(file)) await cp(file, join(this.directory, `${name}.d.cts`))
-    }
+    const index = join(this.directory, 'index.d.ts')
+    if (existsSync(index)) await cp(index, join(this.directory, 'index.d.cts'))
   }
 
   /** @returns The specifier with extension (`./a.js`, `./a/index.js`), or `undefined` when no declaration answers for it. */
