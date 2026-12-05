@@ -76,7 +76,7 @@ Query and path values are strings. TypeBox converts them (`'7'` to `7`, `'true'`
 
 `typebox` ships only ES modules, and the router loads it synchronously with `require()`, so the router needs Node 20.19+ or 22.12+.
 
-AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed). kfg is not supported either: use TypeBox, which kfg is built on; see [From 3.0.0-beta.2](migration/2.x-to-3.0.md#from-300-beta2).
+AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed).
 
 ## What is validated
 
