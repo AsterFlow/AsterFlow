@@ -10,6 +10,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `@asterflow/cookie` parses and formats cookies with [`cookie`](https://github.com/jshttp/cookie). Quotes around a value are kept (`a="b"` reads `"b"`), a pair with an empty name is kept, and values are encoded with fewer escapes (`user:1` instead of `user%3A1`). `CookieParser.decode`, `CookieSerializer.encode` and `CookieSerializer.attributes` were removed.
 - `@asterflow/static` reads `Range` with [`range-parser`](https://github.com/jshttp/range-parser) and the conditional headers with [`fresh`](https://github.com/jshttp/fresh). A request with `Cache-Control: no-cache` never gets a 304, and `bytes=-N` on an empty file answers 200 instead of 416.
 - The `MemoryStore` of `@asterflow/session` and of `@asterflow/rate-limit` keep their entries in [`lru-cache`](https://github.com/isaacs/node-lru-cache). Session: `cleanupInterval`, `timer` and `close()` were removed, and `sweep()` returns nothing. Rate limit: `sweepIntervalMs` and `sweepBatchSize` were removed.
+- `@asterflow/multipart` no longer ships the generated IANA union of 2,300 MIME types. `KnownMimeType` is a list of common types plus any `type/subtype` with a registered top-level type, and the per-category types (`ApplicationMimeType`, `ImageMimeType`...) were removed.
 
 ## 3.0.0-beta.2
 
