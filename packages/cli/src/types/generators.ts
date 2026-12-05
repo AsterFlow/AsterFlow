@@ -1,5 +1,5 @@
 import type { PluginCatalog } from '../registry/catalog/PluginCatalog'
-import type { AdapterDefinition } from './registry'
+import type { RuntimeDefinition } from './registry'
 
 /** What the `ProjectWriter` did with a file. */
 export type WriteOutcome = 'written' | 'unchanged' | 'example' | 'dry-run'
@@ -12,7 +12,7 @@ export interface WriteResult {
 
 /** Constructor options of `ProjectPlan`. */
 export interface ProjectPlanOptions {
-  adapter: AdapterDefinition
+  runtime: RuntimeDefinition
   /** Ids requested by the user (dependencies are resolved here). */
   pluginIds: readonly string[]
   /**

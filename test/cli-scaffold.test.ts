@@ -18,7 +18,7 @@ const SECURITY = ['cors', 'helmet', 'cookie', 'session', 'csrf', 'jwt', 'auth', 
 const originalFetch = globalThis.fetch
 let root = ''
 
-interface Case { name: string, plugins: string[], fs: boolean, adapter?: string }
+interface Case { name: string, plugins: string[], fs: boolean, runtime?: string }
 
 const CASES: Case[] = [
   ...ALL.filter((id) => id !== 'fs').flatMap((id) => [
@@ -31,20 +31,21 @@ const CASES: Case[] = [
   { name: 'all-fs', plugins: ALL, fs: true },
   { name: 'all-plain', plugins: ALL.filter((id) => id !== 'fs'), fs: false },
   // The other runtime.
-  { name: 'node-plain', plugins: ['cors', 'cookie', 'jwt', 'websocket', 'multipart'], fs: false, adapter: 'node' },
-  { name: 'node-fs', plugins: ['fs', 'helmet', 'auth', 'csrf', 'openapi'], fs: true, adapter: 'node' },
-  { name: 'node-session-plain', plugins: ['cors', 'session', 'rate-limit', 'static'], fs: false, adapter: 'node' }
+  { name: 'node-plain', plugins: ['cors', 'cookie', 'jwt', 'websocket', 'multipart'], fs: false, runtime: 'node' },
+  { name: 'node-fs', plugins: ['fs', 'helmet', 'auth', 'csrf', 'openapi'], fs: true, runtime: 'node' },
+  { name: 'node-session-plain', plugins: ['cors', 'session', 'rate-limit', 'static'], fs: false, runtime: 'node' }
 ]
 
 /** Same mapping as `packages/tsconfig.base.json`, but absolute. */
 const PATHS = {
+  '@asterflow/request/internal': [join(REPO, 'packages/request/src/internal.ts')],
   '@asterflow/*': [join(REPO, 'packages/*/src/index.ts'), join(REPO, 'plugins/*/src/index.ts')],
   asterflow: [join(REPO, 'core/src/index.ts')]
 }
 
 async function scaffold(name: string, plugins: string[], extra: Record<string, unknown> = {}): Promise<string> {
   const dir = join(root, name)
-  await runInit({ directory: dir, name: 'demo-app', adapter: 'bun', plugins: plugins.join(','), install: false, git: false, yes: true, packageManager: 'bun', ...extra })
+  await runInit({ directory: dir, name: 'demo-app', runtime: 'bun', plugins: plugins.join(','), install: false, git: false, yes: true, packageManager: 'bun', ...extra })
   return dir
 }
 
@@ -56,7 +57,7 @@ beforeAll(async () => {
   const out = spyOn(process.stdout, 'write').mockImplementation(() => true)
   const log = spyOn(console, 'log').mockImplementation(() => {})
   // init already runs `asterflow generate` when @asterflow/fs is present.
-  for (const entry of CASES) await scaffold(entry.name, entry.plugins, entry.adapter ? { adapter: entry.adapter } : {})
+  for (const entry of CASES) await scaffold(entry.name, entry.plugins, entry.runtime ? { runtime: entry.runtime } : {})
   out.mockRestore()
   log.mockRestore()
   globalThis.fetch = originalFetch
@@ -67,7 +68,7 @@ afterAll(async () => {
 })
 
 describe('scaffold matrix', () => {
-  test.each(CASES)('$name: example files, env and README', async ({ name, plugins, fs, adapter }) => {
+  test.each(CASES)('$name: example files, env and README', async ({ name, plugins, fs, runtime }) => {
     const dir = join(root, name)
     expect(existsSync(join(dir, 'src/routes.gen.ts'))).toBe(fs)
     const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'))
@@ -97,7 +98,7 @@ describe('scaffold matrix', () => {
         }
       }
       expect(await readFile(join(dir, '.gitignore'), 'utf-8')).toContain('.env')
-      expect(pkg.scripts.start).toBe(adapter && adapter !== 'bun' ? 'node dist/index.mjs' : 'bun dist/index.mjs')
+      expect(pkg.scripts.start).toBe(runtime && runtime !== 'bun' ? 'node dist/index.mjs' : 'bun dist/index.mjs')
       expect(await readFile(join(dir, 'src/lib/env.ts'), 'utf-8')).toContain('is missing')
     } else {
       expect(existsSync(join(dir, '.env.example'))).toBe(false)
@@ -161,17 +162,17 @@ function freePort(): number {
 
 /**
  * Boots a generated project and waits for `probe` to answer: `bun run src/index.ts`, or the
- * bundle started by the generated `start` script for the adapters that run on Node.
+ * bundle started by the generated `start` script for the runtimes that run on Node.
  */
 class BootedApp {
   base = ''
   logs = ''
   #proc: ReturnType<typeof Bun.spawn> | undefined
 
-  async start(name: string, plugins: string[], probe: string, env: Record<string, string> = {}, adapter = 'bun'): Promise<void> {
+  async start(name: string, plugins: string[], probe: string, env: Record<string, string> = {}, runtime = 'bun'): Promise<void> {
     const out = spyOn(process.stdout, 'write').mockImplementation(() => true)
     const log = spyOn(console, 'log').mockImplementation(() => {})
-    const dir = await scaffold(name, plugins, { adapter })
+    const dir = await scaffold(name, plugins, { runtime })
     out.mockRestore()
     log.mockRestore()
     // Bun honors the project's tsconfig `paths` at runtime.
@@ -182,7 +183,7 @@ class BootedApp {
     const port = freePort()
     this.base = `http://127.0.0.1:${port}`
     let command = [process.execPath, 'run', 'src/index.ts']
-    if (adapter !== 'bun') {
+    if (runtime !== 'bun') {
       // tsdown, which the generated project uses and which keeps the dependencies external, is not
       // installed here. url-ast reads its .wasm next to itself, so it cannot be inlined.
       const build = Bun.spawnSync([process.execPath, 'build', 'src/index.ts', '--target=node', '--format=esm', '--outfile=dist/index.mjs', '--external=url-ast', '--external=kfg'], { cwd: dir })
@@ -440,7 +441,7 @@ describe('only the declared packages are needed', () => {
     const out = spyOn(process.stdout, 'write').mockImplementation(() => true)
     try {
       const dir = join(isolated, 'app')
-      await runInit({ directory: dir, name: 'demo-app', adapter: 'node', plugins: 'cors', install: false, git: false, yes: true, packageManager: 'npm' })
+      await runInit({ directory: dir, name: 'demo-app', runtime: 'node', plugins: 'cors', install: false, git: false, yes: true, packageManager: 'npm' })
       const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')) as { dependencies: Record<string, string>, devDependencies: Record<string, string> }
       for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
         const installed = join(REPO, 'node_modules', name)

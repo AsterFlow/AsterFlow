@@ -16,7 +16,7 @@ import { isFolderEmpty } from '../packages/cli/src/helpers/isFolderEmpty'
 import { isWriteable } from '../packages/cli/src/helpers/isWriteable'
 import { CLI_VERSION, otherMajor, resolveAsterflowVersion, resolveLatestVersion } from '../packages/cli/src/helpers/npmVersion'
 import { projectNameFrom, validateProjectName } from '../packages/cli/src/helpers/validateProjectName'
-import { ADAPTER_REGISTRY } from '../packages/cli/src/registry/adapters'
+import { RUNTIMES } from '../packages/cli/src/registry/runtimes'
 import { detectPackageManager, installCommand, resolvePackageManager, scriptCommand } from '../packages/cli/src/utils/packageManager'
 
 /** Range every AsterFlow package gets when its line has no stable release: the version of this CLI. */
@@ -168,9 +168,9 @@ describe('helpers', () => {
 })
 
 describe('generators', () => {
-  const manifest = async (adapter: string, pluginIds: string[]) => {
+  const manifest = async (runtime: string, pluginIds: string[]) => {
     mockFetch()
-    const plan = new ProjectPlan({ adapter: ADAPTER_REGISTRY[adapter]!, pluginIds })
+    const plan = new ProjectPlan({ runtime: RUNTIMES[runtime]!, pluginIds })
     return PackageManifest.parse(JSON.parse(await new PackageGenerator().render('demo', plan)))
   }
 
@@ -235,7 +235,7 @@ describe('commands', () => {
     expect(lines.join('\n')).toContain('The `prebuild` script exists: add `asterflow generate` to it')
     const pkg = PackageManifest.parse(JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')))
     expect(pkg.scripts).toEqual({ prebuild: 'rm -rf dist', predev: 'asterflow generate' })
-    // routes.gen.ts imports the router and the reference entry imports the adapter.
+    // routes.gen.ts imports the router and the reference entry imports asterflow.
     expect(pkg.dependencies).toEqual({ '@asterflow/fs': OWN_RANGE, '@asterflow/router': OWN_RANGE, asterflow: OWN_RANGE })
     expect(pkg.devDependencies).toEqual({ '@asterflow/cli': OWN_RANGE })
     expect(await readFile(join(dir, '.gitignore'), 'utf-8')).toBe('dist\nsrc/routes.gen.ts\nsrc/routes.types.gen.ts\n')
@@ -288,7 +288,7 @@ describe('init command', () => {
     await runInit({
       directory: target,
       name: 'demo-app',
-      adapter: 'bun',
+      runtime: 'bun',
       plugins: 'fs',
       routes: 'hello',
       install: false,
@@ -315,14 +315,14 @@ describe('init command', () => {
     expect(JSON.parse(await readFile(join(target, 'package.json'), 'utf-8')).name).toBe('my-app')
   })
 
-  test('rejects invalid names and adapters', async () => {
+  test('rejects invalid names and runtimes', async () => {
     const dir = await tempDir()
     const target = join(dir, 'app')
-    await runInit({ directory: target, name: 'INVALID', adapter: 'bun', yes: true, install: false, git: false })
+    await runInit({ directory: target, name: 'INVALID', runtime: 'bun', yes: true, install: false, git: false })
     expect(process.exitCode).toBe(1)
 
     process.exitCode = 0
-    await runInit({ directory: target, name: 'demo-app', adapter: 'nope', yes: true, install: false, git: false })
+    await runInit({ directory: target, name: 'demo-app', runtime: 'nope', yes: true, install: false, git: false })
     expect(process.exitCode).toBe(1)
     process.exitCode = 0
   })

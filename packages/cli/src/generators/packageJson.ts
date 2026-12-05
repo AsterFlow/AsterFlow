@@ -13,7 +13,7 @@ export class PackageGenerator {
   constructor() {}
 
   async render(name: string, plan: ProjectPlan): Promise<string> {
-    const { adapter, plugins, usesFs } = plan
+    const { runtime, plugins, usesFs } = plan
     const asterflowPackages = [
       'asterflow',
       // Route files import `Method` from `@asterflow/router`. Undeclared, the bundler would inline a
@@ -27,7 +27,7 @@ export class PackageGenerator {
       ...asterflowPackages.map((packageName) => resolveAsterflowVersion(packageName))
     ])
 
-    const onNode = adapter.id === 'node'
+    const onNode = runtime.id === 'node'
     const pkg = {
       name,
       version: '0.1.0',
@@ -42,7 +42,7 @@ export class PackageGenerator {
         ...usesFs && { prebuild: FS_SCRIPTS.prebuild },
         build: 'tsdown',
         typecheck: 'tsc --noEmit',
-        start: `${adapter.id} dist/index.mjs`
+        start: `${runtime.id} dist/index.mjs`
       },
       dependencies: PackageGenerator.#sorted({
         ...Object.fromEntries(asterflowPackages.map((packageName, index) => [packageName, versions[index]!])),

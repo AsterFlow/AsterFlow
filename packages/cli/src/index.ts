@@ -6,7 +6,7 @@ import { runGenerate } from './commands/generate'
 import { runInit } from './commands/init'
 import { runList } from './commands/list'
 import { CLI_VERSION } from './helpers/npmVersion'
-import { ADAPTER_IDS } from './registry/adapters'
+import { RUNTIME_IDS } from './registry/runtimes'
 import { pluginCatalog } from './registry/catalog/PluginCatalog'
 
 // Wrapped in an async IIFE (no top-level `await`) so this also builds to
@@ -27,9 +27,9 @@ void (async () => {
           type: 'string',
           describe: 'Project name (defaults to the directory name)'
         })
-        .option('adapter', {
+        .option('runtime', {
           type: 'string',
-          describe: `Adapter to use (${ADAPTER_IDS.join(', ')})`
+          describe: `Runtime to use (${RUNTIME_IDS.join(', ')})`
         })
         .option('plugins', {
           type: 'string',
@@ -69,7 +69,7 @@ void (async () => {
         await runInit({
           directory: argv.directory,
           name: argv.name,
-          adapter: argv.adapter,
+          runtime: argv.runtime,
           plugins: argv.plugins,
           routes: argv.routes,
           examples: argv.examples,

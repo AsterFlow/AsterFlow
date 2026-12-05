@@ -157,17 +157,27 @@ describe('a machine without Bun', () => {
   }, 30_000)
 
   test('a project that needs Bun stops before writing and names the flags', async () => {
-    const { code, text } = await initWithNpm('needsBun', '--adapter', 'bun')
+    const { code, text } = await initWithNpm('needsBun', '--runtime', 'bun')
     expect(code).toBe(1)
-    expect(text).toContain('--adapter node --use-npm')
+    expect(text).toContain('--runtime node --use-npm')
     expect(existsSync(join(root, 'needsBun/package.json'))).toBe(false)
+  }, 30_000)
+
+  test('an unknown runtime and the removed --adapter flag fail without writing', async () => {
+    const unknown = await initWithNpm('unknownRuntime', '--runtime', 'deno')
+    expect(unknown.code).toBe(1)
+    expect(unknown.text).toContain('Unknown runtime "deno". Available: bun, node')
+    const removed = await initWithNpm('removedFlag', '--adapter', 'node')
+    expect(removed.code).toBe(1)
+    expect(removed.text).toContain('Unknown argument')
+    for (const name of ['unknownRuntime', 'removedFlag']) expect(existsSync(join(root, name, 'package.json'))).toBe(false)
   }, 30_000)
 })
 
 describe('generated src/lib/env.ts', () => {
   test('refuses the placeholder of .env.example, accepts a real secret and loads .env on Node', async () => {
     const dir = join(root, 'secrets')
-    await runInit({ directory: dir, plugins: 'jwt', adapter: 'node', install: false, git: false, yes: true })
+    await runInit({ directory: dir, plugins: 'jwt', runtime: 'node', install: false, git: false, yes: true })
     await writeFile(join(dir, 'probe.ts'), 'import { env } from \'./src/lib/env\'\nconsole.log(env.require(\'JWT_SECRET\'))\n')
     const run = async (command: string[], environment: Record<string, string>) => {
       const proc = Bun.spawn(command, { cwd: dir, env: { PATH: originalPath!, ...environment }, stdout: 'pipe', stderr: 'pipe' })
