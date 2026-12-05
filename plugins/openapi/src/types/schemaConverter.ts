@@ -97,22 +97,6 @@ export interface Zod4Like {
   _zod: { def: Zod4Def, pattern?: RegExp }
 }
 
-/** Schema of the `c` builder of `kfg`: JSON Schema plus kfg metadata. */
-export interface KfgNode {
-  [keyword: string]: unknown
-  type?: string
-  required?: string[]
-  properties?: Record<string, KfgNode>
-  patternProperties?: Record<string, KfgNode>
-  additionalProperties?: boolean | KfgNode
-  items?: KfgNode | KfgNode[]
-  anyOf?: KfgNode[]
-  allOf?: KfgNode[]
-  not?: KfgNode
-  /** `c.createms()`: the default is the creation time of the schema. */
-  createms?: boolean
-}
-
 /** Schema being converted: it gets a component name when it turns out to contain itself. */
 export interface RecursionState {
   name?: string

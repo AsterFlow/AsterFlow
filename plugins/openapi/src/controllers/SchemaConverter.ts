@@ -1,7 +1,6 @@
 import { vendor, validate, type AnySchema } from '@asterflow/router'
 import type { JsonSchema, SchemaConvertHook } from '../types/openapi'
-import type { KfgNode, RecursionState, SchemaConverterOptions, Zod4Like, ZodCheck, ZodDef, ZodLike } from '../types/schemaConverter'
-import { KfgSchemaReader } from './KfgSchemaReader'
+import type { RecursionState, SchemaConverterOptions, Zod4Like, ZodCheck, ZodDef, ZodLike } from '../types/schemaConverter'
 import { Zod4Definition } from './Zod4Definition'
 
 const STRING_FORMATS: Record<string, string> = {
@@ -15,7 +14,7 @@ const STRING_FORMATS: Record<string, string> = {
 }
 
 /**
- * Converts validation schemas (zod 3, zod 4 and the `c` builder of `kfg`) into
+ * Converts validation schemas (zod 3 and zod 4) into
  * JSON Schema 2020-12, the OpenAPI 3.1 dialect. The schema describes the input:
  * effects, transforms and pipes are documented as what they accept.
  */
@@ -85,7 +84,6 @@ export class SchemaConverter {
     // Copy: the hook may return a cached/shared object and the builder changes it (multipart).
     if (custom.value) return structuredClone(custom.value)
     if (!SchemaConverter.isSchema(schema)) return this.#unsupported('Unknown schema type; pass `convertSchema` to document it')
-    if (vendor(schema) === 'kfg') return KfgSchemaReader.read(schema as unknown as KfgNode, (result, value) => this.#withDefault(result, () => value))
     const result = this.#zod(schema)
     // `z.describe()` of zod 4 writes to a registry that the `description` getter reads.
     const { description } = schema as { description?: string }
