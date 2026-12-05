@@ -41,7 +41,7 @@ console.assert(Number(port) > 0)
 await app.close()
 ```
 
-The types of `app.server` do not need `@types/bun`: without it, the Bun server is typed by the few members AsterFlow uses.
+`app.server` and the Bun socket handlers use the types of `@types/bun`, which `@asterflow/core` installs for you.
 
 Each application has its own server: two applications in one process do not affect each other. A second `listen()` without `close()` throws.
 

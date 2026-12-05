@@ -116,12 +116,12 @@ describe('Adapter.dispatch plumbing', () => {
   /**
    * @returns A standalone Bun adapter.
    */
-  function driver(): Adapter {
+  function create(): Adapter {
     return standalone('bun')
   }
 
   test('sync onRequest/onSend/send values are used without awaiting', async () => {
-    const adapter = driver()
+    const adapter = create()
     const sent = new AsterResponse().success('ok')
     adapter.onRequest = () => sent
     adapter.onSend = (_request, response) => response
@@ -130,7 +130,7 @@ describe('Adapter.dispatch plumbing', () => {
   })
 
   test('finalHook logs a sync throw and a rejection, and skips when nothing is pending', async () => {
-    const adapter = driver()
+    const adapter = create()
     const error = spyOn(console, 'error').mockImplementation(() => {})
     adapter.onRequest = () => new AsterResponse().success('ok')
     adapter.onFinal = () => { throw new Error('sync final') }

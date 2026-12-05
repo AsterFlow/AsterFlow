@@ -98,7 +98,7 @@ const listen = async (app: AnyAsterflow) => {
 }
 
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
-const driverOf = (app: AnyAsterflow) => app.adapter as Adapter
+const adapterOf = (app: AnyAsterflow) => app.adapter as Adapter
 
 function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
   const raw = new globalThis.Request(`http://local${path}`, init)
@@ -112,7 +112,7 @@ function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
 }
 
 async function call(app: AnyAsterflow, path: string, init: Init = {}) {
-  const response = await driverOf(app).dispatch(makeRequest(app, path, init), (r) => r)
+  const response = await adapterOf(app).dispatch(makeRequest(app, path, init), (r) => r)
   if (!response) throw new Error('dispatch resolved undefined')
   const web = response.toResponse()
   return { response, status: web.status, headers: web.headers, web }
@@ -126,7 +126,7 @@ async function callNode(app: AnyAsterflow, path: string, withRemoveHeader = true
     end: () => {},
     ...withRemoveHeader ? { removeHeader } : {}
   }
-  await driverOf(app).dispatch(makeRequest(app, path), (r) => r.toServerResponse(output as unknown as ServerResponse))
+  await adapterOf(app).dispatch(makeRequest(app, path), (r) => r.toServerResponse(output as unknown as ServerResponse))
   return { head: heads[0]!, removeHeader }
 }
 
@@ -352,7 +352,7 @@ describe('helmet plugin: X-Powered-By', () => {
       // Socket never connected: the ServerResponse only stores headers and body.
       const res = new ServerResponse(new IncomingMessage(new Socket()))
       res.setHeader('X-Powered-By', 'Express')
-      await driverOf(app).dispatch(makeRequest(app, path), (r) => r.toServerResponse(res))
+      await adapterOf(app).dispatch(makeRequest(app, path), (r) => r.toServerResponse(res))
       return res
     }
     const res = await dispatchTo(await listen(makeApp()), '/hello')
@@ -522,7 +522,7 @@ describe('helmet plugin: nonce', () => {
     let captured: AsterResponse | undefined
     const heads: Array<Record<string, unknown>> = []
     const output = { writeHead: (_: number, headers: Record<string, unknown>) => { heads.push(headers) }, end: () => {}, removeHeader: () => {} }
-    await driverOf(app).dispatch(makeRequest(app, '/nonce'), (r) => {
+    await adapterOf(app).dispatch(makeRequest(app, '/nonce'), (r) => {
       captured = r
       return r.toServerResponse(output as unknown as ServerResponse)
     })

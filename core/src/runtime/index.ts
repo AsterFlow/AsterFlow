@@ -1,7 +1,7 @@
 import { Runtime, type AsterRequest, type Request, type RequestLimits } from '@asterflow/request'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream, ResponseStreamError } from '@asterflow/response'
 import type {
-  AdapterLogger,
+  RuntimeLogger,
   ClassResolver,
   CloseOptions,
   ListenOptions,
@@ -24,8 +24,8 @@ export const runtime: Runtime = typeof Bun === 'undefined' ? Runtime.Node : Runt
 type Hook = (request: Request<Runtime>, response: AsterResponse) => Promise<AsterResponse> | AsterResponse
 
 /** What the app gives its adapter. */
-export interface AdapterOptions {
-  logger: AdapterLogger
+export interface RuntimeOptions {
+  logger: RuntimeLogger
   /** Resolves the effective class (with the app's mixins) of `Request`/`AsterResponse`. */
   classes: ClassResolver
   /** Given to every request as `request.limits` (shared: replace it, never change it). */
@@ -42,16 +42,14 @@ export interface AdapterOptions {
  * Serves one app on the runtime the process runs on (`runtime`). Created by the
  * app; the code of each runtime lives in `./bun` and `./node`.
  */
-/** @internal */
-export class Adapter implements AdapterOptions {
+// Merged with the class: the options are its fields, assigned once by the constructor.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export interface Adapter extends RuntimeOptions {}
+/** @internal Used by first-party plugins (WebSocket upgrades) through `app.adapter`. */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export class Adapter {
   /** Runtime that serves the app. */
   readonly runtime: Runtime = runtime
-  logger: AdapterLogger
-  classes: ClassResolver
-  limits: RequestLimits
-  onRequest: Hook
-  onSend: Hook
-  onFinal: AdapterOptions['onFinal']
   /** Running server (set by `listen()`, cleared by `close()`). */
   handle: ServerHandle | undefined = undefined
   /** `close()` in progress; concurrent calls await the same `Promise`. */
@@ -59,13 +57,8 @@ export class Adapter implements AdapterOptions {
   /** Upgrade (WebSocket) handlers. */
   readonly upgrades = new UpgradeRegistry()
 
-  constructor ({ logger, classes, limits, onRequest, onSend, onFinal }: AdapterOptions) {
-    this.logger = logger
-    this.classes = classes
-    this.limits = limits
-    this.onRequest = onRequest
-    this.onSend = onSend
-    this.onFinal = onFinal
+  constructor (options: RuntimeOptions) {
+    Object.assign(this, options)
   }
 
   /** Native server (`Bun.Server` or `http.Server`) after `listen()`; `undefined` before it and after `close()`. */

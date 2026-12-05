@@ -53,15 +53,14 @@
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "@types/bun": "^1.4.5",
         "url-ast": "^5.0.0",
       },
       "peerDependencies": {
-        "@types/bun": "^1.3.0",
         "kfg": "^1.8.0",
         "zod": "^3.25.67 || ^4.0.0",
       },
       "optionalPeers": [
-        "@types/bun",
         "kfg",
         "zod",
       ],

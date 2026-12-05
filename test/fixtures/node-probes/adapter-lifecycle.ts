@@ -17,6 +17,8 @@ export interface LifecycleResult {
   connection: string | undefined
   /** `close()` time (ms) while a keep-alive client keeps sending requests. */
   busyCloseMs: number
+  /** Runtime picked by a plain `new AsterFlow()`. */
+  runtime: string
   /** Body, path and response behaviour. */
   matrix: Record<string, MatrixRow>
 }
@@ -110,6 +112,7 @@ const result: LifecycleResult = {
   ...await upgradeReset(),
   ...await closeInFlight(),
   busyCloseMs: await closeBusy(),
+  runtime: new AsterFlow({ logger: new QuietLogger() }).runtime,
   matrix: await AdapterMatrix.run('node')
 }
 console.log(JSON.stringify(result))

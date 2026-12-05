@@ -71,7 +71,7 @@ const listen = async (app: App) => {
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
 
 /** App adapter (per-app copy of the Bun `adapter` above, with the mixins). */
-const driverOf = (app: App) => app.adapter as Adapter
+const adapterOf = (app: App) => app.adapter as Adapter
 
 /** Request built with the app's effective class (with mixins). */
 function makeRequest(app: App, path: string, init: Init = {}) {
@@ -86,7 +86,7 @@ function makeRequest(app: App, path: string, init: Init = {}) {
 }
 
 async function call(app: App, path: string, init: Init = {}) {
-  const response = await driverOf(app).dispatch(makeRequest(app, path, init), (r) => r)
+  const response = await adapterOf(app).dispatch(makeRequest(app, path, init), (r) => r)
   if (!response) throw new Error('dispatch resolved undefined')
   return { response, status: Number(response.getStatus()), header: response.context.header, web: response.toResponse() }
 }
@@ -99,7 +99,7 @@ async function callNode(app: App, path: string, init: Init = {}) {
     writeHead: (status: number, headers: Record<string, unknown>) => { heads.push({ status, headers }) },
     end: (body: unknown) => { bodies.push(body) }
   }
-  await driverOf(app).dispatch(makeRequest(app, path, init), (r) => r.toServerResponse(output as unknown as ServerResponse))
+  await adapterOf(app).dispatch(makeRequest(app, path, init), (r) => r.toServerResponse(output as unknown as ServerResponse))
   return { head: heads[0]!, body: bodies[0], writes: heads.length }
 }
 

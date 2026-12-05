@@ -1,5 +1,5 @@
 import { HttpErrorBody } from '../../packages/response/src/index'
-import { Adapter, Runtime, type AdapterOptions } from '../../core/src/index'
+import { Adapter, Runtime, type RuntimeOptions } from '../../core/src/index'
 
 /**
  * Serves `app` with the code of `runtime`, whatever the process runs on (Bun runs the
@@ -46,7 +46,7 @@ export function nodeServer(app: { adapter: Adapter }): import('node:http').Serve
  * @param runtime - Runtime the requests come from.
  * @param options - Hooks and settings that replace the defaults.
  */
-export function standalone(runtime: RuntimeName = Runtime.Node, options: Partial<AdapterOptions> = {}): Adapter {
+export function standalone(runtime: RuntimeName = Runtime.Node, options: Partial<RuntimeOptions> = {}): Adapter {
   const adapter = new Adapter({
     logger: console,
     classes: { get: (base) => base },

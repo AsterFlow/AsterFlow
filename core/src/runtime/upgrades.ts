@@ -1,4 +1,4 @@
-import type { BunSocket, BunSocketOf, UpgradeContext, UpgradeHandler } from '../types/runtime'
+import type { BunSocket, UpgradeContext, UpgradeHandler } from '../types/runtime'
 
 /**
  * Upgrade (WebSocket) handlers of an app, stored in `app.adapter.upgrades`.
@@ -11,7 +11,8 @@ export class UpgradeRegistry {
   readonly #handlers = new Set<UpgradeHandler>()
   readonly #listeners = new Set<() => void>()
   #socket: BunSocket | undefined = undefined
-  #locked = false
+  /** Set by Bun while it serves the app: its socket handlers can no longer change. */
+  serving = false
 
   /** Number of registered handlers. */
   get size(): number {
@@ -30,9 +31,9 @@ export class UpgradeRegistry {
    * @param handler - Socket handlers, or `undefined`.
    * @throws While Bun serves the app: set them before `listen()`.
    */
-  set<Data>(handler: BunSocketOf<Data> | undefined): void {
+  set<Data>(handler: BunSocket<Data> | undefined): void {
     if (this.#socket === handler) return
-    if (this.#locked) throw new Error('Bun websocket handlers must be set before listen()')
+    if (this.serving) throw new Error('Bun websocket handlers must be set before listen()')
     this.#socket = handler as BunSocket | undefined
   }
 
@@ -57,17 +58,6 @@ export class UpgradeRegistry {
   onChange(listener: () => void): () => void {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
-  }
-
-  /**
-   * Freezes the socket handlers while Bun serves the app.
-   *
-   * @internal
-   * @returns The function that unfreezes them.
-   */
-  lock(): () => void {
-    this.#locked = true
-    return () => { this.#locked = false }
   }
 
   #notify(): void {

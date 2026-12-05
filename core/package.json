@@ -44,17 +44,13 @@
   },
   "peerDependencies": {
     "kfg": "^1.8.0",
-    "zod": "^3.25.67 || ^4.0.0",
-    "@types/bun": "^1.3.0"
+    "zod": "^3.25.67 || ^4.0.0"
   },
   "peerDependenciesMeta": {
     "kfg": {
       "optional": true
     },
     "zod": {
-      "optional": true
-    },
-    "@types/bun": {
       "optional": true
     }
   },
@@ -63,6 +59,7 @@
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "@asterflow/router": "workspace:*",
-    "url-ast": "^5.0.0"
+    "url-ast": "^5.0.0",
+    "@types/bun": "^1.4.5"
   }
 }

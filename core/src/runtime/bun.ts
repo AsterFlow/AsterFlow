@@ -54,26 +54,29 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
   const maxRequestBodySize = Math.min(Math.max(adapter.limits.maxBodyBytes ?? 0, BUN_MAX_BODY_BYTES), Number.MAX_SAFE_INTEGER)
   // Cast: Bun types `port`/`hostname` against the unix-socket variant of the options.
   const server = Bun.serve({ port, hostname, maxRequestBodySize, fetch, ...(websocket ? { websocket } : {}) } as ServeOptions)
-  const unlock = adapter.upgrades.lock()
+  adapter.upgrades.serving = true
 
   return {
     server,
     async stop({ force, graceMs = DEFAULT_GRACE_MS }) {
-      unlock()
-      // After the grace period, `stop(true)` drops the sockets; a handler that never settles is not awaited.
-      const deadline = force || graceMs === Infinity ? undefined : setTimeout(() => void server.stop(true).catch(() => {}), Math.max(0, graceMs))
-      try {
-        await Promise.race([server.stop(force), ...(deadline ? [timeout(graceMs + 1000)] : [])])
-      } finally {
-        clearTimeout(deadline)
-      }
+      adapter.upgrades.serving = false
+      if (force || graceMs === Infinity) return server.stop(force)
+      let done = false
+      const stopping = server.stop().finally(() => { done = true })
+      // Grace over: drop the sockets, then wait at most 1 s more for handlers that never settle.
+      const expired = sleep(graceMs).then(() => {
+        if (done) return
+        void server.stop(true).catch(() => {})
+        return sleep(1000)
+      })
+      await Promise.race([stopping, expired])
     }
   }
 }
 
 /** Resolves after `ms`, without holding the process open. */
-function timeout(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms).unref())
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)).unref())
 }
 
 /**

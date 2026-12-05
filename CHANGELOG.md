@@ -7,7 +7,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Breaking
 
 - The app picks the runtime by itself: `Bun.serve` under Bun, `node:http` under Node.js. The `driver` option, `adapters.node`, `adapters.bun` and the package `@asterflow/adapter` were removed; the runtime code is part of `asterflow`. Run `bun remove @asterflow/adapter`.
-- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`; `app.is(Runtime.Bun)` narrows both. The types no longer need `@types/bun`.
+- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`; `app.is(Runtime.Bun)` narrows both. `@types/bun` is a dependency of `@asterflow/core`, so `app.server` is always the real `Bun.Server` type.
 - `listen()` without `port` uses `3000` on Node.js too (it picked a free port).
 - `listen()` takes `{ port, hostname }` on both runtimes and returns a promise: the callback, `host` and the other options of `Bun.serve` were removed.
 - `createBunRequest` and `createNodeRequest` were removed from `@asterflow/request`.

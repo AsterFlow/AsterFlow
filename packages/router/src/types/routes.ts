@@ -1,4 +1,4 @@
-import type { AdapterLogger } from 'asterflow'
+import type { RuntimeLogger } from 'asterflow'
 import type { Analyze, AnalyzeInstance } from 'url-ast'
 import type { Method } from '../controllers/Method'
 import type { RouteDefinition, RouteProps, PropsOf } from './inspect'
@@ -31,7 +31,7 @@ export type MatchUrl = Analyze<string> | AnalyzeInstance<string, Analyze<string>
 /** Options of `new Routes(...)`. */
 export interface RoutesOptions {
   /** Receives the warning of a route without a path. */
-  logger: Pick<AdapterLogger, 'warn'>
+  logger: Pick<RuntimeLogger, 'warn'>
   /** Called with each valid route before it is stored; throws to refuse it. */
   check(entry: RouteEntry): void
 }

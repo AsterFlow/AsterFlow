@@ -1,4 +1,5 @@
 import type { Request, Runtime } from '@asterflow/request'
+import type { Server, WebSocketHandler } from 'bun'
 import type { IncomingMessage, Server as HttpServer } from 'http'
 import type { Duplex } from 'stream'
 
@@ -12,7 +13,7 @@ export interface ClassResolver { get<C extends object>(base: C): C }
  * Logger the runtime writes to. Structural: the `Logger` of `asterflow` satisfies
  * it, and so does any object with these three methods.
  */
-export interface AdapterLogger {
+export interface RuntimeLogger {
   /**
    * @param message - Log line.
    * @param details - Extra fields.
@@ -31,36 +32,11 @@ export interface AdapterLogger {
   error(message: string, error?: unknown, details?: Record<string, unknown>): void
 }
 
-/** What `@types/bun` declares for `Bun.serve`, or `never` when it is not installed. */
-type BunServe = typeof globalThis extends { Bun: { serve(options: infer Options): infer Server } } ? { options: Options, server: Server } : never
+/** `Bun.Server`, exposed as `app.server` on Bun. */
+export type BunServer = Server<unknown>
 
-/** The parts of `Bun.Server` AsterFlow uses, for projects without `@types/bun`. */
-export interface BunServerLike {
-  readonly port?: number
-  readonly hostname?: string
-  readonly url: URL
-  upgrade(request: globalThis.Request, options?: { data?: unknown, headers?: Record<string, string> }): boolean
-  requestIP(request: globalThis.Request): { address: string, port: number, family: string } | null
-  stop(force?: boolean): Promise<void>
-}
-
-/** Socket handlers of `Bun.serve({ websocket })`, for projects without `@types/bun`. */
-export interface BunSocketLike {
-  message(ws: never, message: string | Buffer): unknown
-}
-
-/** `Bun.Server` when `@types/bun` is installed, else `BunServerLike`: the public types never need Bun's typings. */
-export type BunServer = [BunServe] extends [never] ? BunServerLike : BunServe['server']
-
-/** `Bun.WebSocketHandler` when `@types/bun` is installed, else `BunSocketLike`. */
-export type BunSocket = [BunServe] extends [never] ? BunSocketLike : NonNullable<BunServe['options'] extends { websocket?: infer Socket } ? Socket : never>
-
-/** Socket handlers whose `ws.data` is `Data` (what the upgrade passed to `server.upgrade(raw, { data })`). */
-export type BunSocketOf<Data> = {
-  [K in keyof BunSocket]: BunSocket[K] extends ((ws: never, ...rest: infer Rest) => infer Result) | undefined
-    ? (ws: Omit<Parameters<NonNullable<BunSocket['message']>>[0], 'data'> & { data: Data }, ...rest: Rest) => Result
-    : BunSocket[K]
-}
+/** Socket handlers of `Bun.serve({ websocket })`; `ws.data` is what the upgrade passed to `server.upgrade(raw, { data })`. */
+export type BunSocket<Data = unknown> = WebSocketHandler<Data>
 
 /** Options of `app.listen()`, the same on every runtime. */
 export interface ListenOptions {

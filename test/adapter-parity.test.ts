@@ -49,6 +49,10 @@ describe.skipIf(NodeProbe.skip)('on real Node', () => {
     result = await NodeProbe.run(NodeProbe.node!, NodeProbe.bundle('test/fixtures/node-probes/adapter-lifecycle.ts'))
   }, 60_000)
 
+  test('a plain app picks Node.js by itself', () => {
+    expect(result.runtime).toBe('node')
+  })
+
   test('the same request gets the same answer', () => {
     expect(result.matrix).toMatchObject(EXPECTED)
   })
