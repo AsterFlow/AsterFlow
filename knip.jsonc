@@ -8,8 +8,8 @@
     ".": {
       "entry": ["scripts/*.ts", "scripts/smoke/*", "test/**/*.test.ts", "test/fixtures/**/*.ts", "test-d/**/*.test-d.ts"],
       // Run as commands by scripts/verify-packages.ts and by the projects that the CLI tests generate,
-      // a peer of kfg, and dependencies of the workspaces that the tests also import.
-      "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "tsdown", "@sinclair/typebox", "url-ast", "ws"]
+      // and dependencies of the workspaces that the tests also import.
+      "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "tsdown", "url-ast", "ws"]
     },
     "packages/*": { "entry": "src/index.ts" },
     "plugins/*": { "entry": ["src/index.ts", "bench/*.ts"], "ignoreDependencies": ["mitata"] },

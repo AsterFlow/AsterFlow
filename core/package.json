@@ -43,13 +43,9 @@
     "dev": "bun run --inspect=ws://localhost:6499 src/index.ts"
   },
   "peerDependencies": {
-    "kfg": "^1.8.0",
     "zod": "^3.25.67 || ^4.0.0"
   },
   "peerDependenciesMeta": {
-    "kfg": {
-      "optional": true
-    },
     "zod": {
       "optional": true
     }
