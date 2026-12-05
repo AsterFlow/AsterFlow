@@ -57,7 +57,11 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
   // Without socket handlers an inert one keeps a single typed `Bun.serve` call; `fetch` never upgrades then.
   const server = Bun.serve({ port, hostname, maxRequestBodySize, fetch, websocket: websocket ?? { message() {} } })
   const upgrade = server.upgrade.bind(server)
-  server.upgrade = (raw, options) => upgrade(raw, options) && !!upgraded.add(raw)
+  server.upgrade = (raw, options) => {
+    if (!upgrade(raw, options)) return false
+    upgraded.add(raw)
+    return true
+  }
   adapter.upgrades.serving = true
 
   return {
