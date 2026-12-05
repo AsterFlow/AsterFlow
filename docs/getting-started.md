@@ -48,6 +48,8 @@ const app = new AsterFlow()
 await app.listen({ port: 3000 })
 ```
 
+Prefer TypeBox? Install `typebox`, add `import '@asterflow/router/typebox'` at the top of `src/index.ts` and write `.schema(Type.Object({ name: Type.String({ minLength: 1 }) }))`; see [Schemas](schemas.md#typebox).
+
 `new AsterFlow()` uses the Node adapter, which also runs on Bun. `Method` without `.type()` answers `GET`.
 
 Call it:
