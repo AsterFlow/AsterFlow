@@ -20,12 +20,8 @@ describe.each([['router', routerManifest as Manifest], ['plugin', pluginManifest
   })
 })
 
-test('the router depends on no schema library', () => {
-  expect(Object.keys((routerManifest as Manifest).peerDependencies ?? {})).not.toContain('zod')
-})
-
-test('the framework peers on no schema library but zod', () => {
-  const core = coreManifest as Manifest
-  expect(Object.keys(core.peerDependencies ?? {})).toEqual(['zod'])
-  expect(Object.keys(core.peerDependenciesMeta ?? {})).toEqual(['zod'])
+test.each([['router', routerManifest as Manifest], ['framework', coreManifest as Manifest]])('the %s peers on zod and typebox, both optional', (_name, manifest) => {
+  const schemas = Object.keys(manifest.peerDependencies ?? {}).filter((name) => name !== 'asterflow').sort()
+  expect(schemas).toEqual(['typebox', 'zod'])
+  expect(schemas.every((name) => manifest.peerDependenciesMeta?.[name]?.optional === true)).toBe(true)
 })
