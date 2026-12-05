@@ -448,7 +448,8 @@ describe('range requests', () => {
     expect(StaticRange.parse('bytes=-0', 10)).toEqual({ type: 'unsatisfiable' })
     expect(StaticRange.parse('bytes=10-', 10)).toEqual({ type: 'unsatisfiable' })
     expect(StaticRange.parse('bytes=0-1', 0)).toEqual({ type: 'unsatisfiable' })
-    expect(StaticRange.parse('bytes=-1', 0)).toEqual({ type: 'unsatisfiable' })
+    // A nonzero suffix is satisfiable on an empty file: a plain 200 (range-parser).
+    expect(StaticRange.parse('bytes=-1', 0)).toEqual({ type: 'none' })
     expect(StaticRange.parse('bytes=5-2', 10)).toEqual({ type: 'none' })
     expect(StaticRange.parse('bytes=-', 10)).toEqual({ type: 'none' })
     expect(StaticRange.parse('bytes=0-1,3-4', 10)).toEqual({ type: 'none' })

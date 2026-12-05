@@ -39,7 +39,9 @@
   "dependencies": {
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
-    "@asterflow/response": "workspace:*"
+    "@asterflow/response": "workspace:*",
+    "fresh": "^3.0.0",
+    "range-parser": "^2.0.0"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"
