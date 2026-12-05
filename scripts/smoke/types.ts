@@ -18,3 +18,7 @@ export const app = new AsterFlow()
     const name: string = schema.name
     return response.created({ name })
   }))
+
+// typebox is not installed here: a plain object must still be refused, not widened to `any`.
+// @ts-expect-error a plain object is not a schema
+new Method().schema({ name: 'x' })

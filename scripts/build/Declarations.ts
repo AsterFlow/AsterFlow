@@ -30,6 +30,11 @@ export class Declarations {
       for (const { fileName, pos, end } of importedFiles.toSorted((a, b) => b.pos - a.pos)) {
         if (!fileName.startsWith('.')) {
           if (!rules.allowsType(fileName)) problems.push(rules.violation(file, fileName))
+          // A project without the optional peer must still typecheck with `skipLibCheck: false`.
+          else if (this.optional(fileName)) {
+            const line = output.lastIndexOf('\n', pos) + 1
+            output = `${output.slice(0, line)}// @ts-ignore -- optional peer dependency\n${output.slice(line)}`
+          }
           continue
         }
         const resolved = this.resolve(dirname(path), fileName)
@@ -49,6 +54,11 @@ export class Declarations {
 
     const index = join(this.directory, 'index.d.ts')
     if (existsSync(index)) await cp(index, join(this.directory, 'index.d.cts'))
+  }
+
+  /** @returns Whether `specifier` belongs to an optional peer dependency. */
+  private optional(specifier: string): boolean {
+    return this.manifest.peerDependenciesMeta?.[DependencyRules.packageOf(specifier)]?.optional === true
   }
 
   /** @returns The specifier with extension (`./a.js`, `./a/index.js`), or `undefined` when no declaration answers for it. */
