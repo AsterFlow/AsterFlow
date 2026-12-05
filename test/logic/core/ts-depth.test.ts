@@ -30,7 +30,7 @@ function writeFixture (dir: string, mode: Mode, n: number) {
     }
   }
   if (mode === 'split') {
-    // Same mixed chain, split into 20-link statements (variant previously in test-d/ts-depth-100).
+    // Same mixed chain, split into 20-link statements (variant previously in test/types/core/ts-depth-100).
     const size = 20
     for (let s = 0; s * size < chain.length; s++) {
       const head = s === 0 ? 'new AsterFlow()' : `a${s - 1}`
