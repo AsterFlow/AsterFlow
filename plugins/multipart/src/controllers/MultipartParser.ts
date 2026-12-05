@@ -59,50 +59,39 @@ function resolveBusboy(namespace: unknown): BusboyFactory {
 const busboy = resolveBusboy(busboyNS)
 
 class ParsedFile implements MultipartFile {
-  fieldName: string
-  filename: string
-  encoding: string
-  mimeType: string
-  size: number
-  extension: string
-  buffer?: Buffer
-  tempPath?: string
+  declare fieldName: string
+  declare filename: string
+  declare encoding: string
+  declare mimeType: string
+  declare size: number
+  declare extension: string
+  declare buffer?: Buffer
+  declare tempPath?: string
 
   constructor(data: Omit<MultipartFile, 'toBuffer' | 'save' | 'stream'>) {
-    this.fieldName = data.fieldName
-    this.filename = data.filename
-    this.encoding = data.encoding
-    this.mimeType = data.mimeType
-    this.size = data.size
-    this.extension = data.extension
-    this.buffer = data.buffer
-    this.tempPath = data.tempPath
+    Object.assign(this, data)
   }
 
   async toBuffer(): Promise<Buffer> {
-    if (this.buffer) return this.buffer
-    if (this.tempPath) return readFile(this.tempPath)
-    throw new Error(`No data available for file "${this.filename}"`)
+    return this.buffer ?? readFile(this.#path())
   }
 
   async save(path: string, { overwrite = true }: SaveOptions = {}): Promise<void> {
     await mkdir(dirname(path), { recursive: true })
-
-    if (this.buffer) {
-      await writeFile(path, this.buffer, { flag: overwrite ? 'w' : 'wx' })
-      return
-    }
-    if (this.tempPath) {
-      await copyFile(this.tempPath, path, overwrite ? 0 : constants.COPYFILE_EXCL)
-      return
-    }
-    throw new Error(`No data available for file "${this.filename}"`)
+    if (this.buffer) await writeFile(path, this.buffer, { flag: overwrite ? 'w' : 'wx' })
+    else await copyFile(this.#path(), path, overwrite ? 0 : constants.COPYFILE_EXCL)
   }
 
   stream(): NodeJS.ReadableStream {
     if (this.buffer) return Readable.from(this.buffer)
     // Opened now: the file is removed once the response is handed to the transport, which may be before the first read.
-    if (this.tempPath) return createReadStream(this.tempPath, { fd: openSync(this.tempPath, 'r') })
+    const path = this.#path()
+    return createReadStream(path, { fd: openSync(path, 'r') })
+  }
+
+  /** Spooled file, or the error of a file that has neither bytes nor a path. */
+  #path(): string {
+    if (this.tempPath) return this.tempPath
     throw new Error(`No data available for file "${this.filename}"`)
   }
 }
