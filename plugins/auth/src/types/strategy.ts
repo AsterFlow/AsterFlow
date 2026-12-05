@@ -1,6 +1,6 @@
+import type { AuthTokenReader } from './tokenSource'
 import type { JWT, JWTOptions, JWTVerifyOptions } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
-import type { AuthTokenSource } from '../controllers/AuthTokenSource'
 
 /** What a user lookup may return: the user, or `null`, `undefined` or `false` when there is none. */
 export type AuthLookup<User> = User | null | undefined | false | Promise<User | null | undefined | false>
@@ -12,7 +12,7 @@ export interface BearerStrategyOptions<P extends object, User> {
   /** `JWT` instance (shareable with `app.jwt`) or options to create one. */
   jwt: JWT<P> | JWTOptions
   /** Sources in order of precedence (default: only the `Authorization: Bearer` header). */
-  sources?: readonly AuthTokenSource[]
+  sources?: readonly AuthTokenReader[]
   /** `verify()` overrides (e.g. `audience`, `issuer`). */
   verify?: JWTVerifyOptions
   /**
@@ -47,7 +47,7 @@ export interface ApiKeyStrategyOptions<User> {
   /** Query parameter (default `false`: off, the key should not go in the URL). */
   query?: string | false
   /** Explicit sources; when given, `header`/`query` are ignored. */
-  sources?: readonly AuthTokenSource[]
+  sources?: readonly AuthTokenReader[]
   /** Static keys → user, compared in constant time (no early exit). */
   keys?: Readonly<Record<string, User>>
   /**

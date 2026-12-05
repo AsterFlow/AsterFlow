@@ -105,7 +105,7 @@ declare module '@asterflow/auth' {
 }
 ```
 
-Token sources (`AuthTokenSource`): `authorization(scheme)`, `header(name)`, `cookie(name, { signer })`, `query(name)`. The first source that finds a value wins, so list the header first to give it precedence:
+Token sources (`AuthTokenSource`): `authorization(scheme)`, `header(name)`, `cookie(name, { signer })`, `query(name)`. Each returns an `AuthTokenReader`, a plain `(request) => string | undefined`, so any such function is a source too. The first source that finds a value wins, so list the header first to give it precedence:
 
 ```ts
 import { AuthTokenSource, BearerStrategy } from '@asterflow/auth'

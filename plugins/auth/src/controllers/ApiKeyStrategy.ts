@@ -1,19 +1,20 @@
+import type { AuthTokenReader } from '../types/tokenSource'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { AsterRequest } from '@asterflow/request'
 import { AuthErrorCodes } from './AuthError'
 import type { AuthUser } from '../types/auth'
 import { AuthError } from './AuthError'
-import { AuthResult } from './AuthResult'
+import * as AuthResult from './AuthResult'
 import type { AuthOutcome } from '../types/result'
 import type { ApiKeyStrategyOptions } from '../types/strategy'
 import { AuthStrategy } from './AuthStrategy'
-import { AuthTokenSource } from './AuthTokenSource'
+import * as AuthTokenSource from './AuthTokenSource'
 
 /** API key by header (or query, if enabled). */
 export class ApiKeyStrategy<User = AuthUser> extends AuthStrategy<User> {
   readonly name: string
   readonly scheme: string
-  override readonly sources: readonly AuthTokenSource[]
+  override readonly sources: readonly AuthTokenReader[]
   readonly #secrets: AuthSecret
   readonly #users: readonly User[]
   readonly #validate: ApiKeyStrategyOptions<User>['validate']
@@ -45,8 +46,8 @@ export class ApiKeyStrategy<User = AuthUser> extends AuthStrategy<User> {
     }
   }
 
-  private static defaultSources({ header = 'x-api-key', query = false }: ApiKeyStrategyOptions<unknown>): AuthTokenSource[] {
-    const sources: AuthTokenSource[] = []
+  private static defaultSources({ header = 'x-api-key', query = false }: ApiKeyStrategyOptions<unknown>): AuthTokenReader[] {
+    const sources: AuthTokenReader[] = []
     if (header) sources.push(AuthTokenSource.header(header))
     if (query) sources.push(AuthTokenSource.query(query))
     return sources

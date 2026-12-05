@@ -1,9 +1,9 @@
+import type { AuthTokenReader } from '../types/tokenSource'
 import { AuthChallenge } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
 import type { AuthChallengeParams, AuthUser } from '../types/auth'
-import { AuthResult } from './AuthResult'
+import * as AuthResult from './AuthResult'
 import type { AuthFail, AuthOutcome, AuthSkip } from '../types/result'
-import type { AuthTokenSource } from './AuthTokenSource'
 
 /**
  * Base of the strategies. `authenticate` returns `AuthResult.skip()` (no
@@ -16,7 +16,7 @@ export abstract class AuthStrategy<User = AuthUser> {
   /** `WWW-Authenticate` scheme (`Bearer`, `ApiKey`, ...). */
   abstract readonly scheme: string
   /** Credential sources, in order of precedence (used by `readCredential`). */
-  readonly sources: readonly AuthTokenSource[] = []
+  readonly sources: readonly AuthTokenReader[] = []
 
   /**
    * Called once per app in `listen()`: load keys or check the configuration here.
@@ -43,7 +43,7 @@ export abstract class AuthStrategy<User = AuthUser> {
   protected readCredential(request: AsterRequest): string | AuthSkip | AuthFail {
     try {
       for (const source of this.sources) {
-        const value = source.read(request)
+        const value = source(request)
         if (value !== undefined) return value
       }
     } catch (error) {
