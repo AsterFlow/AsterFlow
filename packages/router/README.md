@@ -20,7 +20,7 @@ Install it next to `asterflow`, with the schema library you use:
 bun add asterflow@next @asterflow/router@next zod       # or typebox, or any Standard Schema library
 ```
 
-The router depends on no schema library: zod and typebox are optional peers, and the others go through [Standard Schema](https://standardschema.dev).
+The router depends on no schema library: typebox is an optional peer, and zod and the others go through [Standard Schema](https://standardschema.dev).
 
 ### ✨ Features
 

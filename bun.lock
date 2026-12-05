@@ -136,11 +136,9 @@
       "peerDependencies": {
         "asterflow": "workspace:*",
         "typebox": "^1.4.8",
-        "zod": "^3.25.67 || ^4.0.0",
       },
       "optionalPeers": [
         "typebox",
-        "zod",
       ],
     },
     "plugins/auth": {
