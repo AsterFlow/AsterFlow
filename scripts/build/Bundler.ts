@@ -2,10 +2,10 @@ import * as esbuild from 'esbuild'
 import { readFile, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
 import type { WorkspacePackage } from '../release/Workspace'
-import { isCommandOnly, type PackageManifest } from '../utils'
+import { isCommandOnly } from '../utils'
 import { DependencyRules } from './DependencyRules'
 
-const OUTPUTS = { cjs: (name: string) => `cjs/${name}.cjs`, esm: (name: string) => `mjs/${name}.js` } as const
+const OUTPUTS = { cjs: 'cjs/index.cjs', esm: 'mjs/index.js' } as const
 
 /** Bundles the source of one package into a single file per module format. */
 export class Bundler {
@@ -13,18 +13,17 @@ export class Bundler {
 
   /**
    * @param entry - Package to bundle.
-   * @param outdir - Receives `cjs/index.cjs` and, unless the package is only a command, `mjs/index.js`;
-   * the same for every {@link subpaths} entry (`cjs/typebox.cjs`, `mjs/typebox.js`).
+   * @param outdir - Receives `cjs/index.cjs` and, unless the package is only a command, `mjs/index.js`.
    * @param version - Version the code reads from its own `package.json`, when it differs from the source manifest.
    * @throws When the bundle contains source of another package or imports an undeclared one.
    */
   async bundle(entry: WorkspacePackage, outdir: string, version?: string): Promise<void> {
     const formats = isCommandOnly(entry.manifest) ? ['cjs'] as const : ['cjs', 'esm'] as const
-    for (const [name, format] of ['index', ...Bundler.subpaths(entry.manifest)].flatMap((name) => formats.map((format) => [name, format] as const))) {
-      const outfile = join(outdir, OUTPUTS[format](name))
+    for (const format of formats) {
+      const outfile = join(outdir, OUTPUTS[format])
       const { metafile } = await esbuild.build({
         absWorkingDir: this.root,
-        entryPoints: [`${entry.path}/src/${name}.ts`],
+        entryPoints: [`${entry.path}/src/index.ts`],
         outfile,
         format,
         platform: 'node',
@@ -39,15 +38,6 @@ export class Bundler {
       Bundler.verify(entry, metafile)
       await writeFile(outfile, Bundler.restoreClassNames(await readFile(outfile, 'utf-8')))
     }
-  }
-
-  /**
-   * Extra entries of `exports`: `"./typebox"` builds `src/typebox.ts`. An entry imports the
-   * package by its own name (kept external), so it shares its state instead of bundling a copy.
-   */
-  static subpaths({ exports }: PackageManifest): string[] {
-    if (typeof exports !== 'object' || exports === null) return []
-    return Object.keys(exports).filter((key) => /^\.\/[\w-]+$/.test(key) && key !== './package.json').map((key) => key.slice(2))
   }
 
   /**
