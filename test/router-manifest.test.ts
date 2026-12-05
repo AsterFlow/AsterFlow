@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import pluginManifest from '../packages/plugin/package.json'
 import routerManifest from '../packages/router/package.json'
-import kfgManifest from '../plugins/kfg/package.json'
+import coreManifest from '../core/package.json'
 
 interface Manifest {
   dependencies?: Record<string, string>
@@ -20,9 +20,12 @@ describe.each([['router', routerManifest as Manifest], ['plugin', pluginManifest
   })
 })
 
-test('the router depends on no schema library; kfg is a peer of @asterflow/kfg', () => {
-  const peers = Object.keys((routerManifest as Manifest).peerDependencies ?? {})
-  expect(peers).not.toContain('zod')
-  expect(peers).not.toContain('kfg')
-  expect(Bun.semver.satisfies('1.8.0', (kfgManifest as Manifest).peerDependencies!.kfg!)).toBe(true)
+test('the router depends on no schema library', () => {
+  expect(Object.keys((routerManifest as Manifest).peerDependencies ?? {})).not.toContain('zod')
+})
+
+test('kfg is no peer of the framework', () => {
+  const core = coreManifest as Manifest
+  expect(Object.keys(core.peerDependencies ?? {})).not.toContain('kfg')
+  expect(Object.keys(core.peerDependenciesMeta ?? {})).not.toContain('kfg')
 })

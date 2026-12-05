@@ -185,7 +185,7 @@ class BootedApp {
     if (adapter !== 'bun') {
       // tsdown, which the generated project uses and which keeps the dependencies external, is not
       // installed here. url-ast reads its .wasm next to itself, so it cannot be inlined.
-      const build = Bun.spawnSync([process.execPath, 'build', 'src/index.ts', '--target=node', '--format=esm', '--outfile=dist/index.mjs', '--external=url-ast', '--external=kfg'], { cwd: dir })
+      const build = Bun.spawnSync([process.execPath, 'build', 'src/index.ts', '--target=node', '--format=esm', '--outfile=dist/index.mjs', '--external=url-ast'], { cwd: dir })
       if (build.exitCode !== 0) throw new Error(`the bundle failed:\n${build.stderr}`)
       command = (JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')) as { scripts: { start: string } }).scripts.start.split(' ')
     }

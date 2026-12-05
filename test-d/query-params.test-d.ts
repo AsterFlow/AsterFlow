@@ -1,6 +1,4 @@
 import { Method, Middleware } from '@asterflow/router'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import { describe, expect, test } from 'tstyche'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
@@ -17,15 +15,15 @@ describe('Method.query() and Method.params() type inference', () => {
       })
   })
 
-  test('infers query, params and body schema together with zod 4 and kfg', () => {
+  test('infers query, params and body schema together with zod 3 and zod 4', () => {
     const z4Params = z4.object({ id: z4.coerce.number() })
-    const kfgQuery = kfg(c.object({ active: c.boolean() }))
+    const z4Query = z4.object({ active: z4.boolean() })
     const bodySchema = z.object({ title: z.string() })
 
     new Method()
       .type(Method.PATCH)
       .params(z4Params)
-      .query(kfgQuery)
+      .query(z4Query)
       .schema(bodySchema)
       .handler(({ params, query, schema, response }) => {
         expect(params).type.toBe<{ id: number }>()

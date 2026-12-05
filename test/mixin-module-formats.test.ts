@@ -11,7 +11,7 @@ const dir = tempDir('asterflow-formats-')
 /** Two independent copies of the framework: the state of an ESM app that loads a CommonJS plugin. */
 beforeAll(async () => {
   writeFileSync(join(dir, 'entry.ts'), ['plugin', 'router', 'request', 'response'].map((name) => `export * from '${root}/packages/${name}/src/index'`).join('\n'))
-  const options: BuildOptions = { entryPoints: [join(dir, 'entry.ts')], bundle: true, platform: 'node', target: 'node20', logLevel: 'error', external: ['kfg', 'zod'] }
+  const options: BuildOptions = { entryPoints: [join(dir, 'entry.ts')], bundle: true, platform: 'node', target: 'node20', logLevel: 'error', external: ['zod'] }
   await build({ ...options, format: 'esm', outfile: join(dir, 'esm.mjs') })
   await build({ ...options, format: 'cjs', outfile: join(dir, 'cjs.cjs'), logOverride: { 'empty-import-meta': 'silent' } })
   writeFileSync(join(dir, 'app.mjs'), `

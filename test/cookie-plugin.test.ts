@@ -1,6 +1,4 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
@@ -727,20 +725,19 @@ describe('route extension .cookies(schema)', () => {
     expect((await call(app, '/plain', 'a=1')).body).toEqual({ own: false })
   })
 
-  test('anything else than a zod or kfg schema is refused when the route is defined', () => {
+  test('anything else than a Standard Schema is refused when the route is defined', () => {
     for (const schema of [{ safeParse: () => ({ success: true }) }, {}, null, 'x']) {
       expect(() => new Method({ path: '/bad' }).cookies(schema as never)).toThrow(TypeError)
     }
   })
 
-  test('kfg, zod 3 and zod 4 schemas validate and type the cookies', async () => {
+  test('zod 3 and zod 4 schemas validate and type the cookies', async () => {
     const app = makeApp({},
-      new Method({ path: '/kfg' }).cookies(kfg(c.object({ a: c.string() }))).handler(({ request, response }) => response.success({ a: request.cookies.a })),
       new Method({ path: '/zod3' }).cookies(z.object({ a: z.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a })),
       new Method({ path: '/zod4' }).cookies(z4.object({ a: z4.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a }))
     )
     await listen(app)
-    for (const path of ['/kfg', '/zod3', '/zod4']) {
+    for (const path of ['/zod3', '/zod4']) {
       expect((await call(app, path, 'a=b; other=1')).body).toEqual({ a: 'b' })
       const failed = await call(app, path, 'other=SECRETVALUE')
       expect(failed.getStatus()).toBe(422)

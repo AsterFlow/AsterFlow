@@ -5,7 +5,7 @@ const ROOT = join(import.meta.dir, '../..')
 const APP = join(ROOT, 'benchmark/apps/kitchen-sink')
 /** Inside the repository, so that Node finds the packages left out of the bundle. */
 const OUTPUT = join(ROOT, 'test/.node-build', String(process.pid))
-const EXTERNAL = ['busboy', 'kfg', 'reminist', 'url-ast', 'ws', 'zod', 'zod/*']
+const EXTERNAL = ['busboy', 'reminist', 'url-ast', 'ws', 'zod', 'zod/*']
 
 /**
  * The kitchen-sink app in a `node` process, compiled from the current source.

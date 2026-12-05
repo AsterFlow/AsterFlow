@@ -1,6 +1,4 @@
 import { Method, validate, type AnySchema, type InferSchema, type SchemaIssue } from '@asterflow/router'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import { describe, expect, test } from 'tstyche'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
@@ -32,32 +30,10 @@ describe('InferSchema', () => {
     expect(schemaOf(zodMini.object({ a: zodMini.optional(zodMini.string()) }))).type.toBe<{ a?: string | undefined }>()
   })
 
-  test('kfg: object, optional, array, enum, record and nested shapes', () => {
-    // kfg only infers the literals of an enum declared on its own, with `as const`.
-    const role = c.enum(['user', 'admin'] as const)
-    const schema = kfg(c.object({
-      id: c.number(),
-      email: c.optional(c.email()),
-      role,
-      tags: c.array(c.string()),
-      address: c.object({ zip: c.string(), geo: c.optional(c.array(c.number())) }),
-      meta: c.record(c.string(), c.boolean())
-    }))
-    expect<InferSchema<typeof schema>>().type.toBe<{
-      id: number
-      email?: string
-      role: 'user' | 'admin'
-      tags: string[]
-      address: { zip: string, geo?: number[] }
-      meta: { [x: string]: boolean }
-    }>()
-    expect(schemaOf(schema).address.geo).type.toBe<number[] | undefined>()
-  })
-
   test('other values are not schemas', () => {
     expect(new Method().schema).type.not.toBeCallableWith({ id: 1 })
-    expect(new Method().schema).type.not.toBeCallableWith({ id: c.string() })
-    expect(new Method().schema).type.not.toBeCallableWith(c.string())
+    expect(new Method().schema).type.not.toBeCallableWith({ id: z.string() })
+    expect(new Method().schema).type.not.toBeCallableWith({ type: 'string' })
     expect(new Method().schema).type.not.toBeCallableWith({ parse() {}, safeParse() {} })
     expect<InferSchema<string>>().type.toBe<never>()
   })

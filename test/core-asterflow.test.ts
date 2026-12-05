@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
+import { z as z4 } from 'zod4'
 import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Adapter } from '../packages/adapter/src/controllers/Adapter'
 import { AsterFlow } from '../core/src/index'
@@ -11,8 +12,6 @@ import type { Responders } from '../packages/response/src/types/response'
 import { Method, Middleware, Router } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { ErrorLog } from 'url-ast'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 
 function makeApp() {
   const listenCalls: unknown[][] = []
@@ -209,14 +208,14 @@ describe('AsterFlow schema output', () => {
     expect(response.body).toEqual({ email: 'a@b.com' })
   })
 
-  test('the handler receives the parsed value of a kfg schema', async () => {
+  test('the handler receives the parsed value of a zod 4 schema', async () => {
     const { app, driver } = makeApp()
-    app.controller(new Method({ path: '/kfg', type: ['post'], schema: kfg(c.object({ name: c.string() })) })
+    app.controller(new Method({ path: '/z4', type: ['post'], schema: z4.object({ name: z4.string() }) })
       .handler(({ schema, response }) => response.success({ name: schema.name })))
 
-    const ok = await driver.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())
+    const ok = await driver.onRequest!(makeRequest('/z4', { name: 'Aster' }, 'POST'), new AsterResponse())
     expect(ok.body).toEqual({ name: 'Aster' })
-    const failed = await driver.onRequest!(makeRequest('/kfg', {}, 'POST'), new AsterResponse())
+    const failed = await driver.onRequest!(makeRequest('/z4', {}, 'POST'), new AsterResponse())
     expect(failed.getStatus()).toBe(422)
     expect(failed.body).toMatchObject({ code: 'VALIDATION_FAILED', details: { issues: [{ path: ['name'] }] } })
   })

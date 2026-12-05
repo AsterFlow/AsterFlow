@@ -2,8 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { WebSocketTestHelpers } from './websocket-helpers'
 import { IncomingMessage, Server as HttpServerClass, type Server as HttpServer } from 'http'
 import { EventEmitter } from 'events'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import { connect, Socket, type AddressInfo } from 'net'
 import { Duplex } from 'stream'
 import { WebSocket } from 'ws'
@@ -138,10 +136,6 @@ function routes() {
       message(conn, data) { conn.send(typeof data === 'string' ? `text:${data}` : data) }
     }),
     new Method({ path: '/hybrid' }).ws({ open(conn) { conn.send('ws') } }).handler(({ response }) => response.success({ http: true })),
-    new Method({ path: '/kfg' }).ws({
-      schema: kfg(c.object({ n: c.number() })),
-      message(conn, data) { conn.json({ double: data.n * 2 }) }
-    }),
     new Method({ path: '/zod4' }).ws({
       schema: z4.object({ n: z4.number() }),
       message(conn, data) { conn.json({ double: data.n * 2 }) }
@@ -305,7 +299,7 @@ describe('websocket on node (behaviour)', () => {
     expect(logger.lines.some((line) => line.includes('async boom'))).toBe(true)
     expect(handlerErrors).toContain('boom')
 
-    for (const path of ['/kfg', '/zod4']) {
+    for (const path of ['/zod4']) {
       const client = new Client(`${url}${path}`)
       await client.opened
       client.send(JSON.stringify({ n: 21 }))

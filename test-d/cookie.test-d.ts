@@ -1,5 +1,3 @@
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import { AsterFlow } from 'asterflow'
 import { Adapter, Runtime } from '@asterflow/adapter'
 import { Method, type PluginContexts } from '@asterflow/router'
@@ -26,6 +24,7 @@ import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
 import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
 import { DEFAULT_COOKIE_CONFIG } from '../plugins/cookie/src/controllers/cookieDefaults'
 import { z } from 'zod'
+import { z as z4 } from 'zod4'
 import { sessionPlugin } from '@asterflow/session'
 import { csrfPlugin } from '@asterflow/csrf'
 import { describe, expect, test } from 'tstyche'
@@ -114,9 +113,9 @@ describe('route extension', () => {
     expect(route.cookies).type.toBeCallableWith(z.object({ a: z.string() }), { signed: ['a'] as const })
   })
 
-  test('.cookies(kfgSchema) types request.cookies', () => {
-    new Method({ path: '/kfg' })
-      .cookies(kfg(c.object({ a: c.string() })))
+  test('.cookies(zod4Schema) types request.cookies', () => {
+    new Method({ path: '/z4' })
+      .cookies(z4.object({ a: z4.string() }))
       .handler(({ request, response }) => {
         expect(request.cookies.a).type.toBe<string>()
         return response.success({ ok: true })

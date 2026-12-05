@@ -8,8 +8,6 @@ import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
 import { Method, Middleware, mount } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
 
@@ -89,24 +87,24 @@ describe('Method.query() and Method.params()', () => {
     expect(body.details.issues[0]?.path).toEqual(['id'])
   })
 
-  test('supports zod 4, kfg schemas and constructor options', async () => {
+  test('supports zod 4 query and params and constructor options', async () => {
     const z4Query = z4.object({ page: z4.coerce.number().int().min(1).default(1) })
-    const kfgParams = kfg(c.object({ slug: c.string({ minLength: 2 }) }))
+    const z4Params = z4.object({ slug: z4.string().min(2) })
 
     const app = makeApp()
       .controller(new Method({ path: '/z4', query: z4Query }).handler(({ query, response }) => response.success(query)))
-      .controller(new Method({ path: '/kfg/:slug', params: kfgParams }).handler(({ params, response }) => response.success(params)))
+      .controller(new Method({ path: '/z4p/:slug', params: z4Params }).handler(({ params, response }) => response.success(params)))
     await Reflect.apply(app.listen, app, [{}])
 
     const r1 = await send(app, '/z4?page=3')
     expect(r1.status).toBe(200)
     expect(await r1.json()).toEqual({ page: 3 })
 
-    const r2 = await send(app, '/kfg/ok')
+    const r2 = await send(app, '/z4p/ok')
     expect(r2.status).toBe(200)
     expect(await r2.json()).toEqual({ slug: 'ok' })
 
-    const r3 = await send(app, '/kfg/a')
+    const r3 = await send(app, '/z4p/a')
     expect(r3.status).toBe(422)
   })
 
