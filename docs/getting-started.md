@@ -17,7 +17,7 @@ cd my-app
 bun run dev
 ```
 
-`npx @asterflow/cli@next init my-app` creates a Node project instead, which does not need Bun: start it with `npm run dev`. The CLI asks for the adapter and the plugins and writes a typed example route for each one; [its README](../packages/cli/README.md) lists every flag.
+`npx @asterflow/cli@next init my-app` creates a Node project instead, which does not need Bun: start it with `npm run dev`. The CLI asks for the runtime and the plugins and writes a typed example route for each one; [its README](../packages/cli/README.md) lists every flag.
 
 ## Or install by hand
 
@@ -48,7 +48,7 @@ const app = new AsterFlow()
 await app.listen({ port: 3000 })
 ```
 
-`new AsterFlow()` uses the Node adapter, which also runs on Bun. `Method` without `.type()` answers `GET`.
+`new AsterFlow()` runs on Bun under Bun and on Node.js otherwise. `Method` without `.type()` answers `GET`.
 
 Call it:
 
@@ -84,6 +84,6 @@ process.once('SIGTERM', () => void app.close())
 
 - [Routing](routing.md), [schemas](schemas.md) and [middleware](middleware.md)
 - [Plugins](plugins.md): the 15 official ones and how to write yours
-- [Adapters](adapters.md): Node and Bun
+- [Runtime](runtime.md): Bun and Node.js
 - [Errors](errors.md), [security defaults](security.md) and [limits](limits.md)
 - [Migrating from 2.x](migration/2.x-to-3.0.md)

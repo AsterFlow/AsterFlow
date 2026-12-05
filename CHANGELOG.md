@@ -2,6 +2,17 @@
 
 All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSIONING.md), and the code for every breaking change is in the [migration guide](docs/migration/2.x-to-3.0.md).
 
+## Unreleased
+
+### Breaking
+
+- The app picks the runtime by itself: `Bun.serve` under Bun, `node:http` under Node.js. The `driver` option, `adapters.node`, `adapters.bun` and the package `@asterflow/adapter` were removed; the runtime code is part of `asterflow`. Run `bun remove @asterflow/adapter`.
+- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`.
+- `listen()` takes `{ port, hostname }` on both runtimes and returns a promise: the callback, `host` and the other options of `Bun.serve` were removed.
+- `createBunRequest` and `createNodeRequest` were removed from `@asterflow/request`.
+- The Bun websocket handler of `adapter.upgrades` is set with `set(handler)`, cleared with `set(undefined)` and read with `socket`. `setBunWebSocket`, `replaceBunWebSocket`, `clearBunWebSocket` and `bunWebSocket` were removed.
+- `AsterFlowOptions` and `ServerHandle` have no type parameter, and the definition of `AsterFlow<{ ... }>` has no `drive`.
+
 ## 3.0.0-beta.2
 
 ### Added

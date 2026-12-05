@@ -137,7 +137,7 @@ The defaults are exported as `DEFAULT_CONFIG` (frozen, `Readonly<WebSocketConfig
 
 ### Notes
 
-- On Bun the plugin registers the `Bun.serve` websocket handlers itself; do not also pass `websocket` to `app.listen()` (the core rejects the conflict). Each app registers its own handler (`upgrades.replaceBunWebSocket`) and `app.close()` removes it, unless another party replaced it in the meantime.
+- On Bun the plugin registers the `Bun.serve` websocket handlers itself. Each app registers its own handler (`app.adapter.upgrades.set()`) and `app.close()` removes it, unless another party replaced it in the meantime.
 - A handler that throws (or rejects) calls `error` and closes with `1011`; it never becomes an unhandled rejection. `close`, `error` and `drain` may be async too; a failure there is only logged.
 - `conn.send()` returns `'queued'` when the outgoing buffer did not flush at once; the route `drain` handler fires when it empties (Bun natively; Node through the `ws` write callback).
 - `open` and `message` run in order per connection: messages wait for an async `open` and for the previous message.
@@ -151,7 +151,7 @@ The defaults are exported as `DEFAULT_CONFIG` (frozen, `Readonly<WebSocketConfig
 
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - built as a plugin with `Plugin.create()`
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.ws(...)` to `Method` via declaration merging
-- [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter) - uses the adapter upgrade API (`onUpgrade`, `upgrades.replaceBunWebSocket` / `clearBunWebSocket`)
+- [asterflow](https://www.npmjs.com/package/asterflow) - uses the upgrade API of `app.adapter` (`onUpgrade`, `upgrades.set`)
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - handshake errors use the standard `{ error, code, message }` body
 
 ## 📄 License
