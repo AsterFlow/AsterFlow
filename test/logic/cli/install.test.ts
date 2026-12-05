@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runAdd } from '../packages/cli/src/commands/add'
-import { runInit } from '../packages/cli/src/commands/init'
+import { runAdd } from '../../../packages/cli/src/commands/add'
+import { runInit } from '../../../packages/cli/src/commands/init'
 
-const CLI = join(import.meta.dir, '../packages/cli/src/index.ts')
+const CLI = join(import.meta.dir, '../../../packages/cli/src/index.ts')
 
 /*
  * What `init` and `add` ask the package manager to do, with a fake executable on

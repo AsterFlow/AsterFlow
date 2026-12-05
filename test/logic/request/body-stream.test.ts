@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type IncomingMessage, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { PassThrough } from 'stream'
-import type { BodyReadError } from '../packages/request/src/controllers/BodyReadError'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { IncomingBody } from '../core/src/runtime/IncomingBody'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import type { BodyReadError } from '../../../packages/request/src/controllers/BodyReadError'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { IncomingBody } from '../../../core/src/runtime/IncomingBody'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 const servers: Server[] = []
 

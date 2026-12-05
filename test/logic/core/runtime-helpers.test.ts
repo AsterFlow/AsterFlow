@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { UpgradeRegistry } from '../core/src/index'
-import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
-import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
-import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
+import { UpgradeRegistry } from '../../../core/src/index'
+import { HeaderMap } from '../../../packages/request/src/utils/HeaderMap'
+import { ResponseStream } from '../../../packages/response/src/controllers/ResponseStream'
+import { HttpErrorBody } from '../../../packages/response/src/utils/HttpErrorBody'
 
 describe('rarely used helpers', () => {
   test('HeaderMap.flatten joins arrays, drops undefined and lowercases keys', () => {

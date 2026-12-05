@@ -4,11 +4,11 @@ import ts from 'typescript'
 
 /**
  * The `declare module '@asterflow/auth' { interface AuthRegister { user } }` augmentation
- * is global: in a test-d/ file it would leak into the whole program of the root tsconfig
- * (which includes test-d/ and the other type tests). Here it is compiled in an
+ * is global: in a test/types/ file it would leak into the whole program of the root tsconfig
+ * (which includes test/types/ and the other type tests). Here it is compiled in an
  * isolated program, with the same options and paths as the root tsconfig.
  */
-const ROOT = join(import.meta.dir, '..')
+const ROOT = join(import.meta.dir, '../../../..')
 const VIRTUAL = join(ROOT, 'test', '__auth-register-virtual__.ts')
 
 const SOURCE = `

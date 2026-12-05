@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 
-const ROOT = resolve(import.meta.dir, '..')
+const ROOT = resolve(import.meta.dir, '../../..')
 const FILE = join(ROOT, 'test', 'completions.virtual.ts')
 const IMPORTS = `
 import { AsterFlow } from 'asterflow'

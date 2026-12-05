@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { AdapterMatrix, type MatrixAdapter, type MatrixRow } from './fixtures/node-probes/adapter-matrix'
-import type { LifecycleResult } from './fixtures/node-probes/adapter-lifecycle'
-import { NodeProbe } from './helpers/node-probe'
+import { AdapterMatrix, type MatrixAdapter, type MatrixRow } from '../../fixtures/node-probes/adapter-matrix'
+import type { LifecycleResult } from '../../fixtures/node-probes/adapter-lifecycle'
+import { NodeProbe } from '../../helpers/node-probe'
 
 const JSON_TYPE = 'application/json'
 

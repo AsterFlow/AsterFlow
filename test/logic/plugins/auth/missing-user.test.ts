@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Request, type AsterRequest } from '../packages/request/src/index'
-import type { AsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { ApiKeyStrategy, AuthError, AuthMiddleware, AuthResult, AuthStrategy, BearerStrategy, authPlugin, type AuthOutcome } from '../plugins/auth/src/index'
-import { JWT } from '../plugins/jwt/src/index'
-import { offline } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Request, type AsterRequest } from '../../../../packages/request/src/index'
+import type { AsterResponse } from '../../../../packages/response/src/index'
+import { Method } from '../../../../packages/router/src/index'
+import { ApiKeyStrategy, AuthError, AuthMiddleware, AuthResult, AuthStrategy, BearerStrategy, authPlugin, type AuthOutcome } from '../../../../plugins/auth/src/index'
+import { JWT } from '../../../../plugins/jwt/src/index'
+import { offline } from '../../../helpers/runtime'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
 const NOBODY = [null, undefined, false] as const

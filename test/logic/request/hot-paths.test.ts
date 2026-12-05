@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test'
 import { createServer, IncomingMessage, request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { Socket, type AddressInfo } from 'node:net'
 import { Analyze } from 'url-ast'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
-import type { RequestAbstract } from '../packages/request/src/types/request'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { HeaderMap } from '../../../packages/request/src/utils/HeaderMap'
+import type { RequestAbstract } from '../../../packages/request/src/types/request'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 /** Base that counts `getTarget()` calls. */
 function countingBase(target: string): RequestAbstract & { calls: number } {

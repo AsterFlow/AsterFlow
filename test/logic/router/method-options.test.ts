@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
-import { AsterFlow } from '../core/src/index'
-import { Method, Middleware, inspect, Router, type AnyRouter } from '../packages/router/src/index'
-import { request as createBunRequest } from '../core/src/runtime/bun'
+import { AsterFlow } from '../../../core/src/index'
+import { Method, Middleware, inspect, Router, type AnyRouter } from '../../../packages/router/src/index'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
 
 const auth = new Middleware({ name: 'auth', onRun: ({ request, response, next }) => request.getHeader('x-user') ? next({ user: 'ana' }) : response.unauthorized({ error: 'no' }) })
 const params = z.object({ id: z.coerce.number() })

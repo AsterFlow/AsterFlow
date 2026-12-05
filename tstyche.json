@@ -1,5 +1,5 @@
 {
-  "testFileMatch": ["test-d/**/*.test-d.ts"],
+  "testFileMatch": ["test/types/**/*.test-d.ts"],
   "tsconfig": "./tsconfig.json",
   "checkSuppressedErrors": false,
   "rejectAnyType": true,

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Method } from '../packages/router/src/index'
-import { on, type RuntimeName } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../core/src/index'
+import { Plugin } from '../../../packages/plugin/src/index'
+import { Method } from '../../../packages/router/src/index'
+import { on, type RuntimeName } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}

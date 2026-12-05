@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
-import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter } from '../core/src/index'
-import { Mixin } from '../packages/plugin/src/mixin/Mixin'
-import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { Method } from '../packages/router/src/index'
-import { on, standalone, nodeServer, type RuntimeName } from './helpers/runtime'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter } from '../../../core/src/index'
+import { Mixin } from '../../../packages/plugin/src/mixin/Mixin'
+import { Plugin } from '../../../packages/plugin/src/controllers/Plugin'
+import { Method } from '../../../packages/router/src/index'
+import { on, standalone, nodeServer, type RuntimeName } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   readonly lines: string[] = []

@@ -8,10 +8,10 @@ import {
   KITCHEN_EVENTS,
   KITCHEN_JWT_SECRET,
   type KitchenSinkApp
-} from '../benchmark/apps/kitchen-sink/app'
-import { JWT } from '../plugins/jwt/src/index'
-import { KitchenNodeProcess } from './helpers/kitchen-node'
-import { on, type RuntimeName } from './helpers/runtime'
+} from '../../../benchmark/apps/kitchen-sink/app'
+import { JWT } from '../../../plugins/jwt/src/index'
+import { KitchenNodeProcess } from '../../helpers/kitchen-node'
+import { on, type RuntimeName } from '../../helpers/runtime'
 
 type Listening = { listen: (options: object) => Promise<void> }
 

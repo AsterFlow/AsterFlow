@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock }
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
-import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../core/src/index'
-import { MixinConflictError, Plugin, type AnyPlugin } from '../packages/plugin/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter, extend } from '../packages/router/src/index'
-import { HelmetResponse } from '../plugins/helmet/src/controllers/HelmetResponse'
-import { HelmetRuntime } from '../plugins/helmet/src/controllers/HelmetRuntime'
-import * as helmet from '../plugins/helmet/src/index'
-import defaultExport, { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, helmetPlugin, type HelmetOptions } from '../plugins/helmet/src/index'
-import { offline, standalone } from './helpers/runtime'
+import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../../../../core/src/index'
+import { MixinConflictError, Plugin, type AnyPlugin } from '../../../../packages/plugin/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, type AnyRouter, extend } from '../../../../packages/router/src/index'
+import { HelmetResponse } from '../../../../plugins/helmet/src/controllers/HelmetResponse'
+import { HelmetRuntime } from '../../../../plugins/helmet/src/controllers/HelmetRuntime'
+import * as helmet from '../../../../plugins/helmet/src/index'
+import defaultExport, { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, helmetPlugin, type HelmetOptions } from '../../../../plugins/helmet/src/index'
+import { offline, standalone } from '../../../helpers/runtime'
 
 // Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
 const adapter = standalone('bun')
@@ -136,7 +136,7 @@ const lower = (record: Readonly<Record<string, string>>) => Object.fromEntries(O
 /**
  * Helmet v8 defaults written by hand (helmetjs/helmet v8.x, `index.ts` and
  * `middlewares/content-security-policy/index.ts`): we do not compare the plugin with
- * its own `HelmetHeaders.DEFAULTS`. Single copy: test/helmet-policy.test.ts uses
+ * its own `HelmetHeaders.DEFAULTS`. Single copy: test/logic/plugins/helmet/policy.test.ts uses
  * `HelmetHeaders.DEFAULTS`, whose parity is verified here.
  */
 const HELMET_V8: Readonly<Record<string, string>> = {

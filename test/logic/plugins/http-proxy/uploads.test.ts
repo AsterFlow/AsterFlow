@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
-import { AsterFlow, Logger } from '../core/src/index'
-import { deadline } from '../plugins/http-proxy/src/controllers/deadline'
-import { Method } from '../packages/router/src/index'
-import { multipartPlugin } from '../plugins/multipart/src/index'
-import { httpProxyPlugin, type HttpProxyConfig, type ProxyTransport } from '../plugins/http-proxy/src/index'
-import { on, bunServer } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { deadline } from '../../../../plugins/http-proxy/src/controllers/deadline'
+import { Method } from '../../../../packages/router/src/index'
+import { multipartPlugin } from '../../../../plugins/multipart/src/index'
+import { httpProxyPlugin, type HttpProxyConfig, type ProxyTransport } from '../../../../plugins/http-proxy/src/index'
+import { on, bunServer } from '../../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}

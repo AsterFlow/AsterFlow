@@ -6,7 +6,7 @@ import { openapiPlugin } from '@asterflow/openapi'
 import { AsterRequest, Request } from '@asterflow/request'
 import { Method, validate, vendor, type SchemaIssue } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
-import { offline } from './helpers/runtime'
+import { offline } from '../../helpers/runtime'
 import { Type } from 'typebox'
 
 interface DispatchApp {
@@ -115,7 +115,7 @@ describe('validate with TypeBox', () => {
 
 test('works without any extra import, in a fresh process', () => {
   const script = 'import { validate } from \'@asterflow/router\'; import { Type } from \'typebox\'; console.log(JSON.stringify(validate(Type.Object({ n: Type.Number() }), { n: \'2\' })))'
-  const result = Bun.spawnSync([process.execPath, '-e', script], { cwd: join(import.meta.dir, '..') })
+  const result = Bun.spawnSync([process.execPath, '-e', script], { cwd: join(import.meta.dir, '../../..') })
   expect(result.stderr.toString()).toBe('')
   expect(JSON.parse(result.stdout.toString())).toEqual({ success: true, data: { n: 2 } })
 })

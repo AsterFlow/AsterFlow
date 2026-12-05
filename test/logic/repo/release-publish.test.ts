@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { LocalRegistry } from '../scripts/release/LocalRegistry'
-import { Registry } from '../scripts/release/Registry'
-import { Release, type ReleaseOptions, type ReleasePlan } from '../scripts/release/Release'
-import { Workspace } from '../scripts/release/Workspace'
-import { tempDir } from './helpers/temp-dir'
+import { LocalRegistry } from '../../../scripts/release/LocalRegistry'
+import { Registry } from '../../../scripts/release/Registry'
+import { Release, type ReleaseOptions, type ReleasePlan } from '../../../scripts/release/Release'
+import { Workspace } from '../../../scripts/release/Workspace'
+import { tempDir } from '../../helpers/temp-dir'
 
 /** Core depends on everything, its plugin has it as a peer, and alphabetical order is not publishing order. */
 const PACKAGES = {

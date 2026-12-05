@@ -2,14 +2,14 @@ import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, test } fr
 import { createServer, type Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { z } from 'zod'
-import { AsterFlow, Logger } from '../core/src/index'
-import type { AsterRequest } from '../packages/request/src/index'
-import { Match, Method, Middleware } from '../packages/router/src/index'
-import { authPlugin, AuthResult, AuthStrategy } from '../plugins/auth/src/index'
-import { httpProxyPlugin } from '../plugins/http-proxy/src/index'
-import { multipartPlugin } from '../plugins/multipart/src/index'
-import { rateLimitPlugin } from '../plugins/rate-limit/src/index'
-import { on, type RuntimeName } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import type { AsterRequest } from '../../../../packages/request/src/index'
+import { Match, Method, Middleware } from '../../../../packages/router/src/index'
+import { authPlugin, AuthResult, AuthStrategy } from '../../../../plugins/auth/src/index'
+import { httpProxyPlugin } from '../../../../plugins/http-proxy/src/index'
+import { multipartPlugin } from '../../../../plugins/multipart/src/index'
+import { rateLimitPlugin } from '../../../../plugins/rate-limit/src/index'
+import { on, type RuntimeName } from '../../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}

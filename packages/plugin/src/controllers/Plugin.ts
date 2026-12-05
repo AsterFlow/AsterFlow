@@ -42,7 +42,7 @@ const EMPTY_HOOKS = {
  *
  * @typeParam Props - Plugin definition accumulated by the builder.
  * @remarks Type-state builder: the implementation signatures return `unknown`; the public
- * overloads are the only typed surface, and `test-d/hooks.test-d.ts` pins them.
+ * overloads are the only typed surface, and `test/types/core/hooks.test-d.ts` pins them.
  * @example
  * ```ts
  * const plugin = Plugin.create({ name: 'counter' })

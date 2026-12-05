@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { AsterFlow } from '../core/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode, type JWTErrorResponseOptions } from '../plugins/jwt/src/index'
-import { offline } from './helpers/runtime'
+import { AsterFlow } from '../../../../core/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse, HttpErrorBody } from '../../../../packages/response/src/index'
+import { Method } from '../../../../packages/router/src/index'
+import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode, type JWTErrorResponseOptions } from '../../../../plugins/jwt/src/index'
+import { offline } from '../../../helpers/runtime'
 
 const header = (r: AsterResponse) => r.context.header['WWW-Authenticate']
 const run = (code: JWTErrorCode, options: Partial<JWTErrorResponseOptions> = {}) =>

@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
-import { AsterFlow, Logger, Runtime } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Request } from '../packages/request/src/index'
-import type { AsterResponse } from '../packages/response/src/index'
-import { Method, type AnyRouter, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
-import { CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
+import { AsterFlow, Logger, Runtime } from '../../../../core/src/index'
+import { Plugin } from '../../../../packages/plugin/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import type { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, type AnyRouter, type MethodHandler, type OptionsProps } from '../../../../packages/router/src/index'
+import { CookieSigner, cookiePlugin } from '../../../../plugins/cookie/src/index'
 import defaultExport, {
   DEFAULT_SESSION_CONFIG,
   MemoryStore,
@@ -16,12 +16,12 @@ import defaultExport, {
   type SessionRecord,
   type SessionSetOptions,
   type SessionStore
-} from '../plugins/session/src/index'
-import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
-import { SessionRequest } from '../plugins/session/src/controllers/SessionRequest'
-import { offline } from './helpers/runtime'
+} from '../../../../plugins/session/src/index'
+import { SessionManager } from '../../../../plugins/session/src/controllers/SessionManager'
+import { SessionRequest } from '../../../../plugins/session/src/controllers/SessionRequest'
+import { offline } from '../../../helpers/runtime'
 
-declare module '../plugins/session/src/types/session' {
+declare module '../../../../plugins/session/src/types/session' {
   interface SessionData {
     n?: number
   }

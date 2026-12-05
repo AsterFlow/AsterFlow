@@ -4,17 +4,17 @@ import { PassThrough, Readable } from 'node:stream'
 import type { ServerResponse } from 'node:http'
 import zlib from 'node:zlib'
 import { z } from 'zod'
-import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method, inspect, type AnyRouter } from '../packages/router/src/index'
-import { offline, bunServer } from './helpers/runtime'
+import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../../../../core/src/index'
+import { Plugin } from '../../../../packages/plugin/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, inspect, type AnyRouter } from '../../../../packages/router/src/index'
+import { offline, bunServer } from '../../../helpers/runtime'
 import defaultExport, {
   Compressor,
   compressionPlugin,
   type CompressionOptions
-} from '../plugins/compression/src/index'
+} from '../../../../plugins/compression/src/index'
 
 const BIG = { items: Array.from({ length: 200 }, (_, i) => ({ id: i, name: `item-${i}` })) }
 const BIG_JSON = JSON.stringify(BIG)

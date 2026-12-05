@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
-import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter, Runtime } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
-import { Method, Middleware } from '../packages/router/src/index'
-import { on, standalone, nodeServer } from './helpers/runtime'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter, Runtime } from '../../../core/src/index'
+import { Plugin } from '../../../packages/plugin/src/controllers/Plugin'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { AsterResponse } from '../../../packages/response/src/controllers/Response'
+import { ResponseStreamError } from '../../../packages/response/src/controllers/ResponseStream'
+import { Method, Middleware } from '../../../packages/router/src/index'
+import { on, standalone, nodeServer } from '../../helpers/runtime'
 
 /** Logger that keeps the lines instead of printing them. */
 class MemoryLogger extends Logger {

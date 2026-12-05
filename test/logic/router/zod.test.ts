@@ -4,7 +4,7 @@ import { Socket } from 'node:net'
 import { AsterRequest } from '@asterflow/request'
 import { Method } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
-import { offline } from './helpers/runtime'
+import { offline } from '../../helpers/runtime'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
 

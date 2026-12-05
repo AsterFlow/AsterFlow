@@ -3,13 +3,13 @@ import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 
 import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { multipartPlugin, MultipartParser, parseMultipart, type MultipartConfig, type MultipartFields } from '../plugins/multipart/src/index'
-import { tempDir } from './helpers/temp-dir'
-import { on, bunServer, nodeServer } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Plugin } from '../../../../packages/plugin/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method } from '../../../../packages/router/src/index'
+import { multipartPlugin, MultipartParser, parseMultipart, type MultipartConfig, type MultipartFields } from '../../../../plugins/multipart/src/index'
+import { tempDir } from '../../../helpers/temp-dir'
+import { on, bunServer, nodeServer } from '../../../helpers/runtime'
 
 const BOUNDARY = '----uploads'
 const headers = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` }
@@ -172,7 +172,7 @@ describe('routes that keep their body', () => {
 
 describe('limits', () => {
   test('fields, parts and the body are bounded by default; undefined keeps a default', async () => {
-    const { DEFAULT_CONFIG, resolveConfig } = await import('../plugins/multipart/src/index')
+    const { DEFAULT_CONFIG, resolveConfig } = await import('../../../../plugins/multipart/src/index')
     for (const limit of Object.values(DEFAULT_CONFIG.limits)) expect(Number.isFinite(limit)).toBe(true)
     expect(DEFAULT_CONFIG.limits.bodyBytes).toBe(50 * 1024 * 1024)
 
@@ -282,7 +282,7 @@ describe('storage failures', () => {
     writeFileSync(blocked, '')
     const failure = await parse({ fileHandling: { keepInMemory: false, tempDir: blocked } }, {}, file('a', 'a.txt', '1')).catch((reason: unknown) => reason)
     expect(failure).toMatchObject({ code: 'STORAGE_ERROR', status: 500, message: 'Unable to store the uploaded file', cause: expect.objectContaining({ code: 'EEXIST' }) })
-    const { MultipartError } = await import('../plugins/multipart/src/index')
+    const { MultipartError } = await import('../../../../plugins/multipart/src/index')
     if (!(failure instanceof MultipartError)) throw new Error('expected a MultipartError')
     expect(JSON.stringify(failure.toResponse(new AsterResponse()).body)).not.toContain(temp)
   })
@@ -299,10 +299,10 @@ describe('storage failures', () => {
 })
 
 describe('saveAll', () => {
-  const save = async (parts: string[], keepInMemory: boolean, options?: Parameters<InstanceType<typeof import('../plugins/multipart/src/index').MultipartRequest>['saveAll']>[1]) => {
+  const save = async (parts: string[], keepInMemory: boolean, options?: Parameters<InstanceType<typeof import('../../../../plugins/multipart/src/index').MultipartRequest>['saveAll']>[1]) => {
     const target = join(temp, 'saved')
     const parsed = await parse({ fileHandling: { keepInMemory, tempDir: join(temp, 'tmp') } }, {}, ...parts)
-    const { MultipartRequest } = await import('../plugins/multipart/src/index')
+    const { MultipartRequest } = await import('../../../../plugins/multipart/src/index')
     const request = Object.assign(Object.create(MultipartRequest.prototype) as InstanceType<typeof MultipartRequest>, { files: parsed.files })
     return { target, paths: await request.saveAll(target, options) }
   }

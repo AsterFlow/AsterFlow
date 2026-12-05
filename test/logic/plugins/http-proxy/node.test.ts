@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { brotliCompressSync, gzipSync } from 'zlib'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { HttpProxy } from '../plugins/http-proxy/src/controllers/HttpProxy'
-import { httpProxyPlugin, type HttpProxyConfig, type ProxyLogger, type ProxyRequest, type ProxyTarget } from '../plugins/http-proxy/src/index'
-import { NodeTransport } from '../plugins/http-proxy/src/controllers/NodeTransport'
-import { on } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { HttpProxy } from '../../../../plugins/http-proxy/src/controllers/HttpProxy'
+import { httpProxyPlugin, type HttpProxyConfig, type ProxyLogger, type ProxyRequest, type ProxyTarget } from '../../../../plugins/http-proxy/src/index'
+import { NodeTransport } from '../../../../plugins/http-proxy/src/controllers/NodeTransport'
+import { on } from '../../../helpers/runtime'
 
 /** Upstream echo body. */
 interface Echo {

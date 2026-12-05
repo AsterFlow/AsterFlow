@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Analyze } from 'url-ast'
-import { RoutePath } from '../plugins/openapi/src/controllers/RoutePath'
+import { RoutePath } from '../../../../plugins/openapi/src/controllers/RoutePath'
 
 const str = { type: 'string' }
 

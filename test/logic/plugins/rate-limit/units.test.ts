@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { ClientAddress } from '../plugins/rate-limit/src/controllers/ClientAddress'
-import { RateLimitHeaders } from '../plugins/rate-limit/src/controllers/RateLimitHeaders'
-import { RateLimitPolicy } from '../plugins/rate-limit/src/controllers/RateLimitPolicy'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { ClientAddress } from '../../../../plugins/rate-limit/src/controllers/ClientAddress'
+import { RateLimitHeaders } from '../../../../plugins/rate-limit/src/controllers/RateLimitHeaders'
+import { RateLimitPolicy } from '../../../../plugins/rate-limit/src/controllers/RateLimitPolicy'
 import {
   MemoryStore,
   RateLimiter,
@@ -11,7 +11,7 @@ import {
   type RateLimitOptions,
   type RateLimitResult,
   type RateLimitRoute
-} from '../plugins/rate-limit/src/index'
+} from '../../../../plugins/rate-limit/src/index'
 
 const makeRequest = (raw: unknown, headers: Record<string, string> = {}) => new Request(raw as never, {
   getBody: () => undefined,

@@ -85,4 +85,4 @@ jobs:
       - name: Rehearse the release, install it with npm in an empty project and use it
         run: bun run check:install
       - name: Adapters and plugins served by a Node process
-        run: bun test test/kitchen-sink.test.ts test/adapter-parity.test.ts test/content-plugins-runtimes.test.ts test/http-proxy-runtimes.test.ts test/websocket-node.test.ts
+        run: bun test test/logic/integration/kitchen-sink.test.ts test/logic/adapters/parity.test.ts test/logic/plugins/content-runtimes.test.ts test/logic/plugins/http-proxy/runtimes.test.ts test/logic/plugins/websocket/node.test.ts

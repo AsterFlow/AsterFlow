@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { SECRET, StreamFailures, type FailureResult } from './fixtures/node-probes/stream-failures'
-import { NodeProbe } from './helpers/node-probe'
+import { SECRET, StreamFailures, type FailureResult } from '../../fixtures/node-probes/stream-failures'
+import { NodeProbe } from '../../helpers/node-probe'
 
 const FAILED = { status: 500, cut: false, body: expect.stringContaining('"code":"INTERNAL_ERROR"') }
 const TOO_LARGE = { status: 413, cut: false, body: expect.stringContaining('"code":"PAYLOAD_TOO_LARGE"') }

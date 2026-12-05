@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { ResultComparison } from '../benchmark/shared/comparison'
-import type { BenchResult, Metric } from '../benchmark/shared/results'
+import { ResultComparison } from '../../../benchmark/shared/comparison'
+import type { BenchResult, Metric } from '../../../benchmark/shared/results'
 
 const environment = { cpu: 'cpu a', cores: 8, platform: 'linux-x64', commit: 'aaa' }
 const ms = (value: number): Metric => ({ value, unit: 'ms', better: 'lower' })

@@ -478,5 +478,5 @@ export type AsterFlow<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowApp<De
 /** Constructor of the AsterFlow application (see `AsterFlowInstance`). */
 export const AsterFlow: new (
   options?: AsterFlowOptions
-  // Plain literal (no MergeProps/Omit): the chain starts flat; see test-d/ts-depth.test-d.ts (IsFlatDef).
+  // Plain literal (no MergeProps/Omit): the chain starts flat; see test/types/core/ts-depth.test-d.ts (IsFlatDef).
 ) => AsterFlowApp<{ routes: DefaultAsterFlowDef['routes'], extension: DefaultAsterFlowDef['extension'] }> = AsterFlowInstance

@@ -2,24 +2,24 @@ import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn,
 import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
-import { AsterFlow, Logger } from '../core/src/index'
-import { AsterRequest, Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Method, inspect, type AnyRouter } from '../packages/router/src/index'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { AsterRequest, Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Plugin } from '../../../../packages/plugin/src/index'
+import { Method, inspect, type AnyRouter } from '../../../../packages/router/src/index'
 import {
   CookieError,
   CookieSigner,
   CookieState,
   cookiePlugin,
   type CookieConfig
-} from '../plugins/cookie/src/index'
-import defaultExport from '../plugins/cookie/src/index'
-import * as cookieModule from '../plugins/cookie/src/index'
-import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
-import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
-import * as CookieStore from '../plugins/cookie/src/controllers/CookieStore'
-import { offline } from './helpers/runtime'
+} from '../../../../plugins/cookie/src/index'
+import defaultExport from '../../../../plugins/cookie/src/index'
+import * as cookieModule from '../../../../plugins/cookie/src/index'
+import { CookieRequest } from '../../../../plugins/cookie/src/controllers/CookieRequest'
+import { CookieResponse } from '../../../../plugins/cookie/src/controllers/CookieResponse'
+import * as CookieStore from '../../../../plugins/cookie/src/controllers/CookieStore'
+import { offline } from '../../../helpers/runtime'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'
 const OLD_SECRET = 'an-older-secret-with-at-least-32-bytes!!'

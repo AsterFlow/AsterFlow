@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Method, extend } from '../packages/router/src/index'
-import { request as createBunRequest } from '../core/src/runtime/bun'
+import { AsterFlow, Logger } from '../../../core/src/index'
+import { Plugin } from '../../../packages/plugin/src/index'
+import { Method, extend } from '../../../packages/router/src/index'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
 
 /** Keeps every warning with its details. */
 class Recorder extends Logger {

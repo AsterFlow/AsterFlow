@@ -4,7 +4,7 @@ You need [Bun](https://bun.sh) (the version in `packageManager` of `package.json
 
 ```bash
 bun install
-bun test test
+bun test test/logic
 ```
 
 | Folder | Content |
@@ -12,7 +12,7 @@ bun test test
 | `core/` | The `asterflow` package |
 | `packages/` | Router, request, response, adapter, plugin and the CLI |
 | `plugins/` | Official plugins |
-| `test/`, `test-d/` | Runtime tests and type tests of every package |
+| `test/` | Runtime tests (`test/logic/`), type tests (`test/types/`), shared helpers and fixtures |
 | `benchmark/` | [Performance suites](benchmark/README.md) |
 | `dev/` | Private tools of the tests and benchmarks, never published (`trace` times the requests of an app) |
 | `scripts/` | Build, release and repository checks |

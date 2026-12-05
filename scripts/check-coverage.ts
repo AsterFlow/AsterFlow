@@ -75,7 +75,7 @@ function runtimeSourceFiles(): string[] {
   return files.sort()
 }
 
-const result = spawnSync('bun', ['test', '--coverage', 'test'], { cwd: ROOT, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 })
+const result = spawnSync('bun', ['test', '--coverage', 'test/logic'], { cwd: ROOT, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 })
 const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
 process.stdout.write(output)
 

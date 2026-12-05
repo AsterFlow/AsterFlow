@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'tstyche'
-import { AsterFlow } from '../core/src/index'
-import type { AsterRequest } from '../packages/request/src/index'
+import { AsterFlow } from '../../../core/src/index'
+import type { AsterRequest } from '../../../packages/request/src/index'
 
 describe('per-app body drain and trustProxy', () => {
   test('AsterFlowOptions accepts body and trustProxy', () => {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
 
-const ROOT = join(import.meta.dir, '..')
+const ROOT = join(import.meta.dir, '../../..')
 const PLUGINS = ['multipart', 'static', 'compression', 'cors', 'helmet', 'rate-limit']
 
 describe('published content plugins', () => {

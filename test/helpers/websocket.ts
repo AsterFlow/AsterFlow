@@ -1,8 +1,8 @@
-import type { Runtime } from '../core/src/index'
+import type { Runtime } from '../../core/src/index'
 import type { IncomingMessage } from 'http'
-import { AsterRequest } from '../packages/request/src/index'
-import type { BunSocketData } from '../plugins/websocket/src/types/websocketUpgrader'
-import type { BunServerSocketLike } from '../plugins/websocket/src/types/websocketTransport'
+import { AsterRequest } from '../../packages/request/src/index'
+import type { BunSocketData } from '../../plugins/websocket/src/types/websocketUpgrader'
+import type { BunServerSocketLike } from '../../plugins/websocket/src/types/websocketTransport'
 
 /** Utilities shared by the websocket plugin tests. */
 export class WebSocketTestHelpers {

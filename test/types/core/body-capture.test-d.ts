@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 import { AsterResponse, type ResponsePair, type Responders } from '@asterflow/response'
 import { Method, Middleware, Router } from '@asterflow/router'
-import type { AnyShortCircuit } from '../packages/router/src/types/middleware'
+import type { AnyShortCircuit } from '../../../packages/router/src/types/middleware'
 import type { RouteResponses } from 'asterflow'
 import { describe, expect, test } from 'tstyche'
 

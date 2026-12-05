@@ -1,7 +1,7 @@
 /**
  * Behaviour of the proxy that depends on the HTTP client of the runtime: request
  * framing on pooled sockets, retries, TLS names and `Content-Length` of bodiless
- * responses. Run by test/http-proxy-runtimes.test.ts on Node and on Bun.
+ * responses. Run by test/logic/plugins/http-proxy/runtimes.test.ts on Node and on Bun.
  *
  * Env: `PROBE_KEY` and `PROBE_CERT` (PEM files for `localhost`).
  */

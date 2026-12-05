@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ReleaseVersion, type Bump, type PrereleaseId } from '../scripts/release/ReleaseVersion'
+import { ReleaseVersion, type Bump, type PrereleaseId } from '../../../scripts/release/ReleaseVersion'
 
 describe('ReleaseVersion.next', () => {
   test.each<[string, Bump, PrereleaseId | undefined, string]>([

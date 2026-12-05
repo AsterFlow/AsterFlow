@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { CorsPolicy, type CorsOptions, type CorsRequest } from '../plugins/cors/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { CorsPolicy, type CorsOptions, type CorsRequest } from '../../../../plugins/cors/src/index'
 
 const policy = (options: Partial<CorsOptions> = {}) => new CorsPolicy({ ...CorsPolicy.DEFAULTS, ...options })
 

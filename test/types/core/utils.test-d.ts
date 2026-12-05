@@ -11,7 +11,7 @@ import {
   type Prettify,
   type Route
 } from '@asterflow/router'
-import type { ExtendedRequest, SpreadMiddlewareContext } from '../packages/router/src/types/method'
+import type { ExtendedRequest, SpreadMiddlewareContext } from '../../../packages/router/src/types/method'
 import type { UnionToIntersection } from 'asterflow'
 import type { Responders } from '@asterflow/response'
 import { describe, expect, test } from 'tstyche'

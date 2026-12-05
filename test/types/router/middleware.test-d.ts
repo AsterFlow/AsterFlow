@@ -8,7 +8,7 @@ import {
   inspect,
   type PropsOf
 } from '@asterflow/router'
-import type { MiddlewareOutput } from '../packages/router/src/types/middleware'
+import type { MiddlewareOutput } from '../../../packages/router/src/types/middleware'
 import type { Responders } from '@asterflow/response'
 import { describe, expect, test } from 'tstyche'
 

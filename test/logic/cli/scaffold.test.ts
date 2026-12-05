@@ -3,16 +3,16 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { runInit } from '../packages/cli/src/commands/init'
-import { ExampleContext } from '../packages/cli/src/registry/catalog/ExampleSpec'
-import { pluginCatalog } from '../packages/cli/src/registry/catalog/PluginCatalog'
+import { runInit } from '../../../packages/cli/src/commands/init'
+import { ExampleContext } from '../../../packages/cli/src/registry/catalog/ExampleSpec'
+import { pluginCatalog } from '../../../packages/cli/src/registry/catalog/PluginCatalog'
 
 /*
  * Scaffolding matrix: generates real projects in temporary directories, checks
  * the files, runs `tsc` against the local workspace packages and boots an app.
  */
 
-const REPO = resolve(import.meta.dir, '..')
+const REPO = resolve(import.meta.dir, '../../..')
 const ALL = pluginCatalog.ids
 const SECURITY = ['cors', 'helmet', 'cookie', 'session', 'csrf', 'jwt', 'auth', 'rate-limit']
 const originalFetch = globalThis.fetch

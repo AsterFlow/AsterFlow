@@ -1,9 +1,9 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import zlib from 'node:zlib'
-import { AsterFlow, Runtime } from '../../../core/src/index'
-import { Request } from '../../../packages/request/src/index'
-import { AsterResponse } from '../../../packages/response/src/index'
-import { Compressor } from '../src/index'
+import { AsterFlow, Runtime } from '../../../../core/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Compressor } from '../../../../plugins/compression/src/index'
 
 const app = new AsterFlow()
 const TEXT = 'lorem ipsum dolor sit amet '.repeat(200)

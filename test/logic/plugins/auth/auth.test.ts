@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Request, type AsterRequest } from '../packages/request/src/index'
-import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
-import { Method, inspect, mount, type AnyRouter } from '../packages/router/src/index'
-import { openapiPlugin, type OpenAPIObject } from '../plugins/openapi/src/index'
-import { CookieSigner } from '../plugins/cookie/src/index'
-import { JWT, JWTError, type JWTVerifyOptions } from '../plugins/jwt/src/index'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Request, type AsterRequest } from '../../../../packages/request/src/index'
+import { AsterResponse, HttpErrorBody } from '../../../../packages/response/src/index'
+import { Method, inspect, mount, type AnyRouter } from '../../../../packages/router/src/index'
+import { openapiPlugin, type OpenAPIObject } from '../../../../plugins/openapi/src/index'
+import { CookieSigner } from '../../../../plugins/cookie/src/index'
+import { JWT, JWTError, type JWTVerifyOptions } from '../../../../plugins/jwt/src/index'
 import defaultExport, {
   ApiKeyStrategy,
   AuthError,
@@ -18,9 +18,9 @@ import defaultExport, {
   authPlugin,
   DEFAULT_AUTH_CONFIG,
   type AuthPluginConfig
-} from '../plugins/auth/src/index'
-import { AuthSecret } from '../plugins/auth/src/controllers/ApiKeyStrategy'
-import { offline, type RuntimeName } from './helpers/runtime'
+} from '../../../../plugins/auth/src/index'
+import { AuthSecret } from '../../../../plugins/auth/src/controllers/ApiKeyStrategy'
+import { offline, type RuntimeName } from '../../../helpers/runtime'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
 const jwt = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })

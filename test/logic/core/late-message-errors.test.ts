@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { PassThrough } from 'stream'
-import { UpgradeRegistry } from '../core/src/index'
-import { IncomingBody } from '../core/src/runtime/IncomingBody'
+import { UpgradeRegistry } from '../../../core/src/index'
+import { IncomingBody } from '../../../core/src/runtime/IncomingBody'
 
 describe('late events and empty registries', () => {
   test('UpgradeRegistry exposes size, socket and run() without a match', async () => {

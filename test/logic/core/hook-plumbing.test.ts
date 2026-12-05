@@ -1,13 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { AsterFlow, Adapter } from '../core/src/index'
-import { Match } from '../packages/router/src/controllers/Match'
-import { stripQuery } from '../packages/router/src/utils/path'
-import { HookRunner, Plugin } from '../packages/plugin/src/index'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { AsterResponse, HttpErrorBody, isAsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { standalone, bunServer } from './helpers/runtime'
+import { AsterFlow, Adapter } from '../../../core/src/index'
+import { Match } from '../../../packages/router/src/controllers/Match'
+import { stripQuery } from '../../../packages/router/src/utils/path'
+import { HookRunner, Plugin } from '../../../packages/plugin/src/index'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { AsterResponse, HttpErrorBody, isAsterResponse } from '../../../packages/response/src/index'
+import { Method } from '../../../packages/router/src/index'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { standalone, bunServer } from '../../helpers/runtime'
 
 const app = new AsterFlow()
 

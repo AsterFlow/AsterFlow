@@ -1,9 +1,9 @@
 import { Method } from '@asterflow/router'
 import { describe, expect, test } from 'bun:test'
 import type { AddressInfo } from 'node:net'
-import { AsterFlow, Logger } from '../core/src/index'
-import { percentile, TraceCollector } from '../dev/trace/src/index'
-import { on, nodeServer } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../core/src/index'
+import { percentile, TraceCollector } from '../../../dev/trace/src/index'
+import { on, nodeServer } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}

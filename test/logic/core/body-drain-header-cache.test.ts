@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { Readable } from 'node:stream'
-import { AsterFlow, ErrorLog, Logger } from '../core/src/index'
-import { AsterRequest, BodyTooLargeError } from '../packages/request/src/index'
-import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { Match, Method } from '../packages/router/src/index'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import { AsterFlow, ErrorLog, Logger } from '../../../core/src/index'
+import { AsterRequest, BodyTooLargeError } from '../../../packages/request/src/index'
+import { BodyLimit } from '../../../packages/request/src/utils/BodyLimit'
+import { Match, Method } from '../../../packages/router/src/index'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 class QuietLogger extends Logger {
   override info() {}

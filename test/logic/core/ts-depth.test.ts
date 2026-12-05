@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const REPO = resolve(import.meta.dir, '..')
+const REPO = resolve(import.meta.dir, '../../..')
 const TSC = join(REPO, 'node_modules', '.bin', 'tsc')
 
 type Mode = 'use' | 'ctl' | 'mixed' | 'split' | 'responses' | 'router' | 'grouped' | 'chained' | 'declared'

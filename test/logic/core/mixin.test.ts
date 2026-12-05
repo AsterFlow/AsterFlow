@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { CallbackInfo, ClassRegistry, Mixin, MixinConflictError, MixinPhaseError } from '../packages/plugin/src/index'
-import { offline, standalone } from './helpers/runtime'
+import { CallbackInfo, ClassRegistry, Mixin, MixinConflictError, MixinPhaseError } from '../../../packages/plugin/src/index'
+import { offline, standalone } from '../../helpers/runtime'
 
 class Greeter {
   private prefix = 'Hello'
@@ -226,12 +226,12 @@ describe('Mixin decorators (stage 3)', () => {
 })
 
 describe('mixins applied per app', async () => {
-  const { AsterFlow, AsterFlowInstance } = await import('../core/src/index')
-  const { Plugin } = await import('../packages/plugin/src/index')
-  const { AsterResponse } = await import('../packages/response/src/index')
-  const { Request } = await import('../packages/request/src/index')
-  const { Method, Routes } = await import('../packages/router/src/index')
-  const { multipartPlugin, MultipartParser, MultipartError, ErrorCodes } = await import('../plugins/multipart/src/index')
+  const { AsterFlow, AsterFlowInstance } = await import('../../../core/src/index')
+  const { Plugin } = await import('../../../packages/plugin/src/index')
+  const { AsterResponse } = await import('../../../packages/response/src/index')
+  const { Request } = await import('../../../packages/request/src/index')
+  const { Method, Routes } = await import('../../../packages/router/src/index')
+  const { multipartPlugin, MultipartParser, MultipartError, ErrorCodes } = await import('../../../plugins/multipart/src/index')
 
   const adapter = standalone('node')
   const makeApp = () => offline(new AsterFlow()).controller(

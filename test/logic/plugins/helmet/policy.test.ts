@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { HelmetValidation } from '../plugins/helmet/src/controllers/HelmetValidation'
-import { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, type CspDirectives, type HelmetOptions } from '../plugins/helmet/src/index'
+import { HelmetValidation } from '../../../../plugins/helmet/src/controllers/HelmetValidation'
+import { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, type CspDirectives, type HelmetOptions } from '../../../../plugins/helmet/src/index'
 
 const csp = (directives: CspDirectives, extra: object = {}) => new ContentSecurityPolicy({ directives, ...extra })
 const NONCE = ContentSecurityPolicy.NONCE
@@ -8,7 +8,7 @@ const NONCE = ContentSecurityPolicy.NONCE
 const SHA256 = `'sha256-${'a'.repeat(43)}='`
 const SHA384 = `'sha384-${'x/y+'.repeat(16)}'`
 
-// Parity with helmet v8 (the only hand-written copy of the defaults) is checked in test/helmet.test.ts.
+// Parity with helmet v8 (the only hand-written copy of the defaults) is checked in test/logic/plugins/helmet/helmet.test.ts.
 
 describe('ContentSecurityPolicy: building', () => {
   test('defaults, header name and no nonce', () => {

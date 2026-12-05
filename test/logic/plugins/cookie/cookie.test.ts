@@ -5,8 +5,8 @@ import {
   CookieSigner,
   DEFAULT_COOKIE_OPTIONS,
   type CookieErrorCode
-} from '../plugins/cookie/src/index'
-import { DEFAULT_COOKIE_CONFIG } from '../plugins/cookie/src/controllers/cookieDefaults'
+} from '../../../../plugins/cookie/src/index'
+import { DEFAULT_COOKIE_CONFIG } from '../../../../plugins/cookie/src/controllers/cookieDefaults'
 
 const codeOf = (fn: () => unknown): CookieErrorCode | undefined => {
   try {

@@ -134,7 +134,7 @@ Compression's `onSend` hook is registered with `{ order: 'last' }` (see `HookOpt
 
 ## 🗂️ With @asterflow/static
 
-Both plugins can be registered in either order (`onSend` also runs on static's `onRequest` short-circuit). Covered end to end by [`test/compression-static.test.ts`](../../test/compression-static.test.ts).
+Both plugins can be registered in either order (`onSend` also runs on static's `onRequest` short-circuit). Covered end to end by [`test/logic/plugins/compression/static.test.ts`](../../test/logic/plugins/compression/static.test.ts).
 
 - **Precompressed variants** (`precompressed: true`, `.br`/`.gz`): the response already carries `Content-Encoding`, so it is sent byte-for-byte with its `Content-Length`, `Accept-Ranges` and `ETag` untouched.
 - **Partial responses** (206, 416, or any `Content-Range`): never re-encoded. They still get `Vary: Accept-Encoding` when the full response would (RFC 9110 §15.3.7).

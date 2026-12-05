@@ -1,16 +1,16 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { exportPKCS8, exportSPKI, generateKeyPair, SignJWT, UnsecuredJWT } from 'jose'
-import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
+import { AsterResponse, HttpErrorBody } from '../../../../packages/response/src/index'
 import {
   BearerToken,
   JWT,
   JWTError,
   JWTScope,
   type JWTErrorCode
-} from '../plugins/jwt/src/index'
-import { JWTGuard } from '../plugins/jwt/src/controllers/JWTGuard'
-import { AuthGuard } from '../plugins/auth/src/controllers/AuthGuard'
+} from '../../../../plugins/jwt/src/index'
+import { JWTGuard } from '../../../../plugins/jwt/src/controllers/JWTGuard'
+import { AuthGuard } from '../../../../plugins/auth/src/controllers/AuthGuard'
 
 const SECRET = 'a-very-long-hmac-secret-with-32+bytes!'
 const NOW = 1_900_000_000

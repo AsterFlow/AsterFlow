@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { Readable } from 'stream'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { ResponseStream, ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
+import { AsterResponse } from '../../../packages/response/src/controllers/Response'
+import { ResponseStream, ResponseStreamError } from '../../../packages/response/src/controllers/ResponseStream'
 
 const encoder = new TextEncoder()
 const servers: Server[] = []
@@ -70,7 +70,7 @@ describe('AsterResponse.stream()', () => {
   })
 
   test('Bun.file() is a Blob: type and size come from the file', async () => {
-    const file = Bun.file(new URL('../package.json', import.meta.url))
+    const file = Bun.file(new URL('../../../package.json', import.meta.url))
     const response = new AsterResponse().stream(file)
     expect(response.getHeader('Content-Type')).toContain('application/json')
     expect(response.getHeader('Content-Length')).toBe(String(file.size))

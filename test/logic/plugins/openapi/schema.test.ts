@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { z as bundled4 } from 'zod/v4'
 import { z as z4 } from 'zod4'
-import { SchemaConverter } from '../plugins/openapi/src/controllers/SchemaConverter'
-import type { JsonSchema } from '../plugins/openapi/src/types/openapi'
+import { SchemaConverter } from '../../../../plugins/openapi/src/controllers/SchemaConverter'
+import type { JsonSchema } from '../../../../plugins/openapi/src/types/openapi'
 import { Type } from 'typebox'
 
 const convert = (schema: unknown) => new SchemaConverter().convert(schema)

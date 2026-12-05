@@ -4,17 +4,17 @@ import { EventEmitter } from 'events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { gzipSync } from 'zlib'
-import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter } from '../core/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method, inspect } from '../packages/router/src/index'
-import { ClientAbort } from '../plugins/http-proxy/src/controllers/ClientAbort'
-import { ForwardedHeaders } from '../plugins/http-proxy/src/controllers/ForwardedHeaders'
-import { HopByHop } from '../plugins/http-proxy/src/controllers/HopByHop'
-import { HttpProxy } from '../plugins/http-proxy/src/controllers/HttpProxy'
-import { ProxyRouter } from '../plugins/http-proxy/src/controllers/ProxyRouter'
-import * as publicApi from '../plugins/http-proxy/src/index'
-import { on, offline, type RuntimeName } from './helpers/runtime'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter } from '../../../../core/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, inspect } from '../../../../packages/router/src/index'
+import { ClientAbort } from '../../../../plugins/http-proxy/src/controllers/ClientAbort'
+import { ForwardedHeaders } from '../../../../plugins/http-proxy/src/controllers/ForwardedHeaders'
+import { HopByHop } from '../../../../plugins/http-proxy/src/controllers/HopByHop'
+import { HttpProxy } from '../../../../plugins/http-proxy/src/controllers/HttpProxy'
+import { ProxyRouter } from '../../../../plugins/http-proxy/src/controllers/ProxyRouter'
+import * as publicApi from '../../../../plugins/http-proxy/src/index'
+import { on, offline, type RuntimeName } from '../../../helpers/runtime'
 import defaultExport, {
   ProxyError,
   ProxyErrorCodes,
@@ -22,7 +22,7 @@ import defaultExport, {
   type HttpProxyConfig,
   type ProxyLogger,
   type ProxyRequest
-} from '../plugins/http-proxy/src/index'
+} from '../../../../plugins/http-proxy/src/index'
 
 /** Log lines from all loggers (children included). */
 const logLines: string[] = []

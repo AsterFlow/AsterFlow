@@ -7,7 +7,7 @@ import type { AsterResponse } from '@asterflow/response'
 import { type AnyRouter, Method, inspect } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { z } from 'zod'
-import { on } from './helpers/runtime'
+import { on } from '../../helpers/runtime'
 
 const SECRET = 's'.repeat(64)
 const ok = ({ response }: { response: AsterResponse }) => response.success({ secret: 1 })

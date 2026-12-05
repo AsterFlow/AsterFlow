@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { EntryGenerator } from '../packages/cli/src/generators/appEntry'
-import { ProjectPlan } from '../packages/cli/src/generators/ProjectPlan'
-import { RUNTIMES } from '../packages/cli/src/registry/runtimes'
+import { EntryGenerator } from '../../../packages/cli/src/generators/appEntry'
+import { ProjectPlan } from '../../../packages/cli/src/generators/ProjectPlan'
+import { RUNTIMES } from '../../../packages/cli/src/registry/runtimes'
 
-const pkgDir = resolve(import.meta.dir, '../packages/cli')
+const pkgDir = resolve(import.meta.dir, '../../../packages/cli')
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as Record<string, unknown> & { files: string[] }
 
 describe('@asterflow/cli manifest', () => {

@@ -2,14 +2,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'b
 import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Plugin, type AnyPlugin } from '../packages/plugin/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { StaticFile } from '../plugins/static/src/controllers/StaticFile'
-import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
-import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
-import { tempDir } from './helpers/temp-dir'
-import { on, bunServer, nodeServer } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Plugin, type AnyPlugin } from '../../../../packages/plugin/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { StaticFile } from '../../../../plugins/static/src/controllers/StaticFile'
+import { StaticServer } from '../../../../plugins/static/src/controllers/StaticServer'
+import { staticPlugin, type StaticConfig } from '../../../../plugins/static/src/index'
+import { tempDir } from '../../../helpers/temp-dir'
+import { on, bunServer, nodeServer } from '../../../helpers/runtime'
 
 const root = tempDir('asterflow-static-failures-')
 const REQUESTS = 10

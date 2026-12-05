@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { DocsChecker } from '../scripts/check-docs'
+import { DocsChecker } from '../../../scripts/check-docs'
 
-const REPO = resolve(import.meta.dir, '..')
+const REPO = resolve(import.meta.dir, '../../..')
 /** Inside the repository, so the examples resolve the packages as `docs/` does. */
 const ROOT = join(REPO, '.cache', `docs-checker-test-${process.pid}`)
 

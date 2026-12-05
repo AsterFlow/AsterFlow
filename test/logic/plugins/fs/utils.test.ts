@@ -2,13 +2,13 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { generateRouteManifest, hasDefaultExport } from '../plugins/fs/src/utils/codegen'
-import { transformPathToUrl } from '../plugins/fs/src/utils/format'
-import { getFilesRecursively } from '../plugins/fs/src/utils/glob'
-import { loadRoutesFromDir } from '../plugins/fs/src/utils/loader'
-import { FsRoutes, fsRoutingPlugin } from '../plugins/fs/src/index'
-import { AsterFlow } from '../core/src/index'
-import { Method, inspect, Router } from '../packages/router/src/index'
+import { generateRouteManifest, hasDefaultExport } from '../../../../plugins/fs/src/utils/codegen'
+import { transformPathToUrl } from '../../../../plugins/fs/src/utils/format'
+import { getFilesRecursively } from '../../../../plugins/fs/src/utils/glob'
+import { loadRoutesFromDir } from '../../../../plugins/fs/src/utils/loader'
+import { FsRoutes, fsRoutingPlugin } from '../../../../plugins/fs/src/index'
+import { AsterFlow } from '../../../../core/src/index'
+import { Method, inspect, Router } from '../../../../packages/router/src/index'
 
 const dirs: string[] = []
 
@@ -124,7 +124,7 @@ describe('codegen', () => {
 describe('loader', () => {
   test('mounts paths and prefixes from the file location', async () => {
     const dir = await tempDir()
-    const router = JSON.stringify(join(import.meta.dir, '../packages/router/src/index'))
+    const router = JSON.stringify(join(import.meta.dir, '../../../../packages/router/src/index'))
     await writeFile(join(dir, 'method.ts'), `import { Method } from ${router}\nexport default new Method()`)
     await writeFile(join(dir, 'group.ts'), `import { Router } from ${router}\nexport default new Router()`)
     await writeFile(join(dir, 'plain.ts'), 'export default { invalid: true }')
@@ -190,7 +190,7 @@ describe('fs plugin', () => {
 
   test('a file name that is not ASCII answers', async () => {
     const dir = await tempDir()
-    const router = JSON.stringify(join(import.meta.dir, '../packages/router/src/index'))
+    const router = JSON.stringify(join(import.meta.dir, '../../../../packages/router/src/index'))
     await writeFile(join(dir, 'café olé.ts'), `import { Method } from ${router}\nexport default new Method().handler(({ response }) => response.success({ ok: true }))`)
     const app = new AsterFlow().use(fsRoutingPlugin, { path: dir })
     await app.listen({ port: 0 })
@@ -205,7 +205,7 @@ describe('fs plugin', () => {
   test('beforeInitialize loads from `path` (warning when `routes` is also given) and mounts path-less routes', async () => {
     const { app, hook, context } = makeApp()
     const dir = await tempDir()
-    const router = JSON.stringify(join(import.meta.dir, '../packages/router/src/index'))
+    const router = JSON.stringify(join(import.meta.dir, '../../../../packages/router/src/index'))
     await mkdir(join(dir, 'users'))
     await writeFile(
       join(dir, 'users', '$id.ts'),
@@ -223,7 +223,7 @@ describe('fs plugin', () => {
   test('a generated manifest mounts routes and tolerates non-route default exports', async () => {
     const dir = await tempDir()
     const routes = join(dir, 'routes')
-    const router = JSON.stringify(join(import.meta.dir, '../packages/router/src/index'))
+    const router = JSON.stringify(join(import.meta.dir, '../../../../packages/router/src/index'))
     await mkdir(routes)
     // The manifest imports `mount` from `@asterflow/router` (a dependency of fs in real projects).
     // Here a local package re-exports `src` (same `Method` instance as the tests).

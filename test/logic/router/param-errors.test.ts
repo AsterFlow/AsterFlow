@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Analyze, ErrorLog } from 'url-ast'
-import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import type { Adapter, Runtime, UpgradeContext } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { ClassRegistry } from '../packages/plugin/src/mixin/ClassRegistry'
-import { Match, Method } from '../packages/router/src/index'
+import { AsterFlow, Logger, type LogLevel } from '../../../core/src/index'
+import type { Adapter, Runtime, UpgradeContext } from '../../../core/src/index'
+import { Plugin } from '../../../packages/plugin/src/index'
+import { ClassRegistry } from '../../../packages/plugin/src/mixin/ClassRegistry'
+import { Match, Method } from '../../../packages/router/src/index'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]

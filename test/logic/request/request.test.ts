@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 const base = {
   getBody: () => 'base-body',
@@ -115,7 +115,7 @@ describe('Node request adapter', () => {
 
 describe('HeaderMap.flatten', () => {
   test('lowercases keys, joins arrays and drops undefined', async () => {
-    const { HeaderMap } = await import('../packages/request/src/utils/HeaderMap')
+    const { HeaderMap } = await import('../../../packages/request/src/utils/HeaderMap')
     expect(HeaderMap.flatten({ 'X-A': 'a', 'set-cookie': ['1', '2'], 'x-none': undefined })).toEqual({ 'x-a': 'a', 'set-cookie': '1, 2' })
   })
 })

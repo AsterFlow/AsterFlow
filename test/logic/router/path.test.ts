@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { joinRoutePath, stripRouteGroups } from '../packages/router/src/utils/path'
+import { joinRoutePath, stripRouteGroups } from '../../../packages/router/src/utils/path'
 
 describe('stripRouteGroups', () => {
   test('removes group segments', () => {

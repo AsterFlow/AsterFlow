@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { NodeProbe } from './helpers/node-probe'
-import { tempDir } from './helpers/temp-dir'
+import { NodeProbe } from '../../helpers/node-probe'
+import { tempDir } from '../../helpers/temp-dir'
 
 let bundle = ''
 beforeAll(() => { bundle = NodeProbe.bundle('test/fixtures/node-probes/content-plugins.ts') })

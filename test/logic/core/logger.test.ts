@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import { Logger } from '../core/src/controllers/Logger'
+import { Logger } from '../../../core/src/controllers/Logger'
 
 afterEach(() => {
   delete process.env.DEBUG
@@ -85,8 +85,8 @@ describe('Logger inheritance', () => {
   }
 
   test('child keeps the subclass and AsterFlow propagates it', async () => {
-    const { AsterFlow } = await import('../core/src/index')
-    const { Plugin } = await import('../packages/plugin/src/index')
+    const { AsterFlow } = await import('../../../core/src/index')
+    const { Plugin } = await import('../../../packages/plugin/src/index')
     process.env.NO_COLOR = '1'
 
     const root = new MemoryLogger()

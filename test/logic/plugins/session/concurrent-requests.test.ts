@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Request } from '../packages/request/src/index'
-import type { AsterResponse } from '../packages/response/src/index'
-import { Method, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
-import { MemoryStore, SessionStoreCheck, sessionPlugin, type SessionConfig, type SessionRecord, type SessionSetOptions, type SessionStore } from '../plugins/session/src/index'
-import { offline } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../../core/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import type { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, type MethodHandler, type OptionsProps } from '../../../../packages/router/src/index'
+import { MemoryStore, SessionStoreCheck, sessionPlugin, type SessionConfig, type SessionRecord, type SessionSetOptions, type SessionStore } from '../../../../plugins/session/src/index'
+import { offline } from '../../../helpers/runtime'
 
 const SECRET = 'a-session-secret-with-at-least-32-bytes!'
 

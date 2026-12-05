@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { AsterFlow } from '../core/src/index'
-import { Method } from '../packages/router/src/index'
+import { AsterFlow } from '../../../core/src/index'
+import { Method } from '../../../packages/router/src/index'
 
 const route = (path: string) => new Method({ path }).handler(({ response }) => response.send(path))
 

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
-import { AsterFlow, Logger } from '../core/src/index'
-import type { Adapter } from '../core/src/index'
-import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { Method } from '../packages/router/src/index'
-import { on } from './helpers/runtime'
+import { AsterFlow, Logger } from '../../../core/src/index'
+import type { Adapter } from '../../../core/src/index'
+import { BodyLimit } from '../../../packages/request/src/utils/BodyLimit'
+import { Method } from '../../../packages/router/src/index'
+import { on } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}

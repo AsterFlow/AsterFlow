@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { AcceptEncoding } from '../packages/response/src/index'
+import { AcceptEncoding } from '../../../packages/response/src/index'
 
 describe('AcceptEncoding', () => {
   const all: string[] = ['br', 'gzip', 'deflate', 'zstd']

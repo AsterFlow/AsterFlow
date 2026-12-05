@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { PassThrough, Writable } from 'stream'
-import { parseMultipart } from '../plugins/multipart/src/controllers/MultipartParser'
-import { ErrorCodes } from '../plugins/multipart/src/controllers/MultipartError'
-import { pumpWebBody, resolveBody } from '../plugins/multipart/src/utils/stream'
+import { parseMultipart } from '../../../../plugins/multipart/src/controllers/MultipartParser'
+import { ErrorCodes } from '../../../../plugins/multipart/src/controllers/MultipartError'
+import { pumpWebBody, resolveBody } from '../../../../plugins/multipart/src/utils/stream'
 
 const B = 'webBodyBoundary'
 const headers = { 'content-type': `multipart/form-data; boundary=${B}` }

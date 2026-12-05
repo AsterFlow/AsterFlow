@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { Glob } from 'bun'
 import { join } from 'node:path'
 
-const ROOT = join(import.meta.dir, '..')
+const ROOT = join(import.meta.dir, '../../..')
 /** Running the CLI entry parses the arguments of this process. */
 const ENTRY = 'packages/cli/src/index.ts'
 

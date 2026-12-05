@@ -3,9 +3,9 @@ import {
   ASTER_RESPONSE_MARKER,
   AsterResponse,
   isAsterResponse
-} from '../packages/response/src/controllers/Response'
-import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
-import { sniffContentType } from '../packages/response/src/utils/sniffContentType'
+} from '../../../packages/response/src/controllers/Response'
+import { HttpErrorBody } from '../../../packages/response/src/utils/HttpErrorBody'
+import { sniffContentType } from '../../../packages/response/src/utils/sniffContentType'
 
 describe('AsterResponse', () => {
   test('status, code, send and getStatus', () => {

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { NodeProbe } from './helpers/node-probe'
+import { NodeProbe } from '../../../helpers/node-probe'
 
 let bundle = ''
 beforeAll(() => { bundle = NodeProbe.bundle('test/fixtures/node-probes/multipart-limits.ts') })

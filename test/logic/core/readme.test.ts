@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
 import { symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AsterFlow } from '../core/src/index'
-import { tempDir } from './helpers/temp-dir'
+import type { AsterFlow } from '../../../core/src/index'
+import { tempDir } from '../../helpers/temp-dir'
 
-const ROOT = join(import.meta.dir, '..')
+const ROOT = join(import.meta.dir, '../../..')
 
 test('the quick start of the asterflow README serves its route', async () => {
   const readme = await Bun.file(join(ROOT, 'core/README.md')).text()

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { NodeProbe } from './helpers/node-probe'
-import { tempDir } from './helpers/temp-dir'
+import { NodeProbe } from '../../../helpers/node-probe'
+import { tempDir } from '../../../helpers/temp-dir'
 
 interface ProbeResult {
   smuggling: Record<string, { seen: Array<{ method: string, url: string, body: string }>, victim: string }>

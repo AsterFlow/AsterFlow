@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { PassThrough } from 'stream'
-import { BodyTooLargeError } from '../packages/request/src/index'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import { BodyTooLargeError } from '../../../packages/request/src/index'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 const chunked = (chunks: string[]) => {
   const stream = new PassThrough() as PassThrough & Record<string, unknown>

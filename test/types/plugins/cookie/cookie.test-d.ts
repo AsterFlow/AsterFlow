@@ -16,9 +16,9 @@ import {
   type ResolvedCookieState,
   type UnsignResult
 } from '@asterflow/cookie'
-import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
-import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
-import { DEFAULT_COOKIE_CONFIG } from '../plugins/cookie/src/controllers/cookieDefaults'
+import { CookieRequest } from '../../../../plugins/cookie/src/controllers/CookieRequest'
+import { CookieResponse } from '../../../../plugins/cookie/src/controllers/CookieResponse'
+import { DEFAULT_COOKIE_CONFIG } from '../../../../plugins/cookie/src/controllers/cookieDefaults'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
 import { sessionPlugin } from '@asterflow/session'

@@ -1,8 +1,8 @@
 import type { IncomingMessage } from 'node:http'
 import { AsterRequest, type Request, type RequestAbstract, type Runtime } from '@asterflow/request'
 import { describe, expect, test } from 'tstyche'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { request as createNodeRequest } from '../core/src/runtime/node'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { request as createNodeRequest } from '../../../core/src/runtime/node'
 
 declare const nodeRaw: IncomingMessage
 declare const bunRaw: globalThis.Request

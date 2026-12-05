@@ -6,7 +6,7 @@
   "ignoreFiles": ["packages/cli/templates/**"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.ts", "scripts/smoke/*", "test/**/*.test.ts", "test/fixtures/**/*.ts", "test-d/**/*.test-d.ts"],
+      "entry": ["scripts/*.ts", "scripts/smoke/*", "test/logic/**/*.test.ts", "test/fixtures/**/*.ts", "test/types/**/*.test-d.ts"],
       // Run as commands by scripts/verify-packages.ts and by the projects that the CLI tests generate,
       // and dependencies of the workspaces that the tests also import.
       "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "tsdown", "url-ast", "ws"]

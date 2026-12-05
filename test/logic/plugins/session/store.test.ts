@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
-import { MemoryStore, SessionError, SessionIdGenerator } from '../plugins/session/src/index'
+import { MemoryStore, SessionError, SessionIdGenerator } from '../../../../plugins/session/src/index'
 
 const NOW = Date.UTC(2029, 5, 1)
 const rec = (n: number) => ({ data: { n }, createdAt: NOW, expiresAt: NOW + 1000 })

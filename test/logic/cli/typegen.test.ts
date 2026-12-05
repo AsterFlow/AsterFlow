@@ -3,14 +3,14 @@ import { existsSync, readFileSync } from 'fs'
 import { mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
-import { runGenerate } from '../packages/cli/src/commands/generate'
-import { RoutePaths } from '../packages/cli/src/typegen/RoutePaths'
-import { RouteTypeExtractor } from '../packages/cli/src/typegen/RouteTypeExtractor'
-import { RouteTypeManifestFile } from '../packages/cli/src/typegen/RouteTypeManifestFile'
-import type { RouteTypeEntry, RouteTypeExtractorResult } from '../packages/cli/src/types/typegen'
+import { runGenerate } from '../../../packages/cli/src/commands/generate'
+import { RoutePaths } from '../../../packages/cli/src/typegen/RoutePaths'
+import { RouteTypeExtractor } from '../../../packages/cli/src/typegen/RouteTypeExtractor'
+import { RouteTypeManifestFile } from '../../../packages/cli/src/typegen/RouteTypeManifestFile'
+import type { RouteTypeEntry, RouteTypeExtractorResult } from '../../../packages/cli/src/types/typegen'
 
 // Fixture with ZERO `.openapi()` calls: every response comes from the handler type.
-const APP = resolve(import.meta.dir, 'fixtures/typegen-app')
+const APP = resolve(import.meta.dir, '../../fixtures/typegen-app')
 
 let result: RouteTypeExtractorResult<unknown>
 const route = (method: string, path: string): RouteTypeEntry => {

@@ -1,5 +1,5 @@
 /**
- * Subprocess app of `test/trace-e2e.test.ts`: registers the tracer of `dev/trace`
+ * Subprocess app of `test/logic/core/trace-e2e.test.ts`: registers the tracer of `dev/trace`
  * when started with `ASTERFLOW_TRACE=1`, as the benchmark server does. Serves
  * `GET /hello` plus `GET /__trace`, which answers the span summary. Prints
  * `READY <origin>` once listening on an OS-assigned port.

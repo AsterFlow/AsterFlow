@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { WebSocketTestHelpers } from './websocket-helpers'
+import { WebSocketTestHelpers } from '../../../helpers/websocket'
 import { IncomingMessage, Server as HttpServerClass, type Server as HttpServer } from 'http'
 import { EventEmitter } from 'events'
 import { connect, Socket, type AddressInfo } from 'net'
@@ -7,9 +7,9 @@ import { Duplex } from 'stream'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
-import { AsterFlow, ErrorLog, Logger, type LogDetails, type LogLevel, Runtime } from '../core/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
+import { AsterFlow, ErrorLog, Logger, type LogDetails, type LogLevel, Runtime } from '../../../../core/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method } from '../../../../packages/router/src/index'
 import {
   DEFAULT_CONFIG,
   WebSocketCloseCode,
@@ -19,18 +19,18 @@ import {
   websocketPlugin,
   type AnyWebSocketRouteOptions,
   type WebSocketConfig
-} from '../plugins/websocket/src/index'
+} from '../../../../plugins/websocket/src/index'
 // Internals (outside the public barrel).
-import { Heartbeat } from '../plugins/websocket/src/controllers/Heartbeat'
-import { WebSocketHandshake } from '../plugins/websocket/src/controllers/WebSocketHandshake'
-import { WebSocketMessage } from '../plugins/websocket/src/controllers/WebSocketMessage'
-import { WebSocketRouter } from '../plugins/websocket/src/controllers/WebSocketRouter'
-import { NodeTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
-import { RawResponse } from '../plugins/websocket/src/controllers/RawResponse'
-import type { WebSocketRouteMatch } from '../plugins/websocket/src/types/websocketRouter'
-import type { WebSocketTransport } from '../plugins/websocket/src/types/websocketTransport'
-import { WebSocketUpgrader } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
-import { on, offline, type RuntimeName } from './helpers/runtime'
+import { Heartbeat } from '../../../../plugins/websocket/src/controllers/Heartbeat'
+import { WebSocketHandshake } from '../../../../plugins/websocket/src/controllers/WebSocketHandshake'
+import { WebSocketMessage } from '../../../../plugins/websocket/src/controllers/WebSocketMessage'
+import { WebSocketRouter } from '../../../../plugins/websocket/src/controllers/WebSocketRouter'
+import { NodeTransport } from '../../../../plugins/websocket/src/controllers/WebSocketTransport'
+import { RawResponse } from '../../../../plugins/websocket/src/controllers/RawResponse'
+import type { WebSocketRouteMatch } from '../../../../plugins/websocket/src/types/websocketRouter'
+import type { WebSocketTransport } from '../../../../plugins/websocket/src/types/websocketTransport'
+import { WebSocketUpgrader } from '../../../../plugins/websocket/src/controllers/WebSocketUpgrader'
+import { on, offline, type RuntimeName } from '../../../helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -395,7 +395,7 @@ describe('websocket on node (behaviour)', () => {
     // Under `bun test` the `ws` package is Bun's native shim, whose bufferedAmount
     // does not return to 0 and which does not call every write callback: here
     // the real send and the transport are checked with a fake `ws` socket. The drain
-    // with the real `ws` on Node is in test/websocket-node.test.ts.
+    // with the real `ws` on Node is in test/logic/plugins/websocket/node.test.ts.
     const app = makeApp(runtime)
     await listen(app)
     bigSends.length = 0

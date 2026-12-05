@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { ServerResponse, IncomingMessage } from 'http'
 import { PassThrough } from 'stream'
-import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { ClassRegistry, Mixin, MixinPhaseError, Plugin } from '../packages/plugin/src/index'
-import { IncomingBody } from '../core/src/runtime/IncomingBody'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Method } from '../packages/router/src/index'
-import { request as createBunRequest } from '../core/src/runtime/bun'
-import { on } from './helpers/runtime'
+import { AsterFlow, Logger, type LogLevel } from '../../../core/src/index'
+import { ClassRegistry, Mixin, MixinPhaseError, Plugin } from '../../../packages/plugin/src/index'
+import { IncomingBody } from '../../../core/src/runtime/IncomingBody'
+import { AsterResponse } from '../../../packages/response/src/controllers/Response'
+import { Method } from '../../../packages/router/src/index'
+import { request as createBunRequest } from '../../../core/src/runtime/bun'
+import { on } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   readonly lines: string[] = []

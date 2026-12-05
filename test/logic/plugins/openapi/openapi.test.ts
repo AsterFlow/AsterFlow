@@ -2,11 +2,11 @@ import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
-import { AsterFlow } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Method, Middleware, inspect, extend, mount, Router, type AnyRouter, type MethodProps } from '../packages/router/src/index'
+import { AsterFlow } from '../../../../core/src/index'
+import { Plugin } from '../../../../packages/plugin/src/controllers/Plugin'
+import { AsterRequest } from '../../../../packages/request/src/controllers/Request'
+import { AsterResponse } from '../../../../packages/response/src/controllers/Response'
+import { Method, Middleware, inspect, extend, mount, Router, type AnyRouter, type MethodProps } from '../../../../packages/router/src/index'
 import '@asterflow/multipart'
 import { jwtPlugin } from '@asterflow/jwt'
 import { csrfPlugin } from '@asterflow/csrf'
@@ -17,13 +17,13 @@ import {
   type OpenApiConfig,
   type OpenApiRouteSource,
   type ParameterObject
-} from '../plugins/openapi/src/index'
-import { OpenApiBuilder } from '../plugins/openapi/src/controllers/OpenApiBuilder'
-import { OpenApiOptions } from '../plugins/openapi/src/controllers/OpenApiOptions'
-import { OpenApiService } from '../plugins/openapi/src/controllers/OpenApiService'
-import { ScalarPage } from '../plugins/openapi/src/controllers/ScalarPage'
-import * as publicApi from '../plugins/openapi/src/index'
-import { offline } from './helpers/runtime'
+} from '../../../../plugins/openapi/src/index'
+import { OpenApiBuilder } from '../../../../plugins/openapi/src/controllers/OpenApiBuilder'
+import { OpenApiOptions } from '../../../../plugins/openapi/src/controllers/OpenApiOptions'
+import { OpenApiService } from '../../../../plugins/openapi/src/controllers/OpenApiService'
+import { ScalarPage } from '../../../../plugins/openapi/src/controllers/ScalarPage'
+import * as publicApi from '../../../../plugins/openapi/src/index'
+import { offline } from '../../../helpers/runtime'
 
 afterEach(() => {
   mock.restore()

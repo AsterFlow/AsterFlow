@@ -4,12 +4,12 @@ import { get } from 'node:http'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { createGzip, gunzipSync } from 'node:zlib'
-import { Plugin } from '../packages/plugin/src/index'
-import { AsterResponse, FileBody, ResponseStream } from '../packages/response/src/index'
-import { Method } from '../packages/router/src/index'
-import { compressionPlugin } from '../plugins/compression/src/index'
-import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
-import { tempDir } from './helpers/temp-dir'
+import { Plugin } from '../../../packages/plugin/src/index'
+import { AsterResponse, FileBody, ResponseStream } from '../../../packages/response/src/index'
+import { Method } from '../../../packages/router/src/index'
+import { compressionPlugin } from '../../../plugins/compression/src/index'
+import { ADAPTER_NAMES, serveApp } from '../../helpers/serve-app'
+import { tempDir } from '../../helpers/temp-dir'
 
 const path = join(tempDir('asterflow-delivery-'), 'report.txt')
 const content = 'one line of the report\n'.repeat(16_000)

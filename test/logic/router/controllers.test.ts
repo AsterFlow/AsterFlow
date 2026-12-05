@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import type { Responders } from '@asterflow/response'
-import { AsterFlow, type InferRoutesContext } from '../core/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Middleware, Method, inspect, extend, mount, Router, type AnyMiddleware, type AnyRouter, type MethodProps } from '../packages/router/src/index'
-import { offline } from './helpers/runtime'
+import { AsterFlow, type InferRoutesContext } from '../../../core/src/index'
+import { Request } from '../../../packages/request/src/index'
+import { AsterResponse } from '../../../packages/response/src/controllers/Response'
+import { Middleware, Method, inspect, extend, mount, Router, type AnyMiddleware, type AnyRouter, type MethodProps } from '../../../packages/router/src/index'
+import { offline } from '../../helpers/runtime'
 
 const auth = new Middleware<Responders, 'auth', { user: string }>({
   name: 'auth',

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
-import { NodeProbe } from './helpers/node-probe'
+import { NodeProbe } from '../../../helpers/node-probe'
 
 interface ProbeResult {
   drain: { statuses: string[], drains: number[], drainsWhilePaused: number, received: number }

@@ -9,7 +9,7 @@ import { Method, Middleware, mount } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
-import { offline } from './helpers/runtime'
+import { offline } from '../../helpers/runtime'
 
 interface DispatchApp {
   listen(...args: never[]): unknown

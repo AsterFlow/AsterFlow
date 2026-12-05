@@ -1,7 +1,7 @@
 /**
  * Uploads refused while a file is still being received. The stream of that file fails
  * after the answer was sent; nothing reads it, so only a real process shows that the
- * failure is handled. Run by test/multipart-limits-runtimes.test.ts on Node and on Bun.
+ * failure is handled. Run by test/logic/plugins/multipart/limits-runtimes.test.ts on Node and on Bun.
  *
  * Prints the statuses of every refused upload and of a request made after them.
  */

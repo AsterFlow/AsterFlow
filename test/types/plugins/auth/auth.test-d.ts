@@ -28,7 +28,7 @@ describe('auth types', () => {
     expect<AuthResolveUser<{ user: User }>>().type.toBe<User>()
     expect<AuthResolveUser<{ user: string }>>().type.toBe<AuthDefaultUser>()
     // The `declare module '@asterflow/auth' { interface AuthRegister { user } }` path goes through these resolvers;
-    // the real augmentation is tested in isolation in test/auth-register.test.ts (here it would leak into the whole program).
+    // the real augmentation is tested in isolation in test/logic/plugins/auth/register.test.ts (here it would leak into the whole program).
     expect<AuthUser>().type.toBe<AuthResolveUser<AuthRegister>>()
     expect<AuthAmbientUser>().type.toBe<AuthResolveAmbientUser<AuthRegister>>()
     expect<AuthAmbientUser>().type.toBe<unknown>()

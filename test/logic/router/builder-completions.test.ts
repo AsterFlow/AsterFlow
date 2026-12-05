@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test'
 import { join } from 'path'
 import ts from 'typescript'
 
-const root = join(import.meta.dir, '..')
+const root = join(import.meta.dir, '../../..')
 const probe = join(root, 'test', '__builder_completions_probe.ts')
 const source = `import { Method, Router } from '@asterflow/router'
 import '@asterflow/multipart'

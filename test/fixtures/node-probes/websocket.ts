@@ -1,7 +1,7 @@
 /**
  * WebSocket behaviour of the real `ws` package and real Node sockets. Under `bun test`
  * `ws` is Bun's implementation (`bufferedAmount` does not return to 0, not every write
- * callback runs). Run by test/websocket-node.test.ts; prints a JSON document.
+ * callback runs). Run by test/logic/plugins/websocket/node.test.ts; prints a JSON document.
  */
 import type { Server } from 'node:http'
 import { connect, type AddressInfo, type Socket } from 'node:net'

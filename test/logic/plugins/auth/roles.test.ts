@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { authPlugin, BearerStrategy } from '@asterflow/auth'
 import { JWT, type JWTPayload } from '@asterflow/jwt'
 import { Method } from '@asterflow/router'
-import { serveApp } from './helpers/serve-app'
+import { serveApp } from '../../../helpers/serve-app'
 
 interface User { id: string, roles?: string[] }
 

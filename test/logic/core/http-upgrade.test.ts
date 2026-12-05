@@ -1,12 +1,12 @@
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { connect, type AddressInfo } from 'net'
-import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter, UpgradeRegistry, Runtime, type NodeUpgradeContext, type UpgradeContext } from '../core/src/index'
-import { Mixin } from '../packages/plugin/src/mixin/Mixin'
-import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { Method } from '../packages/router/src/index'
-import { on, bunServer, nodeServer } from './helpers/runtime'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter, UpgradeRegistry, Runtime, type NodeUpgradeContext, type UpgradeContext } from '../../../core/src/index'
+import { Mixin } from '../../../packages/plugin/src/mixin/Mixin'
+import { Plugin } from '../../../packages/plugin/src/controllers/Plugin'
+import { AsterRequest } from '../../../packages/request/src/controllers/Request'
+import { Method } from '../../../packages/router/src/index'
+import { on, bunServer, nodeServer } from '../../helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]

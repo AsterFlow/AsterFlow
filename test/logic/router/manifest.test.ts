@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import pluginManifest from '../packages/plugin/package.json'
-import routerManifest from '../packages/router/package.json'
-import coreManifest from '../core/package.json'
+import pluginManifest from '../../../packages/plugin/package.json'
+import routerManifest from '../../../packages/router/package.json'
+import coreManifest from '../../../core/package.json'
 
 interface Manifest {
   dependencies?: Record<string, string>

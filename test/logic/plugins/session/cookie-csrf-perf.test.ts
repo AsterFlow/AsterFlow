@@ -1,11 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import * as crypto from 'node:crypto'
-import { CookieSigner } from '../plugins/cookie/src/index'
-import * as CsrfTokens from '../plugins/csrf/src/controllers/CsrfTokens'
-import { MemoryStore } from '../plugins/session/src/index'
-import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
-import type { AnyAsterRequest } from '../packages/request/src/index'
-import type { AsterResponse } from '../packages/response/src/index'
+import { CookieSigner } from '../../../../plugins/cookie/src/index'
+import * as CsrfTokens from '../../../../plugins/csrf/src/controllers/CsrfTokens'
+import { MemoryStore } from '../../../../plugins/session/src/index'
+import { SessionManager } from '../../../../plugins/session/src/controllers/SessionManager'
+import type { AnyAsterRequest } from '../../../../packages/request/src/index'
+import type { AsterResponse } from '../../../../packages/response/src/index'
 
 describe('CsrfTokens bind cache', () => {
   test('hashes a session once and evicts when full', () => {

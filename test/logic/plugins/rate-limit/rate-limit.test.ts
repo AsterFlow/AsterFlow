@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { Plugin } from '../packages/plugin/src/index'
-import { Request } from '../packages/request/src/index'
-import { AsterResponse } from '../packages/response/src/index'
-import { Method, mount } from '../packages/router/src/index'
-import { request as createNodeRequest } from '../core/src/runtime/node'
-import { offline } from './helpers/runtime'
+import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../../../../core/src/index'
+import { Plugin } from '../../../../packages/plugin/src/index'
+import { Request } from '../../../../packages/request/src/index'
+import { AsterResponse } from '../../../../packages/response/src/index'
+import { Method, mount } from '../../../../packages/router/src/index'
+import { request as createNodeRequest } from '../../../../core/src/runtime/node'
+import { offline } from '../../../helpers/runtime'
 import {
   MemoryStore,
   rateLimitPlugin,
   type RateLimitConfig,
   type RateLimitStore
-} from '../plugins/rate-limit/src/index'
+} from '../../../../plugins/rate-limit/src/index'
 
 /** Logger that stores the lines instead of printing them (children inherit the class). */
 class CaptureLogger extends Logger {

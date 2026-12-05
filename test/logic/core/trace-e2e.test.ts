@@ -31,7 +31,7 @@ async function readyOrigin(stream: ReadableStream<Uint8Array>): Promise<string> 
 }
 
 beforeAll(async () => {
-  child = Bun.spawn(['bun', join(import.meta.dir, 'fixtures/trace-app/server.ts')], {
+  child = Bun.spawn(['bun', join(import.meta.dir, '../../fixtures/trace-app/server.ts')], {
     env: { ...process.env, ASTERFLOW_TRACE: '1' },
     stdin: 'ignore',
     stdout: 'pipe',

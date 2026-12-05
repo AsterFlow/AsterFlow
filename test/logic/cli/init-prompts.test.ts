@@ -37,7 +37,7 @@ mock.module('@clack/prompts', () => ({
   log: { info: silent, step: silent, success: silent, error: silent, warn: silent, message: silent }
 }))
 
-const { runInit } = await import('../packages/cli/src/commands/init')
+const { runInit } = await import('../../../packages/cli/src/commands/init')
 
 const originalArgv = process.argv
 const originalFetch = globalThis.fetch

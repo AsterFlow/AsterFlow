@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test'
-import pkg from '../packages/cli/package.json'
+import pkg from '../../../packages/cli/package.json'
 
 /*
  * Covers the `asterflow` bin entry (`packages/cli/src/index.ts`). The entry
@@ -68,7 +68,7 @@ let entryError: { message: unknown, exitCode: typeof process.exitCode } | undefi
 beforeAll(async () => {
   const error = spyOn(console, 'error').mockImplementation(() => {})
   try {
-    await import('../packages/cli/src/index')
+    await import('../../../packages/cli/src/index')
     await settle()
     entryError = { message: error.mock.lastCall?.[0], exitCode: process.exitCode }
   } finally {

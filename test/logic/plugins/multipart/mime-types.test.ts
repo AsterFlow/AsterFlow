@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { MimeTypes } from '../packages/response/src/index'
-import { Compressor } from '../plugins/compression/src/index'
+import { MimeTypes } from '../../../../packages/response/src/index'
+import { Compressor } from '../../../../plugins/compression/src/index'
 
 describe('MimeTypes', () => {
   test('finds a type by extension, with or without the dot, in any case', () => {

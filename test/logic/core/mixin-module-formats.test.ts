@@ -3,9 +3,9 @@ import { build, type BuildOptions } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { tempDir } from './helpers/temp-dir'
+import { tempDir } from '../../helpers/temp-dir'
 
-const root = resolve(import.meta.dir, '..')
+const root = resolve(import.meta.dir, '../../..')
 const dir = tempDir('asterflow-formats-')
 
 /** Two independent copies of the framework: the state of an ESM app that loads a CommonJS plugin. */

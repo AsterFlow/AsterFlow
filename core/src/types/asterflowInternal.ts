@@ -25,7 +25,7 @@ export type AsterFlowApp<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowIns
  * Measured and rejected: flattening with a mapped type per link
  * (`{ [K in keyof (C & Routes)]: ... }` on routes or extensions) nests deferred
  * mapped types and brings TS2589 back at 50 controllers / 100 plugins. The plain
- * intersection is linear for extensions and ~O(n^2) for routes (`test-d/ts-depth.test-d.ts`).
+ * intersection is linear for extensions and ~O(n^2) for routes (`test/types/core/ts-depth.test-d.ts`).
  *
  * @typeParam Def - Current application definition.
  * @typeParam Added - Paths and types of the routes being added (`RoutePairs`).

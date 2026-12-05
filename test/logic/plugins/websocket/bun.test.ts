@@ -1,12 +1,12 @@
-import { WebSocketTestHelpers } from './websocket-helpers'
+import { WebSocketTestHelpers } from '../../../helpers/websocket'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { Method, inspect, mount } from '../packages/router/src/index'
-import { DEFAULT_CONFIG, WebSocketHub, websocketPlugin, type WebSocketConfig } from '../plugins/websocket/src/index'
-import { WebSocketConnection } from '../plugins/websocket/src/controllers/WebSocketConnection'
-import { BunTransport } from '../plugins/websocket/src/controllers/WebSocketTransport'
-import { BunSocketHandler, WebSocketUpgrader } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
+import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../../../../core/src/index'
+import { Method, inspect, mount } from '../../../../packages/router/src/index'
+import { DEFAULT_CONFIG, WebSocketHub, websocketPlugin, type WebSocketConfig } from '../../../../plugins/websocket/src/index'
+import { WebSocketConnection } from '../../../../plugins/websocket/src/controllers/WebSocketConnection'
+import { BunTransport } from '../../../../plugins/websocket/src/controllers/WebSocketTransport'
+import { BunSocketHandler, WebSocketUpgrader } from '../../../../plugins/websocket/src/controllers/WebSocketUpgrader'
 
 const until = WebSocketTestHelpers.until.bind(WebSocketTestHelpers)
 

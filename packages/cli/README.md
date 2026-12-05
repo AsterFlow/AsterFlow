@@ -54,7 +54,7 @@ export default new Method()
 
 ### Entry shape
 
-`src/index.ts` is one idiomatic chain: `export default new AsterFlow().use(a).use(b)....controller(x).listen(...)`. Plugins come in dependency order (`cookie` before `session`, `jwt` before `auth`), then one `.controller(...)` per example (none in `fs` mode, where `import './routes.gen'` registers the routes). Multi-line plugin options are indented inside the chain. Core flattens the app `Def` in `WithExtension`/`WithRoutes`, so even a chain with every plugin and example typechecks without TS2589; `test-d/cli-entry-depth.test-d.ts` guards that.
+`src/index.ts` is one idiomatic chain: `export default new AsterFlow().use(a).use(b)....controller(x).listen(...)`. Plugins come in dependency order (`cookie` before `session`, `jwt` before `auth`), then one `.controller(...)` per example (none in `fs` mode, where `import './routes.gen'` registers the routes). Multi-line plugin options are indented inside the chain. Core flattens the app `Def` in `WithExtension`/`WithRoutes`, so even a chain with every plugin and example typechecks without TS2589; `test/types/cli/entry-depth.test-d.ts` guards that.
 
 ## ❓ How to Use
 

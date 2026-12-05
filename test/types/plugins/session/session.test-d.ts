@@ -13,7 +13,7 @@ import {
   type SessionSetOptions,
   type SessionStore
 } from '@asterflow/session'
-import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
+import { SessionManager } from '../../../../plugins/session/src/controllers/SessionManager'
 import { describe, expect, test } from 'tstyche'
 
 declare module '@asterflow/session' {

@@ -1,6 +1,6 @@
 /**
  * Behaviour of multipart and static that depends on the streams and descriptors of
- * the runtime. Run by test/content-plugins-runtimes.test.ts on Node and on Bun.
+ * the runtime. Run by test/logic/plugins/content-runtimes.test.ts on Node and on Bun.
  *
  * Env: `PROBE_DIR` (an empty directory).
  */

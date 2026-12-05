@@ -4,7 +4,7 @@
  * schema validation, request/response streaming, WebSocket upgrade, mixins,
  * the 8 hook events and the error paths).
  *
- * It is the target of the integration suite (`test/kitchen-sink.test.ts`) and
+ * It is the target of the integration suite (`test/logic/integration/kitchen-sink.test.ts`) and
  * can be served by the HTTP benchmark (`createKitchenSink()`).
  */
 import { dirname, join } from 'node:path'

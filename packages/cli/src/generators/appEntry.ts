@@ -13,7 +13,7 @@ const LISTEN_CALL = `listen({ port: Number(process.env.PORT ?? 3333) })
  * Idiomatic form: a single chain
  * `new AsterFlow(...).use(a).use(b)....controller(x).listen(...)`. The core flattens the
  * Def into `WithExtension`/`WithRoutes`, so the chain does not blow the type
- * depth (guarded by test-d/cli-entry-depth.test-d.ts).
+ * depth (guarded by test/types/cli/entry-depth.test-d.ts).
  */
 export class EntryGenerator {
   // Explicit constructor: without it Bun's function coverage counts an implicit constructor that is never "called".

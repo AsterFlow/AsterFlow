@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { Builder } from '../scripts/build/Builder'
-import { Bundler } from '../scripts/build/Bundler'
-import { Declarations } from '../scripts/build/Declarations'
-import { Workspace } from '../scripts/release/Workspace'
-import type { PackageManifest } from '../scripts/utils'
-import { tempDir } from './helpers/temp-dir'
+import { Builder } from '../../../scripts/build/Builder'
+import { Bundler } from '../../../scripts/build/Bundler'
+import { Declarations } from '../../../scripts/build/Declarations'
+import { Workspace } from '../../../scripts/release/Workspace'
+import type { PackageManifest } from '../../../scripts/utils'
+import { tempDir } from '../../helpers/temp-dir'
 
 /** Creates a workspace from `path -> content`; manifests may be objects. */
 function workspace(files: Record<string, string | Partial<PackageManifest>>): string {
