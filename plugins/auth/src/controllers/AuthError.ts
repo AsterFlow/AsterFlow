@@ -26,30 +26,16 @@ export const DEFAULT_AUTH_CONFIG: AuthPluginConfig & { retryAfter: number } = {
 
 const C = AuthErrorCodes
 
+/** `JWTError` code of an auth code: the same name, except these two. */
+const RENAMED: Partial<Record<AuthErrorCode, JWTErrorCode>> = { [C.UNAVAILABLE]: 'JWKS_UNAVAILABLE', [C.CONFIG_INVALID]: 'INTERNAL' }
+const jwtCode = (code: AuthErrorCode): JWTErrorCode => RENAMED[code] ?? code as JWTErrorCode
+
 /**
  * Typed authentication error. `code` is internal; the response only exposes
  * `publicCode` with a fixed message, never verification details.
  */
 export class AuthError extends Error {
   override readonly name = 'AuthError'
-
-  /** Equivalent `JWTError` code (only UNAVAILABLE/CONFIG_INVALID/TOKEN_INVALID differ in name). */
-  static readonly JWT_CODES: Readonly<Record<AuthErrorCode, JWTErrorCode>> = {
-    [C.TOKEN_MISSING]: 'TOKEN_MISSING',
-    [C.TOKEN_INVALID]: 'TOKEN_INVALID',
-    [C.TOKEN_EXPIRED]: 'TOKEN_EXPIRED',
-    [C.INVALID_REQUEST]: 'INVALID_REQUEST',
-    [C.INSUFFICIENT_SCOPE]: 'INSUFFICIENT_SCOPE',
-    [C.FORBIDDEN]: 'FORBIDDEN',
-    [C.UNAVAILABLE]: 'JWKS_UNAVAILABLE',
-    [C.CONFIG_INVALID]: 'INTERNAL',
-    [C.INTERNAL]: 'INTERNAL'
-  }
-
-  /** HTTP status per code (derived from `JWTError.STATUS`). */
-  static readonly STATUS: Readonly<Record<AuthErrorCode, number>> = Object.fromEntries(
-    Object.entries(AuthError.JWT_CODES).map(([code, jwt]) => [code, JWTError.STATUS[jwt]])
-  ) as Record<AuthErrorCode, number>
 
   /** Fixed messages: the shared ones come from `JWTError.MESSAGES`; the credential ones are generic (not only JWT). */
   static readonly MESSAGES: Readonly<Record<AuthPublicCode, string>> = {
@@ -80,7 +66,7 @@ export class AuthError extends Error {
   }
 
   get status(): number {
-    return AuthError.STATUS[this.code]
+    return JWTError.STATUS[jwtCode(this.code)]
   }
 
   get publicCode(): AuthPublicCode {
@@ -101,7 +87,7 @@ export class AuthError extends Error {
     // `no-store` before the delegation is intentional: if the strategy challenge is unsafe and
     // `JWTError.toResponse` throws, the 500 that reuses this response must also go out uncached.
     response.setHeader('Cache-Control', 'no-store')
-    return new JWTError(this.message, AuthError.JWT_CODES[this.code]).toResponse(response, {
+    return new JWTError(this.message, jwtCode(this.code)).toResponse(response, {
       realm,
       scopes: this.scopes,
       retryAfter,
