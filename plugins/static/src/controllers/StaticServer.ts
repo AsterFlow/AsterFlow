@@ -3,15 +3,17 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { assertKnownOptions, mergeDefined } from '@asterflow/plugin'
-import { AcceptEncoding, HttpErrorBody, type AsterResponse } from '@asterflow/response'
+import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
+import type { LRUCache } from 'lru-cache'
+import mime from 'mime-types'
+import Negotiator from 'negotiator'
 import type { RequestHeaders } from '../types/conditional'
 import type { ByteRange } from '../types/range'
 import type { OpenedFile, Served, ServedVariant, StaticPrepareOptions, StaticRequest, StaticSendOptions } from '../types/server'
 import type { PrecompressedEncoding, StaticConfig } from '../types/static'
-import { StaticBodyCache, resolveCacheOptions, type CachedBody, type StaticSource } from './StaticCache'
+import { bodyCache, resolveCacheOptions, sameVersion, type CachedBody, type StaticSource } from './StaticCache'
 import { DEFAULT_CONFIG } from './StaticConfig'
 import { StaticConditional } from './StaticConditional'
-import { StaticContentType } from './StaticContentType'
 import { StaticError } from './StaticError'
 import { StaticFile } from './StaticFile'
 import { StaticRange } from './StaticRange'
@@ -20,6 +22,20 @@ const OPTION_NAMES: readonly (keyof StaticConfig)[] = [
   'root', 'prefix', 'index', 'extensions', 'dotfiles', 'followSymlinks', 'etag', 'lastModified', 'maxAge', 'immutable', 'cacheControl',
   'acceptRanges', 'precompressed', 'fallthrough', 'spa', 'spaCacheControl', 'setHeaders', 'cache', 'mimeTypes'
 ]
+/** RFC 9110 §12.4.2 qvalue: a member with another `q` is dropped, which `negotiator` does not do. */
+const QVALUE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/
+
+/** `Accept-Encoding` for `negotiator`: `x-gzip` is `gzip` (RFC 9110 §8.4.1.3) and members with an invalid q are dropped. */
+function accepted(header: string): string {
+  return header.split(',').filter((member) => {
+    const q = /;\s*q\s*=([^;]*)/i.exec(member)?.[1]?.trim()
+    return q === undefined || QVALUE.test(q)
+  }).join(',').replace(/\bx-gzip\b/gi, 'gzip')
+}
+
+/** `negotiator` 1.x takes `{ preferred }` (server order breaks q ties); `@types/negotiator` misses it. */
+type Negotiated = { encodings(available: readonly string[], options: { preferred: readonly string[] }): string[] }
+
 /** Names other static file servers use. */
 const ALIASES: Readonly<Record<string, keyof StaticConfig>> = { dir: 'root', directory: 'root' }
 
@@ -42,7 +58,7 @@ export class StaticServer {
   readonly files: StaticFile
   readonly encodings: PrecompressedEncoding[]
   /** Small-file body cache (opt-in `cache`), `undefined` when off. */
-  readonly bodies?: StaticBodyCache
+  readonly bodies?: LRUCache<string, CachedBody>
 
   constructor(config: StaticConfig) {
     if (!config.root) throw new StaticError('@asterflow/static: `root` is required', 'ROOT_REQUIRED')
@@ -59,7 +75,7 @@ export class StaticServer {
     this.prefix = StaticServer.normalizePrefix(this.config.prefix)
     const cache = resolveCacheOptions(this.config.cache)
     this.files = new StaticFile(this.config.root, this.config, cache)
-    if (cache) this.bodies = new StaticBodyCache(cache.maxBytes, cache.maxFileSize)
+    if (cache) this.bodies = bodyCache(cache)
     const pre = this.config.precompressed
     this.encodings = pre === true ? ['br', 'gzip'] : pre || []
   }
@@ -165,6 +181,13 @@ export class StaticServer {
     return response
   }
 
+  /** `Content-Type` of an extension through `mime-types` (with the charset of textual types); `extra` wins. */
+  static contentType(extension: string, extra: Readonly<Record<string, string>> = {}): string {
+    const key = extension.replace(/^\./, '').toLowerCase()
+    const type = Object.hasOwn(extra, key) ? extra[key]! : mime.lookup(key) || 'application/octet-stream'
+    return mime.contentType(type) || type
+  }
+
   /** SPA: asks for HTML, last segment without an extension and no dotfile segment. */
   protected isSpaNavigation(segments: string[], headers: RequestHeaders): boolean {
     if (!this.config.spa || !(headers.accept ?? '').includes('text/html')) return false
@@ -174,7 +197,12 @@ export class StaticServer {
   /** Existing precompressed variant the client likes best (the server order breaks ties). */
   protected async variant(file: Served, headers: RequestHeaders): Promise<ServedVariant> {
     if (this.encodings.length === 0) return { file }
-    for (const encoding of AcceptEncoding.rank(headers['accept-encoding'], this.encodings)) {
+    const header = headers['accept-encoding']
+    if (!header) return { file }
+    // `identity` last: a coding the client likes less than identity is never chosen.
+    const available = [...this.encodings, 'identity']
+    const ranked = (new Negotiator({ headers: { 'accept-encoding': accepted(header) } }) as Negotiated).encodings(available, { preferred: available })
+    for (const encoding of ranked.slice(0, ranked.indexOf('identity') >>> 0) as PrecompressedEncoding[]) {
       const found = await this.files.file(file.path + StaticServer.EXTENSION[encoding])
       if (found) return { file: found, encoding }
     }
@@ -215,10 +243,11 @@ export class StaticServer {
    */
   protected async source(file: Served): Promise<StaticSource | undefined> {
     const { bodies } = this
-    const cached = bodies?.get(file.path, file.stat)
-    if (cached) return cached
+    const cached = bodies?.get(file.path)
+    if (cached && sameVersion(cached.stat, file.stat)) return cached
+    if (cached) bodies!.delete(file.path)
     const opened = await this.open(file)
-    if (!opened || !bodies?.accepts(opened.stat.size)) return opened
+    if (!opened || !bodies || opened.stat.size > bodies.maxEntrySize) return opened
     const bytes = await this.owning(opened.fd, () => this.readWhole(opened.fd, opened.stat))
     if (!bytes) return opened
     await StaticServer.#closeFd(opened.fd)
@@ -253,7 +282,7 @@ export class StaticServer {
     }
     if (!source) return undefined
 
-    const contentType = StaticContentType.of(path.extname(original.path), this.config.mimeTypes)
+    const contentType = StaticServer.contentType(path.extname(original.path), this.config.mimeTypes)
     const { stat } = source
     const filePath = encoding ? variant.file.path : original.path
     const prepare = () => this.prepare(response, { filePath, stat, encoding, ...options })

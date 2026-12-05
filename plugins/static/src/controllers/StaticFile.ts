@@ -1,7 +1,8 @@
 import { promises as fs, type Stats } from 'node:fs'
 import path from 'node:path'
 import type { StaticFileHit, StaticFileOptions, StaticLookup } from '../types/file'
-import { TtlMap, type ResolvedCacheOptions } from './StaticCache'
+import { LRUCache } from 'lru-cache'
+import type { ResolvedCacheOptions } from './StaticCache'
 
 /** Codes that mean "there is no such file"; any other one (`EACCES`, `EMFILE`, `EIO`...) is a server fault. */
 const MISSING: ReadonlySet<string | undefined> = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'ENAMETOOLONG'])
@@ -11,9 +12,9 @@ export class StaticFile {
   readonly root: string
   #realRoot?: string
   /** Memoized `resolve()` results (opt-in cache, `ttl > 0`). */
-  readonly #lookups?: TtlMap<string, Promise<StaticLookup>>
+  readonly #lookups?: LRUCache<string, Promise<StaticLookup>>
   /** Memoized `file()` results, misses included (negative cache of variant/index/extension probes). */
-  readonly #files?: TtlMap<string, Promise<StaticFileHit | undefined>>
+  readonly #files?: LRUCache<string, Promise<StaticFileHit | undefined>>
 
   /**
    * @param root - Served directory.
@@ -22,9 +23,10 @@ export class StaticFile {
    */
   constructor(root: string, readonly options: StaticFileOptions = {}, cache?: ResolvedCacheOptions) {
     this.root = path.resolve(root)
-    if (cache && cache.ttl > 0) {
-      this.#lookups = new TtlMap(cache.ttl, cache.maxEntries)
-      this.#files = new TtlMap(cache.ttl, cache.maxEntries)
+    if (cache && cache.ttl > 0 && cache.maxEntries > 0) {
+      const options = { ttl: cache.ttl, max: cache.maxEntries }
+      this.#lookups = new LRUCache(options)
+      this.#files = new LRUCache(options)
     }
   }
 
@@ -83,7 +85,7 @@ export class StaticFile {
   }
 
   /** Memoized `load()`: the promise itself is kept, so concurrent callers share one load. A failure is not kept. */
-  static #memo<V>(map: TtlMap<string, Promise<V>> | undefined, key: string, load: () => Promise<V>): Promise<V> {
+  static #memo<V>(map: LRUCache<string, Promise<V>> | undefined, key: string, load: () => Promise<V>): Promise<V> {
     if (!map) return load()
     const hit = map.get(key)
     if (hit) return hit

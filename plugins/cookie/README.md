@@ -35,11 +35,11 @@ export const app = new AsterFlow()
 
 ### ✨ Features
 
-- **Lazy parsing** - `request.cookies` reads the `Cookie` header only on first access and caches the result on the request. RFC 6265 rules: first duplicate wins, one pair of surrounding quotes is removed, malformed `%` sequences never throw, and the result has no prototype (`__proto__=x` is just a key).
-- **Signed cookies** - HMAC-SHA256 bound to the cookie **name** (a signed value cannot be moved into another cookie), constant-time comparison, secret rotation (`isCookieRotated()` tells the handler to re-issue, `resignCookie()` keeps the original expiry) and optional server-side expiry (`maxAge` is signed into the value, so a replayed cookie stops working after it). Secrets are private: `JSON.stringify`/`util.inspect` of a signer never print them.
-- **Validated `Set-Cookie`** - names must be RFC 7230 tokens, values are always percent-encoded, `Max-Age`/`Expires` are capped at 400 days, and `__Host-`/`__Secure-`/`__Http-`/`__Host-Http-` prefixes (case-insensitive, like browsers), `SameSite=None` and `Partitioned` (both require `Secure`), `Max-Age`, `Expires`, `Domain`, `Path` and the 4096-byte limit are checked before anything is sent.
-- **Per-route schema** - `.cookies(schema, { signed })` verifies the listed signed cookies, validates with any Standard Schema (zod, valibot, arktype...) and types `request.cookies` in that handler.
-- **Reusable classes** - `CookieParser`, `CookieSerializer` and `CookieSigner` have no framework dependency (other plugins, like `@asterflow/auth`, use them directly).
+- **Lazy parsing** - `request.cookies` reads the `Cookie` header only on first access and caches the result on the request. Parsing and `Set-Cookie` formatting are done by [`cookie`](https://github.com/jshttp/cookie) (jshttp): the first duplicate wins, quotes stay part of the value, malformed `%` sequences never throw, and the result has no prototype (`__proto__=x` is just a key).
+- **Signed cookies** - signed with [`cookie-signature`](https://github.com/tj/node-cookie-signature) (HMAC-SHA256, constant-time comparison) over `name=value`, so a signed value cannot be moved into another cookie. Secret rotation: `isCookieRotated()` tells the handler to re-issue with `resignCookie()`. The signature carries no expiry: enforce server-side lifetimes in a session store. Secrets are private: `JSON.stringify`/`util.inspect` of a signer never print them.
+- **Validated `Set-Cookie`** - `cookie` checks the name, domain, path and dates and percent-encodes the value. RFC 6265bis policies (`__Host-`/`__Secure-` prefixes, `Secure` for `SameSite=None` and `Partitioned`, the 4096-byte and 400-day limits) are left to the browser, which drops a cookie that breaks them: keep `secure: true` with those options.
+- **Per-route schema** - `.cookies(schema, { signed })` verifies the listed signed cookies, validates with any Standard Schema (zod, valibot, arktype...) or TypeBox and types `request.cookies` in that handler.
+- **Reusable signer** - `CookieSigner` does not depend on the app; parse and format with `parseCookie`/`stringifySetCookie` from `cookie` (other plugins, like `@asterflow/auth`, do).
 - **Standardized errors** - an invalid cookie set answers `422` with the same `{ error, code, message, details }` shape as the core. Issues carry only `path` and `code`: cookie values (often session tokens) never reach the body or the logs.
 - **Several scopes per name** - the same cookie name can be set or cleared on different `Path`/`Domain` scopes in one response (one `Set-Cookie` per scope).
 
@@ -61,7 +61,7 @@ export default new Method()
   )
   .handler(({ request, response }) => {
     const { session, theme } = request.cookies // { session: string, theme: 'dark' | 'light' }
-    // Verified by an old secret: re-sign with secrets[0], keeping the original server-side expiry.
+    // Verified by an old secret: re-sign with secrets[0].
     const verified = request.unsignCookie('session')
     if (verified?.rotated) response.resignCookie('session', verified)
     return response.success({ session, theme })
@@ -82,36 +82,36 @@ export default new Method().type(Method.POST).handler(({ request, response }) =>
   const theme = request.getCookie('theme')         // string | undefined
   const session = request.getSignedCookie('session') // verified value or undefined
 
-  response.signedCookie('session', 'user:42', { maxAge: 60 * 60 }) // also expires server-side after 1h
+  response.signedCookie('session', 'user:42', { maxAge: 60 * 60 })
   response.clearCookie('legacy', { path: '/' })
   return response.success({ theme, session })
 })
 ```
 
-`response.cookie(name, value, options?)` sends a plain cookie (an option set to `undefined` keeps the plugin default), `response.signedCookie(...)` signs it with the primary secret (with `maxAge`/`expires`, from the call or the plugin `defaults`, the same lifetime is signed into the value; a lifetime that is already over, such as `maxAge: 0` or a past `expires`, clears the cookie and signs nothing) and `response.clearCookie(name, { path, domain })` expires it (`path`/`domain` must match the original cookie; call it once per scope to clear several). `response.getSetCookies()` lists the lines the plugin will send. `path` must start with `/` (an empty or relative path makes the browser fall back to the request's default path).
+`response.cookie(name, value, options?)` sends a plain cookie (an option set to `undefined` keeps the plugin default), `response.signedCookie(...)` signs it with the primary secret (a lifetime that is already over, such as `maxAge: 0` or a past `expires`, clears the cookie and signs nothing) and `response.clearCookie(name, { path, domain })` expires it (`path`/`domain` must match the original cookie; call it once per scope to clear several). `response.getSetCookies()` lists the lines the plugin will send. `path` must start with `/` (an empty or relative path makes the browser fall back to the request's default path).
 
-`response.resignCookie(name, request.unsignCookie(name))` re-issues a verified cookie (for example after rotation) with the primary secret and the **same** `expiresAt`, both in `Expires` and under the MAC: a cookie that expired server-side keeps expiring at the same instant instead of becoming valid forever. A result without `expiresAt` is signed like `signedCookie`; an `expiresAt` already in the past clears the cookie instead. Calling `signedCookie(name, verified.value)` would drop the signed expiry.
+`response.resignCookie(name, request.unsignCookie(name))` re-issues a verified cookie (for example after rotation) with the primary secret, like `signedCookie(name, result.value, options)`.
 
-Using the classes directly (no plugin needed):
+Using the signer directly (no plugin needed):
 
 ```ts
-import { CookieParser, CookieSerializer, CookieSigner } from '@asterflow/cookie'
+import { CookieSigner } from '@asterflow/cookie'
+import { parseCookie, stringifySetCookie } from 'cookie'
 
 const signer = new CookieSigner(['a new secret with at least 32 bytes!', 'the old secret, also with 32+ bytes!'])
 // A secret under CookieSigner.MIN_SECRET_BYTES (32) throws SECRET_TOO_SHORT, unless { allowWeakSecrets: true } is the second argument.
 signer.hasWeakSecret // true only with allowWeakSecrets and a short secret
-const header = CookieSerializer.serialize('session', signer.sign('session', 'user:42', { maxAge: 3600 }), { secure: true, httpOnly: true, path: '/', maxAge: 3600 })
+const header = stringifySetCookie({ name: 'session', value: signer.sign('session', 'user:42'), secure: true, httpOnly: true, path: '/', maxAge: 3600 })
 
-const result = signer.unsign('session', CookieParser.parse(header.split(';')[0]).session ?? '') // the `Cookie` header of a request
-if (result?.rotated) signer.sign('session', result.value, result.expiresAt ? { expiresAt: result.expiresAt } : undefined) // same expiry
-result?.expiresAt // Date, when signed with maxAge/expiresAt (expired values return undefined)
+const result = signer.unsign('session', parseCookie(header.split(';')[0]!).session ?? '') // the `Cookie` header of a request
+if (result?.rotated) signer.sign('session', result.value)
 signer.size       // number of secrets; the secrets themselves are private
 JSON.stringify(signer) // '{"secrets":2}' - never the secret values (util.inspect is redacted too)
 ```
 
-`sign`/`unsign` require the name to be an RFC 7230 token (no `=`, spaces or `;`): `sign` throws `INVALID_NAME` and `unsign` returns `undefined` otherwise, so the MAC input `name=value` is never ambiguous. The signed lifetime (`maxAge` or `expiresAt`) is capped at 400 days, the same cap the browser applies to `Max-Age`.
+`sign`/`unsign` require the name to be an RFC 7230 token (no `=`, spaces or `;`): `sign` throws `INVALID_NAME` and `unsign` returns `undefined` otherwise, so the MAC input `name=value` is never ambiguous.
 
-Parsed jars (`CookieParser.parse`, `request.cookies` before a schema runs) and `unsign` results are frozen, so code that receives them cannot change what other readers see.
+Parsed jars (`request.cookies` before a schema runs) and `unsign` results are frozen, so code that receives them cannot change what other readers see.
 
 ### From another plugin
 
@@ -123,7 +123,7 @@ import { Plugin } from '@asterflow/plugin'
 
 export const whoami = Plugin.create({ name: 'whoami' }).on('onRequest', ({ request, logger }) => {
   const token = request.getSignedCookie('session')  // verified value, or undefined
-  const result = request.unsignCookie('session')    // { value, rotated, expiresAt? }
+  const result = request.unsignCookie('session')    // { value, rotated }
 
   // Or the app's signer itself (throws CookieError SECRET_MISSING without `secrets`):
   const signer = CookieState.signer(request)

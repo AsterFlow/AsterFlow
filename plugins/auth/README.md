@@ -48,7 +48,7 @@ export const app = new AsterFlow()
 
 ### ✨ Features
 
-- **No crypto of its own** - JWT verification, algorithm pinning and JWKS come from `@asterflow/jwt`; cookies are read with `@asterflow/cookie`'s `CookieParser`/`CookieSigner`.
+- **No crypto of its own** - JWT verification, algorithm pinning and JWKS come from `@asterflow/jwt`; cookies are read with `parseCookie` from [`cookie`](https://github.com/jshttp/cookie) and verified with `@asterflow/cookie`'s `CookieSigner`.
 - **Strategies** - `BearerStrategy` (JWT), `ApiKeyStrategy` (header, opt-in query, constant-time compare, async `validate`) and any subclass of `AuthStrategy`.
 - **A lookup that finds nobody never authenticates** - `null`, `undefined` and `false` from `validate()`, `toUser()`, `keys` or a custom strategy are always `401 TOKEN_INVALID`, also on `optional` routes.
 - **Checked at boot** - `listen()` fails when a route uses `.auth()` and `authPlugin` is not registered, on an unknown strategy and, through `AuthStrategy.ready()`, on a missing, short or malformed JWT key.
@@ -105,7 +105,7 @@ declare module '@asterflow/auth' {
 }
 ```
 
-Token sources (`AuthTokenSource`): `authorization(scheme)`, `header(name)`, `cookie(name, { signer })`, `query(name)`. The first source that finds a value wins, so list the header first to give it precedence:
+Token sources (`AuthTokenSource`): `authorization(scheme)`, `header(name)`, `cookie(name, { signer })`, `query(name)`. Each returns an `AuthTokenReader`, a plain `(request) => string | undefined`, so any such function is a source too. The first source that finds a value wins, so list the header first to give it precedence:
 
 ```ts
 import { AuthTokenSource, BearerStrategy } from '@asterflow/auth'

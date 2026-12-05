@@ -3,7 +3,7 @@ import { AsterFlow } from '../core/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
-import { AuthChallenge, BearerToken, JWTError, JWTErrorCodes, jwtPlugin, type JWTErrorCode } from '../plugins/jwt/src/index'
+import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode } from '../plugins/jwt/src/index'
 import { offline } from './helpers/runtime'
 
 const expectInvalidRequest = (value: string) => {
@@ -86,10 +86,10 @@ describe('AuthChallenge', () => {
 
 describe('JWTError.toPublic and toResponse challenge', () => {
   test('toPublic matches the tables for every code and never leaks the message', () => {
-    for (const code of Object.values(JWTErrorCodes) as JWTErrorCode[]) {
+    for (const code of Object.keys(JWTError.STATUS) as JWTErrorCode[]) {
       const error = new JWTError('secret detail', code)
       const view = error.toPublic()
-      expect(view).toEqual({ status: JWTError.STATUS[code], publicCode: JWTError.PUBLIC[code], message: JWTError.MESSAGES[JWTError.PUBLIC[code]] })
+      expect(view).toEqual({ status: JWTError.STATUS[code], publicCode: error.publicCode, message: JWTError.MESSAGES[error.publicCode] })
       expect(JSON.stringify(view)).not.toContain('secret detail')
     }
   })

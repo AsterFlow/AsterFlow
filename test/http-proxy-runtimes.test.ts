@@ -50,8 +50,8 @@ describe.each(runtimes)('http-proxy over the %s HTTP client', (name, executable)
   test.skipIf(skip)('a connection closed by the upstream is retried once for GET and never for POST', () => {
     expect(result.stale.get).toEqual([200, 200])
     expect(result.stale.postsReceived).toBe(2)
-    // A new connection that fails is not retried.
-    if (name === 'node') expect([result.stale.fresh, result.stale.freshReceived]).toEqual([502, 1])
+    // undici retries an idempotent request without a body once on a reset, on a fresh connection too (RFC 9110 §9.2.2).
+    if (name === 'node') expect([result.stale.fresh, result.stale.freshReceived]).toEqual([502, 2])
     // Bun notices the closed connection before or after it writes: both are correct, a third request is not.
     if (name === 'node') expect(result.stale.post).toEqual([200, 502])
   })

@@ -19,7 +19,7 @@ import defaultExport, {
   DEFAULT_AUTH_CONFIG,
   type AuthPluginConfig
 } from '../plugins/auth/src/index'
-import { AuthSecret } from '../plugins/auth/src/controllers/AuthSecret'
+import { AuthSecret } from '../plugins/auth/src/controllers/ApiKeyStrategy'
 import { offline, type RuntimeName } from './helpers/runtime'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
@@ -204,7 +204,7 @@ describe('bearer strategy through the app', () => {
   test('malformed Bearer keeps the JWTError as AuthError cause', () => {
     const request = { getHeaders: () => ({ authorization: 'Bearer a b' }) } as unknown as AsterRequest
     let caught: unknown
-    try { AuthTokenSource.authorization().read(request) } catch (error) { caught = error }
+    try { AuthTokenSource.authorization()(request) } catch (error) { caught = error }
     expect(caught).toBeInstanceOf(AuthError)
     expect((caught as AuthError).code).toBe('INVALID_REQUEST')
     expect((caught as AuthError).cause).toBeInstanceOf(JWTError)
@@ -213,7 +213,7 @@ describe('bearer strategy through the app', () => {
   test('malformed non-Bearer header keeps the JWTError as AuthError cause', () => {
     const request = { getHeaders: () => ({ authorization: 'Api-Key a b' }) } as unknown as AsterRequest
     let caught: unknown
-    try { AuthTokenSource.authorization('Api-Key').read(request) } catch (error) { caught = error }
+    try { AuthTokenSource.authorization('Api-Key')(request) } catch (error) { caught = error }
     expect(caught).toBeInstanceOf(AuthError)
     expect((caught as AuthError).code).toBe('INVALID_REQUEST')
     expect((caught as AuthError).cause).toBeInstanceOf(JWTError)
@@ -410,7 +410,7 @@ describe('bearer strategy through the app', () => {
     const a = await jwt.sign({ sub: 'cookie' })
     const b = await jwt.sign({ sub: 'header' })
 
-    const fromCookie = await call(app, '/me', { cookie: `other=1; token="${a}"` })
+    const fromCookie = await call(app, '/me', { cookie: `other=1; token=${a}` })
     expect((body(fromCookie).user as { sub: string }).sub).toBe('cookie')
     const both = await call(app, '/me', { cookie: `token=${a}`, ...auth(b) })
     expect((body(both).user as { sub: string }).sub).toBe('header')
@@ -767,20 +767,19 @@ describe('units', () => {
     expect(anon).toEqual({})
   })
 
-  test('AuthTokenSource metadata', () => {
-    const source = AuthTokenSource.header('X-Key')
-    expect([source.kind, source.key]).toEqual(['header', 'x-key'])
-    expect(AuthTokenSource.query('k').read(makeRequest(undefined, '/p?k='))).toBeUndefined()
+  test('AuthTokenSource readers', () => {
+    expect(AuthTokenSource.header('X-Key')(makeRequest(undefined, '/', { 'x-key': 'v' }))).toBe('v')
+    expect(AuthTokenSource.query('k')(makeRequest(undefined, '/p?k='))).toBeUndefined()
     // The query source reads the Map from request.url.getSearchParams() (format pinned here and in the ApiKey query tests).
     const request = makeRequest(undefined, '/p?k=v&r=1&r=2')
     expect(request.url.getSearchParams()).toBeInstanceOf(Map)
-    expect(AuthTokenSource.query('k').read(request)).toBe('v')
-    expect(() => AuthTokenSource.query('r').read(request)).toThrow(AuthError)
+    expect(AuthTokenSource.query('k')(request)).toBe('v')
+    expect(() => AuthTokenSource.query('r')(request)).toThrow(AuthError)
     // If the core changes the format, it falls back to URLSearchParams over the pathname.
     const plainObject = (path: string) => Object.assign(makeRequest(undefined, path), { url: { getSearchParams: () => ({}) } }) as AsterRequest
-    expect(AuthTokenSource.query('k').read(plainObject('/p?k=v'))).toBe('v')
-    expect(() => AuthTokenSource.query('r').read(plainObject('/p?r=1&r=2'))).toThrow(AuthError)
-    expect(AuthTokenSource.query('k').read(plainObject('/p'))).toBeUndefined()
+    expect(AuthTokenSource.query('k')(plainObject('/p?k=v'))).toBe('v')
+    expect(() => AuthTokenSource.query('r')(plainObject('/p?r=1&r=2'))).toThrow(AuthError)
+    expect(AuthTokenSource.query('k')(plainObject('/p'))).toBeUndefined()
   })
 })
 

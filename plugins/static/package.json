@@ -39,12 +39,20 @@
   "dependencies": {
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
-    "@asterflow/response": "workspace:*"
+    "@asterflow/response": "workspace:*",
+    "etag": "^2.0.0",
+    "fresh": "^3.0.0",
+    "lru-cache": "^11.5.4",
+    "mime-types": "^3.0.2",
+    "negotiator": "^1.1.0",
+    "range-parser": "^2.0.0"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"
   },
   "devDependencies": {
+    "@types/mime-types": "^3.0.1",
+    "@types/negotiator": "^0.6.5",
     "asterflow": "workspace:*"
   }
 }

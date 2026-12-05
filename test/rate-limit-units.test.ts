@@ -25,7 +25,7 @@ const header = (response: AsterResponse, name: string) => (response.context.head
 describe('MemoryStore', () => {
   test('increments, expires, resets and clears', () => {
     let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100 })
+    const store = new MemoryStore({ clock: () => now })
     expect(store.increment('a', 50)).toBe(1)
     expect(store.increment('a', 50)).toBe(2)
     expect(store.get('a')).toBe(2)
@@ -44,51 +44,8 @@ describe('MemoryStore', () => {
     expect(store.size).toBe(0)
   })
 
-  test('expired keys are swept only after the sweep interval', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100 })
-    store.increment('old', 10)
-    store.increment('fresh', 1_000)
-    now = 60
-    expect(store.get('old')).toBeUndefined()
-    expect(store.size).toBe(2)
-    now = 100
-    expect(store.get('fresh')).toBe(1)
-    expect(store.size).toBe(1)
-  })
 
-  test('the sweep is incremental: at most sweepBatchSize entries per call', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100, sweepBatchSize: 2 })
-    for (let i = 0; i < 5; i++) store.increment(`k${i}`, 10)
-    now = 100
-    store.get('x')
-    expect(store.size).toBe(3)
-    store.get('x')
-    expect(store.size).toBe(1)
-    // Last entry + end of the sweep; the next one only after another interval.
-    store.get('x')
-    expect(store.size).toBe(0)
-    store.increment('late', 10)
-    now = 150
-    store.get('x')
-    expect(store.size).toBe(1)
-    now = 200
-    store.get('x')
-    expect(store.size).toBe(0)
-  })
 
-  test('clear() drops an in-progress sweep', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 0, sweepBatchSize: 1 })
-    store.increment('a', 10)
-    store.increment('b', 10)
-    now = 20
-    store.get('x')
-    store.clear()
-    store.increment('c', 10)
-    expect(store.get('c')).toBe(1)
-  })
 
   test('maxKeys evicts the oldest key and the size never exceeds it', () => {
     let now = 0
@@ -117,7 +74,7 @@ describe('MemoryStore', () => {
 
   test('maxKeys evicts an expired entry before a live one', () => {
     let now = 0
-    const store = new MemoryStore({ clock: () => now, maxKeys: 3, sweepIntervalMs: 1_000_000 })
+    const store = new MemoryStore({ clock: () => now, maxKeys: 3 })
     store.increment('live-old', 10_000)
     store.increment('short', 100)
     store.increment('live', 10_000)
@@ -134,7 +91,7 @@ describe('MemoryStore', () => {
     let now = 0
     const max = MemoryStore.EVICTION_SCAN + 1
     const evicted: string[] = []
-    const store = new MemoryStore({ clock: () => now, maxKeys: max, sweepIntervalMs: 1_000_000, onLiveEviction: (key) => evicted.push(key) })
+    const store = new MemoryStore({ clock: () => now, maxKeys: max, onLiveEviction: (key) => evicted.push(key) })
     for (let i = 0; i < MemoryStore.EVICTION_SCAN; i++) store.increment(`live${i}`, 10_000)
     store.increment('short', 100)
     now = 500
@@ -176,18 +133,12 @@ describe('MemoryStore', () => {
   test('validates its options and the ttl', () => {
     const invalid: Record<string, unknown>[] = [
       { clock: 1 },
-      { sweepIntervalMs: Number.NaN },
-      { sweepIntervalMs: -1 },
-      { sweepIntervalMs: Infinity },
-      { sweepIntervalMs: '1' },
-      { sweepBatchSize: 0 },
-      { sweepBatchSize: 1.5 },
       { maxKeys: 0 },
       { maxKeys: Number.NaN },
       { onLiveEviction: 'x' }
     ]
     for (const options of invalid) expect(() => new MemoryStore(options as never)).toThrow(TypeError)
-    expect(() => new MemoryStore({ sweepIntervalMs: 0, sweepBatchSize: 1, maxKeys: 1 })).not.toThrow()
+    expect(() => new MemoryStore({ maxKeys: 1 })).not.toThrow()
 
     const store = new MemoryStore()
     for (const ttl of [Number.NaN, 0, -1, Infinity, '1']) expect(() => store.increment('k', ttl as number)).toThrow(TypeError)
@@ -215,32 +166,24 @@ describe('ClientAddress', () => {
     expect(ClientAddress.fromSocket(makeRequest({ socket: { remoteAddress: '3.3.3.3' } }))).toBe('3.3.3.3')
   })
 
-  test('fromForwarded parses RFC 7239 elements', () => {
-    expect(ClientAddress.fromForwarded(undefined, true)).toBeUndefined()
-    expect(ClientAddress.fromForwarded('for="[2001:db8::1]:4711"', true)).toBe('2001:db8::1')
-    expect(ClientAddress.fromForwarded('for="[::1"', true)).toBe('::1')
-    expect(ClientAddress.fromForwarded('proto=http;For=192.0.2.60:80', true)).toBe('192.0.2.60')
-    expect(ClientAddress.fromForwarded('for=unknown', true)).toBe('unknown')
-    expect(ClientAddress.fromForwarded('proto=http;by=1.1.1.1', true)).toBeUndefined()
-    expect(ClientAddress.fromForwarded('for, for=2.2.2.2', true)).toBeUndefined()
+  const via = (value: string | undefined, trustProxy: boolean | number, proxyHeader: 'forwarded' | 'x-forwarded-for' = 'forwarded') =>
+    ClientAddress.resolve(makeRequest({ socket: { remoteAddress: '9.9.9.9' } }, value === undefined ? {} : { [proxyHeader]: value }), { trustProxy, ipv6Subnet: false, proxyHeader })
 
+  test('Forwarded (RFC 7239) elements, through forwarded-parse', () => {
+    expect(via(undefined, true)).toBe('9.9.9.9')
+    expect(via('for="[2001:db8::1]:4711"', true)).toBe('2001:db8::1')
+    expect(via('proto=http;For="192.0.2.60:80"', true)).toBe('192.0.2.60')
+    // An unquoted port is not RFC 7239: the header is refused and the socket address is used.
+    expect(via('for=192.0.2.60:80', true)).toBe('9.9.9.9')
+    expect(via('for=unknown', true)).toBe('9.9.9.9')
+    expect(via('for, for=2.2.2.2', true)).toBe('9.9.9.9')
     const chain = 'for=1.1.1.1, for=2.2.2.2;proto=https'
-    expect(ClientAddress.fromForwarded(chain, true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(chain, 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromForwarded(chain, 2)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(chain, 5)).toBe('1.1.1.1')
-  })
-
-  test('fromForwarded ignores separators inside quoted-strings', () => {
-    // `proto="a,b"` does not create a third element: with trustProxy 2 the right hop is 1.1.1.1.
-    const quoted = 'for=1.1.1.1;proto="a,b", for=2.2.2.2'
-    expect(ClientAddress.fromForwarded(quoted, 2)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(quoted, 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromForwarded('ext="x;y\\",z";for=3.3.3.3', true)).toBe('3.3.3.3')
-    expect(ClientAddress.fromForwarded('for="1.1.1\\.1"', true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded('for="1.1.1.1\\', true)).toBe('1.1.1.1')
-    // The first `for=` of an element applies.
-    expect(ClientAddress.fromForwarded('for=4.4.4.4;for=5.5.5.5', true)).toBe('4.4.4.4')
+    expect(via(chain, true)).toBe('1.1.1.1')
+    expect(via(chain, 1)).toBe('2.2.2.2')
+    expect(via(chain, 2)).toBe('1.1.1.1')
+    expect(via(chain, 5)).toBe('1.1.1.1')
+    // `proto="a,b"` does not create a third element.
+    expect(via('for=1.1.1.1;proto="a,b", for=2.2.2.2', 2)).toBe('1.1.1.1')
   })
 
   test('isClosed detects a destroyed raw request or socket', () => {
@@ -252,11 +195,11 @@ describe('ClientAddress', () => {
     expect(ClientAddress.isClosed({ destroyed: true })).toBe(true)
   })
 
-  test('fromXForwardedFor picks by trusted hops', () => {
-    expect(ClientAddress.fromXForwardedFor(undefined, 1)).toBeUndefined()
-    expect(ClientAddress.fromXForwardedFor(' 1.1.1.1 , 2.2.2.2:8080 ', true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromXForwardedFor(' 1.1.1.1 , 2.2.2.2:8080 ', 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromXForwardedFor('2001:db8::5', 2)).toBe('2001:db8::5')
+  test('X-Forwarded-For picks by trusted hops (proxy-addr)', () => {
+    expect(via(undefined, 1, 'x-forwarded-for')).toBe('9.9.9.9')
+    expect(via(' 1.1.1.1 , 2.2.2.2:8080 ', true, 'x-forwarded-for')).toBe('1.1.1.1')
+    expect(via(' 1.1.1.1 , 2.2.2.2:8080 ', 1, 'x-forwarded-for')).toBe('2.2.2.2')
+    expect(via('2001:db8::5', 2, 'x-forwarded-for')).toBe('2001:db8::5')
   })
 
   test('normalize canonicalises and masks IPv6', () => {

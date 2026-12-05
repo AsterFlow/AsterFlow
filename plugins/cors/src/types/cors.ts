@@ -5,7 +5,7 @@ export type CorsRequest = AnyAsterRequest
 
 /**
  * Decides whether `origin` (the `Origin` header exactly as sent) is accepted.
- * It may be asynchronous; throwing/rejecting or exceeding `matcherTimeoutMs` counts
+ * It may be asynchronous (put your own timeout around slow lookups); throwing or rejecting counts
  * as a refusal (and is logged). It only receives syntactically valid origins.
  */
 export type CorsOriginMatcher = (origin: string, request: CorsRequest) => boolean | PromiseLike<boolean>
@@ -39,8 +39,6 @@ export interface CorsOptions {
   optionsSuccessStatus: 200 | 204
   /** Answers `Access-Control-Allow-Private-Network: true` when requested (Private Network Access). */
   allowPrivateNetwork: boolean
-  /** Maximum time (ms, integer > 0) of an async `origin` matcher; exceeding it refuses the origin. Default: `5000`. */
-  matcherTimeoutMs?: number
 }
 
 /** Options of `.cors(...)` on a route: they override the global ones, or `false` turns CORS off on the route. */

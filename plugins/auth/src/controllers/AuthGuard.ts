@@ -1,11 +1,10 @@
 import type { AsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
-import { DEFAULT_AUTH_CONFIG } from './authConfig'
-import { AuthErrorCodes } from './authErrorCodes'
+import { DEFAULT_AUTH_CONFIG } from './AuthError'
+import { AuthErrorCodes } from './AuthError'
 import type { AuthPluginConfig, AuthRouteOptions, AuthSuccess, AuthUser } from '../types/auth'
 import { AuthError } from './AuthError'
-import { JWTError } from '@asterflow/jwt'
-import { AuthResult } from './AuthResult'
+import * as AuthResult from './AuthResult'
 import type { AuthFail } from '../types/result'
 import type { AuthStrategy } from './AuthStrategy'
 import type { AuthGuardRequiredResult, AuthGuardResult, AuthGuardRoute, AuthHookArgs, AuthLogger, AuthRequest } from '../types/guard'
@@ -39,7 +38,7 @@ export class AuthGuard {
   constructor(readonly config: AuthPluginConfig = DEFAULT_AUTH_CONFIG, logger: AuthLogger = AuthGuard.defaultLogger) {
     // RFC 9110 §10.2.3: delay-seconds = 1*DIGIT; an invalid config fails at creation, not on the 503.
     const { retryAfter } = config
-    if (retryAfter !== undefined && !JWTError.isDelaySeconds(retryAfter)) {
+    if (retryAfter !== undefined && !(Number.isSafeInteger(retryAfter) && retryAfter >= 0)) {
       throw new TypeError(`auth: retryAfter must be a non-negative safe integer (got ${String(retryAfter)})`)
     }
     this.logger = logger

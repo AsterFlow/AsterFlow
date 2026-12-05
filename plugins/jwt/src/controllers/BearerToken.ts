@@ -1,4 +1,4 @@
-import { CookieParser } from '@asterflow/cookie'
+import { parseCookie } from 'cookie'
 import { AuthChallenge } from './AuthChallenge'
 import type { BearerChallenge, BearerCredential } from '../types/bearer'
 
@@ -14,7 +14,7 @@ export class BearerToken {
     if (header !== undefined) return { token: header, source: 'header' }
 
     if (!cookieName) return undefined
-    const token = CookieParser.parse(headers.cookie)[cookieName]
+    const token = parseCookie(headers.cookie ?? '')[cookieName]
     return token ? { token, source: 'cookie' } : undefined
   }
 

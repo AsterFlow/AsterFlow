@@ -16,7 +16,7 @@ export interface CompressionOptions {
    * Default: 16384.
    */
   syncThreshold?: number
-  /** Replaces `CompressibleType.test`. */
+  /** Replaces `Compressor.compressible` (mime-db through `compressible`). */
   filter?: (contentType: string | undefined, response: AsterResponse) => boolean
   /** Brotli: `quality` 0-11. Default: 4 (zlib's 11 is too slow for dynamic responses). */
   brotli?: { quality?: number }

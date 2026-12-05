@@ -1,6 +1,6 @@
 import { Mixin } from '@asterflow/plugin'
 import { AsterResponse, type OutgoingResponse } from '@asterflow/response'
-import { CsrfStore } from './CsrfStore'
+import * as CsrfStore from './CsrfStore'
 
 /** Appends the token's `Set-Cookie` by wrapping `serialize()` (independent of `cookiePlugin`). @internal */
 @Mixin.target(AsterResponse, { name: 'CsrfResponse' })
@@ -12,7 +12,7 @@ export class CsrfResponse extends Mixin.of(AsterResponse) {
     if (!line) return serialized
     // Does not duplicate a same-name cookie already set by the user/`cookiePlugin`
     // (two identical `Set-Cookie` leave the choice to the browser, RFC 6265 §5.3).
-    const { settings, logger } = CsrfStore.requireRecord(this)
+    const { settings, logger } = CsrfStore.expect(this)
     const prefix = `${settings.cookieName}=`
     if (!serialized.headers.getSetCookie().some((entry) => entry.startsWith(prefix))) {
       serialized.headers.append('Set-Cookie', line)

@@ -1,10 +1,28 @@
 import type { AsterResponse } from '@asterflow/response'
-import { BearerToken, JWTError, JWTErrorCodes, type JWTErrorCode } from '@asterflow/jwt'
-import { DEFAULT_AUTH_CONFIG } from './authConfig'
-import { AuthErrorCodes } from './authErrorCodes'
+import { BearerToken, JWTError, type JWTErrorCode } from '@asterflow/jwt'
 import type { AuthErrorCode, AuthPluginConfig, AuthPublicCode } from '../types/auth'
 import type { AuthStrategy } from './AuthStrategy'
 import type { AuthErrorDetails } from '../types/error'
+
+/** Internal authentication error codes. */
+export const AuthErrorCodes = {
+  TOKEN_MISSING: 'TOKEN_MISSING',
+  TOKEN_INVALID: 'TOKEN_INVALID',
+  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
+  INVALID_REQUEST: 'INVALID_REQUEST',
+  INSUFFICIENT_SCOPE: 'INSUFFICIENT_SCOPE',
+  FORBIDDEN: 'FORBIDDEN',
+  UNAVAILABLE: 'UNAVAILABLE',
+  CONFIG_INVALID: 'CONFIG_INVALID',
+  INTERNAL: 'INTERNAL'
+} as const
+
+/** Default configuration of the authentication plugin. */
+export const DEFAULT_AUTH_CONFIG: AuthPluginConfig & { retryAfter: number } = {
+  realm: 'asterflow',
+  strategies: [],
+  retryAfter: 30
+}
 
 const C = AuthErrorCodes
 
@@ -17,15 +35,15 @@ export class AuthError extends Error {
 
   /** Equivalent `JWTError` code (only UNAVAILABLE/CONFIG_INVALID/TOKEN_INVALID differ in name). */
   static readonly JWT_CODES: Readonly<Record<AuthErrorCode, JWTErrorCode>> = {
-    [C.TOKEN_MISSING]: JWTErrorCodes.TOKEN_MISSING,
-    [C.TOKEN_INVALID]: JWTErrorCodes.TOKEN_MALFORMED,
-    [C.TOKEN_EXPIRED]: JWTErrorCodes.TOKEN_EXPIRED,
-    [C.INVALID_REQUEST]: JWTErrorCodes.INVALID_REQUEST,
-    [C.INSUFFICIENT_SCOPE]: JWTErrorCodes.INSUFFICIENT_SCOPE,
-    [C.FORBIDDEN]: JWTErrorCodes.FORBIDDEN,
-    [C.UNAVAILABLE]: JWTErrorCodes.JWKS_UNAVAILABLE,
-    [C.CONFIG_INVALID]: JWTErrorCodes.INTERNAL,
-    [C.INTERNAL]: JWTErrorCodes.INTERNAL
+    [C.TOKEN_MISSING]: 'TOKEN_MISSING',
+    [C.TOKEN_INVALID]: 'TOKEN_INVALID',
+    [C.TOKEN_EXPIRED]: 'TOKEN_EXPIRED',
+    [C.INVALID_REQUEST]: 'INVALID_REQUEST',
+    [C.INSUFFICIENT_SCOPE]: 'INSUFFICIENT_SCOPE',
+    [C.FORBIDDEN]: 'FORBIDDEN',
+    [C.UNAVAILABLE]: 'JWKS_UNAVAILABLE',
+    [C.CONFIG_INVALID]: 'INTERNAL',
+    [C.INTERNAL]: 'INTERNAL'
   }
 
   /** HTTP status per code (derived from `JWTError.STATUS`). */
@@ -94,9 +112,9 @@ export class AuthError extends Error {
   }
 
   /**
-   * Per-strategy challenges; `false` when there are none (`applyHeaders` omits the header and
+   * Per-strategy challenges; `false` when there are none (`JWTError.toResponse` omits the header and
    * keeps a `WWW-Authenticate` already set). Statuses that carry no challenge are filtered
-   * by `applyHeaders` itself.
+   * by `JWTError.toResponse` itself.
    */
   private challenges(realm: string, description: string): string[] | false {
     if (this.status === 401) {

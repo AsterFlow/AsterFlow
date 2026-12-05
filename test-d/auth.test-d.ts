@@ -4,7 +4,9 @@ import {
   AuthGuard,
   AuthMiddleware,
   AuthResult,
+  AuthTokenSource,
   BearerStrategy,
+  type AuthTokenReader,
   type AuthDefaultUser,
   type AuthInfo,
   type AuthAmbientUser,
@@ -114,6 +116,12 @@ describe('auth types', () => {
     expect(new ApiKeyStrategy<User>({ keys: { k: { id: '1', role: 'user' } } })).type.toBe<ApiKeyStrategy<User>>()
     expect(AuthResult.success<User>).type.toBeCallableWith({ id: '1', role: 'admin' })
     expect(new AuthMiddleware<User>([bearer]).onRun).type.not.toBe<never>()
+    expect(AuthResult.skip()).type.toBe<{ status: 'skip' }>()
+    expect(AuthResult.fail).type.not.toBeCallableWith('NOPE')
+    expect(AuthTokenSource.authorization()).type.toBe<AuthTokenReader>()
+    expect(AuthTokenSource.cookie).type.toBeCallableWith('sid', {})
+    expect(AuthTokenSource.header).type.not.toBeCallableWith(1)
+    expect(new ApiKeyStrategy<User>({ keys: {}, sources: [AuthTokenSource.header('x'), (request) => request.getHeaders().k] })).type.toBe<ApiKeyStrategy<User>>()
     // Without toUser, User is the payload; a different explicit User requires toUser.
     expect(new BearerStrategy({ jwt: new JWT<{ sub: string }>({ secret: 'x' }) })).type.toBe<BearerStrategy<{ sub: string }, { sub: string }>>()
     expect(BearerStrategy<{ sub: string }, User>).type.not.toBeConstructableWith({ jwt: new JWT<{ sub: string }>({ secret: 'x' }) })

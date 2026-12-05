@@ -40,12 +40,16 @@
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
-    "@asterflow/router": "workspace:*"
+    "@asterflow/router": "workspace:*",
+    "compressible": "^2.0.18",
+    "negotiator": "^1.1.0"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"
   },
   "devDependencies": {
+    "@types/compressible": "^2.0.3",
+    "@types/negotiator": "^0.6.5",
     "asterflow": "workspace:*"
   }
 }

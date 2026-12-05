@@ -1,8 +1,5 @@
-import type { JsonWebKey } from './webcrypto'
+import type { CryptoKey, JSONWebKeySet, JWK, JWSAlgorithm, JWTVerifyGetKey, RemoteJWKSetOptions } from 'jose'
 import type { AnyAsterRequest } from '@asterflow/request'
-import type { JWKSet } from '../controllers/JWKSet'
-import type { RemoteJWKSetOptions } from './jwks'
-import type { JWTKey } from '../controllers/JWTKey'
 import type { JWT } from '../controllers/JWT'
 import type { Prettify } from '@asterflow/router'
 import type { AnyAsterflow } from 'asterflow'
@@ -23,13 +20,8 @@ export interface JWTPayload {
   [claim: string]: unknown
 }
 
-/** Supported JWS algorithms (RFC 7518 + RFC 8037 + RFC 9864). `none` is never accepted. */
-export type JWTAlgorithmName =
-  | 'HS256' | 'HS384' | 'HS512'
-  | 'RS256' | 'RS384' | 'RS512'
-  | 'PS256' | 'PS384' | 'PS512'
-  | 'ES256' | 'ES384' | 'ES512'
-  | 'EdDSA' | 'Ed25519'
+/** JWS algorithms `jose` names (its open `string` member dropped, so a typo or `none` does not compile). */
+export type JWTAlgorithmName = JWSAlgorithm extends infer A ? A extends unknown ? string extends A ? never : A : never : never
 
 /** JOSE header (RFC 7515 §4.1). */
 export interface JWTHeaderParameters {
@@ -53,15 +45,17 @@ export type JWTResolvePayload<Register> = Register extends { payload: infer P ex
 /** Effective payload: the type of `JWTRegister['payload']` or `JWTPayload`. */
 export type JWTRegisteredPayload = JWTResolvePayload<JWTRegister>
 
-/** Key accepted in the config: string (PEM if it starts with `-----BEGIN`, otherwise a UTF-8 secret), bytes, JWK or `CryptoKey`. */
-export type JWTKeyInput = string | Uint8Array | JsonWebKey | CryptoKey
+/** Asymmetric key accepted in the config: PEM (PKCS8 private / SPKI public), JWK or `CryptoKey`. */
+export type JWTKeyInput = string | JWK | CryptoKey
 
-/**
- * Duration in seconds (`900`) or with a unit (`'15m'`, `'1.5h'`, `'7d'`, `'1w'`).
- * TypeScript's `${number}` is wider than the accepted format (it lets
- * `'15 m'`, `'1e3s'`, `'0x10s'` through); the runtime only accepts decimals without spaces.
- */
-export type JWTDurationInput = number | `${number}${'s' | 'm' | 'h' | 'd' | 'w'}`
+/** Duration in seconds (`900`) or a jose duration (`'15m'`, `'1.5h'`, `'1 hour'`, `'7 days'`). */
+type JWTDurationUnit =
+  | 's' | 'sec' | 'secs' | 'second' | 'seconds'
+  | 'm' | 'min' | 'mins' | 'minute' | 'minutes'
+  | 'h' | 'hr' | 'hrs' | 'hour' | 'hours'
+  | 'd' | 'day' | 'days' | 'w' | 'week' | 'weeks'
+  | 'y' | 'yr' | 'yrs' | 'year' | 'years'
+export type JWTDurationInput = number | `${number}${JWTDurationUnit}` | `${number} ${JWTDurationUnit}`
 
 /** Options of `JWT.sign()` (registered claims and header). */
 export interface JWTSignOptions {
@@ -83,8 +77,6 @@ export interface JWTSignOptions {
   typ?: string
   /** Extra header parameters (they do not override `alg`). */
   header?: Record<string, unknown>
-  /** Injectable clock for `iat`/`exp`/`nbf` (tests), like `verify.currentDate`. */
-  currentDate?: () => Date
 }
 
 /** Options of `JWT.verify()` (algorithms, expected claims, tolerance and revocation). */
@@ -94,7 +86,7 @@ export interface JWTVerifyOptions {
   issuer?: string | readonly string[]
   audience?: string | readonly string[]
   /**
-   * Without a configured `audience`, rejects (`CLAIM_INVALID`) tokens that carry
+   * Without a configured `audience`, rejects (`TOKEN_INVALID`) tokens that carry
    * `aud` (RFC 7519 §4.1.3): a token issued for another service is not accepted
    * here (RFC 8725 §3.9). Default `true`; `false` only for legacy issuers.
    */
@@ -114,16 +106,7 @@ export interface JWTVerifyOptions {
   maxTokenLength?: number
   /** Injectable clock (tests). */
   currentDate?: () => Date
-  /**
-   * Opt-in verify cache: maximum number of verified tokens kept (default `0`, off).
-   * A hit skips decoding and the signature check but still re-validates the claims
-   * (`exp`, `nbf`, `maxAge`, ...) and calls `isRevoked`. Each options object (the
-   * instance defaults or one route's `verify`) has its own cache. A token verified by a
-   * JWKS leaves the cache when the set is refreshed, so a key withdrawn at the IdP stops
-   * working as soon as it does without the cache. `jwt.clearCache()` empties every cache.
-   */
-  cache?: number
-  /** Revocation: `true` rejects the token (`TOKEN_REVOKED`). */
+  /** Revocation: `true` rejects the token (`TOKEN_INVALID`). */
   isRevoked?(payload: JWTPayload, header: JWTHeaderParameters): boolean | Promise<boolean>
 }
 
@@ -135,11 +118,12 @@ export interface JWTOptions {
   privateKey?: JWTKeyInput
   /** Public key (SPKI PEM, JWK or `CryptoKey`): only verifies. */
   publicKey?: JWTKeyInput
-  /** Already imported keys (rotation by `kid`). */
-  keys?: readonly JWTKey[]
-  /** JWKS: a remote URL, a `JWKSet` or a `{ keys: [...] }` object. */
-  jwks?: string | URL | JWKSet | { keys: JsonWebKey[] }
-  /** Options of the remote JWKS when `jwks` is a URL. */
+  /**
+   * JWKS: a remote URL (`jose` `createRemoteJWKSet`), a `{ keys: [...] }` set (public keys only)
+   * or any `jose` key resolver. Key rotation by `kid` goes here.
+   */
+  jwks?: string | URL | JSONWebKeySet | JWTVerifyGetKey
+  /** `jose` options of the remote JWKS when `jwks` is a URL (`timeoutDuration`, `cooldownDuration`, `cacheMaxAge`, `headers`...). */
   jwksOptions?: RemoteJWKSetOptions
   /** Signing algorithm (default `HS256` with `secret`). */
   algorithm?: JWTAlgorithmName

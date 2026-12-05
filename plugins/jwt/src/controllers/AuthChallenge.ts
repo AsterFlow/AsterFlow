@@ -1,5 +1,4 @@
 import { JWTError } from './JWTError'
-import { JWTErrorCodes } from './JWTErrorCodes'
 
 /**
  * Builder of `WWW-Authenticate` challenges for any scheme (RFC 9110 §11.6.1):
@@ -43,7 +42,7 @@ export class AuthChallenge {
 
     const match = value.length <= AuthChallenge.MAX_LENGTH ? AuthChallenge.SEPARATOR.exec(value.slice(scheme.length)) : null
     if (!match || !AuthChallenge.TOKEN68.test(match[1]!)) {
-      throw new JWTError(`Malformed ${scheme} credentials`, JWTErrorCodes.INVALID_REQUEST)
+      throw new JWTError(`Malformed ${scheme} credentials`, 'INVALID_REQUEST')
     }
     return match[1]!
   }

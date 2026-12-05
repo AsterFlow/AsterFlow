@@ -112,7 +112,9 @@ describe('the editor suggests', () => {
     ['new Method().helmet({ | })', 'strictTransportSecurity'],
     ['new Method().rateLimit({ | })', 'limit'],
     ['new Method().openapi({ | })', 'summary'],
-    ['new Method().multipart({ file: { | } })', 'maxSize']
+    ['new Method().multipart({ file: { | } })', 'maxSize'],
+    ['new Method().multipart({ file: { mimeTypes: [\'|\'] } })', 'image/png'],
+    ['new AsterFlow().use(jwtPlugin, { verify: { | } })', 'audience']
   ]
   for (const [code, name] of included) test(code, () => { expect(suggest(code)).toContain(name) })
 })

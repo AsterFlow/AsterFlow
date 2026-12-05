@@ -1,13 +1,14 @@
+import type { AuthTokenReader } from '../types/tokenSource'
 import { BearerToken, JWT, JWTError, JWTScope, type JWTPayload, type JWTPublicCode } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
-import { AuthErrorCodes } from './authErrorCodes'
+import { AuthErrorCodes } from './AuthError'
 import type { AuthChallengeParams, AuthFailureCode } from '../types/auth'
 import { AuthError } from './AuthError'
-import { AuthResult } from './AuthResult'
+import * as AuthResult from './AuthResult'
 import type { AuthOutcome } from '../types/result'
 import type { BearerStrategyOptions, BearerUserMapping } from '../types/strategy'
 import { AuthStrategy } from './AuthStrategy'
-import { AuthTokenSource } from './AuthTokenSource'
+import * as AuthTokenSource from './AuthTokenSource'
 
 /** Internal auth code for each public JWT code. */
 const FROM_JWT: Readonly<Partial<Record<JWTPublicCode, AuthFailureCode>>> = {
@@ -22,7 +23,7 @@ export class BearerStrategy<P extends object = JWTPayload, User = P> extends Aut
   readonly name: string
   readonly scheme = 'Bearer'
   readonly jwt: JWT<P>
-  override readonly sources: readonly AuthTokenSource[]
+  override readonly sources: readonly AuthTokenReader[]
   readonly #options: BearerStrategyOptions<P, User>
 
   constructor(options: BearerStrategyOptions<P, User> & BearerUserMapping<P, User>) {

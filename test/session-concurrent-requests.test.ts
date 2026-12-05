@@ -53,7 +53,7 @@ afterAll(() => {
 
 async function start(config: Partial<SessionConfig>, routes: Record<string, Handler>) {
   const app = offline(new AsterFlow())
-    .use(sessionPlugin, { secrets: SECRET, store: new MemoryStore({ cleanupInterval: 0 }), ...config })
+    .use(sessionPlugin, { secrets: SECRET, store: new MemoryStore(), ...config })
   for (const [path, handler] of Object.entries(routes)) app.controller(new Method({ path }).handler(handler))
   await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
   return async (path: string, cookie?: string) => {
@@ -70,7 +70,7 @@ async function start(config: Partial<SessionConfig>, routes: Record<string, Hand
 }
 
 describe('a request that overlaps a logout or a regenerate', () => {
-  for (const [name, makeStore] of [['MemoryStore', () => new MemoryStore({ cleanupInterval: 0 })], ['TTL-only store', () => new TtlOnlyStore()]] as const) {
+  for (const [name, makeStore] of [['MemoryStore', () => new MemoryStore()], ['TTL-only store', () => new TtlOnlyStore()]] as const) {
     for (const ending of ['/logout', '/rotate']) {
       test(`${name}: ${ending} is final even when the slow request saves later`, async () => {
         let loaded = () => {}
@@ -131,7 +131,7 @@ test('an active session stays alive in a store whose touch() only extends the TT
 
 describe('SessionStoreCheck', () => {
   test('accepts MemoryStore and the store of the README', async () => {
-    await Promise.all([SessionStoreCheck.run(new MemoryStore({ cleanupInterval: 0 })), SessionStoreCheck.run(new TtlOnlyStore())])
+    await Promise.all([SessionStoreCheck.run(new MemoryStore()), SessionStoreCheck.run(new TtlOnlyStore())])
   })
 
   test('lists every rule that a careless store breaks and cleans up', async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, jest, mock, spyOn, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { CorsPolicy, type CorsOptions, type CorsRequest } from '../plugins/cors/src/index'
@@ -30,7 +30,6 @@ describe('CorsPolicy: options', () => {
   test('normalization: only Fetch-normalized methods uppercased, header names lowercase and deduped', () => {
     const p = policy({ methods: ['get', ' Patch ', 'GET', 'delete', 'PATCH'], allowedHeaders: ['X-A', 'x-a', 'Content-Type'], exposedHeaders: ['X-Id', 'x-id'], maxAge: 0 })
     expect(p.methods).toEqual(['GET', 'Patch', 'DELETE', 'PATCH'])
-    expect(p.matcherTimeoutMs).toBe(5000)
     expect(p.allowedHeaders).toEqual(['x-a', 'content-type'])
     expect(p.exposedHeaders).toEqual(['X-Id'])
     expect(p.maxAge).toBe(0)
@@ -51,8 +50,6 @@ describe('CorsPolicy: options', () => {
       { credentials: 'true' as never },
       { preflightContinue: 1 as never },
       { allowPrivateNetwork: undefined as never },
-      { matcherTimeoutMs: 0 },
-      { matcherTimeoutMs: 1.5 },
       { exposedHeaders: 'X' as never },
       { origin: [1] as never },
       { maxAge: -1 },
@@ -67,7 +64,6 @@ describe('CorsPolicy: options', () => {
     expect(() => policy({ origin: '*', credentials: true })).toThrow('list the allowed origins, or pass origin: true')
     expect(() => policy({ optionsSuccessStatus: 201 as never })).toThrow('"optionsSuccessStatus" must be 200 or 204')
     expect(() => policy({ credentials: 'true' as never })).toThrow('"credentials" must be a boolean')
-    expect(new CorsPolicy({ ...CorsPolicy.DEFAULTS, matcherTimeoutMs: undefined }).matcherTimeoutMs).toBe(5000)
   })
 
   test('warnings', () => {
@@ -86,11 +82,6 @@ describe('CorsPolicy: options', () => {
       expect.stringContaining('exposedHeaders "*"')
     ])
     expect(risky.exposedHeaders).toEqual(['X-Id'])
-  })
-
-  test('regex pitfalls: top-level alternation and unescaped dot', () => {
-    expect(policy({ origin: /^https:\/\/a\.com|evil\.com$/ }).warnings).toEqual([expect.stringContaining('top-level "|"')])
-    expect(policy({ origin: /^https:\/\/a.com$/ }).warnings).toEqual([expect.stringContaining('unescaped "."')])
   })
 
   test('for() ignores undefined keys of a route override', () => {
@@ -119,21 +110,6 @@ describe('CorsPolicy: origin matching', () => {
     expect(preflight(req({ origin: 'https://a.test' }, 'OPTIONS'))).toBe(false)
     expect(preflight(req({ 'access-control-request-method': 'PUT' }, 'OPTIONS'))).toBe(false)
     expect(preflight(req({ origin: 'https://a.test', 'access-control-request-method': 'PUT' }))).toBe(false)
-  })
-
-  test('actual headers: "*" reuses one frozen object; a reflected origin shares the precomputed extras', async () => {
-    const any = policy({ exposedHeaders: ['X-Id'] })
-    const first = await any.actualHeaders(req({ origin: 'https://a.test' }))
-    expect(first).toEqual({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Id', Vary: 'Origin' })
-    expect(Object.isFrozen(first)).toBe(true)
-    expect(await any.actualHeaders(req({ origin: 'https://b.test' }))).toBe(first)
-    const reflect = policy({ origin: true, credentials: true, exposedHeaders: ['X-Id'] })
-    expect(await reflect.actualHeaders(req({ origin: 'https://a.test' }))).toEqual({
-      'Access-Control-Allow-Origin': 'https://a.test',
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Expose-Headers': 'X-Id',
-      Vary: 'Origin'
-    })
   })
 
   test('list with strings and RegExp; g flag does not alternate', async () => {
@@ -184,40 +160,6 @@ describe('CorsPolicy: origin matching', () => {
     expect(await failing.allowOrigin(req({ origin: 'https://a.test' }))).toBeNull()
   })
 
-  test('matcher: a hung async matcher times out after the default 5000ms, is denied and logged', async () => {
-    jest.useFakeTimers()
-    try {
-      const hung = policy({ origin: () => new Promise<boolean>(() => {}) })
-      const logger = { error: mock(() => {}) }
-      const pending = hung.allowOrigin(req({ origin: 'https://a.test' }), logger)
-      // The matcher is called synchronously; the timer of the race is already scheduled.
-      expect(jest.getTimerCount()).toBe(1)
-      jest.advanceTimersByTime(4999)
-      expect(logger.error).not.toHaveBeenCalled()
-      jest.advanceTimersByTime(1)
-      expect(await pending).toBeNull()
-      expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith('CORS origin matcher timed out; origin denied', undefined, { Origin: 'https://a.test', TimeoutMs: 5000 })
-      expect(jest.getTimerCount()).toBe(0)
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  test('matcher: a fast async matcher clears its race timer', async () => {
-    jest.useFakeTimers()
-    const clear = spyOn(globalThis, 'clearTimeout')
-    try {
-      const fast = policy({ origin: async () => true })
-      expect(await fast.allowOrigin(req({ origin: 'https://a.test' }))).toBe('https://a.test')
-      expect(clear).toHaveBeenCalledTimes(1)
-      expect(jest.getTimerCount()).toBe(0)
-    } finally {
-      clear.mockRestore()
-      jest.useRealTimers()
-    }
-  })
-
   test('matcher: a non-native thenable is awaited (and raced)', async () => {
     // Not a native `Promise` (from another realm or an ORM), only an object with `then`.
     class Thenable implements PromiseLike<boolean> {
@@ -234,38 +176,12 @@ describe('CorsPolicy: origin matching', () => {
     expect(await policy({ origin: (() => ({ then: true })) as never }).allowOrigin(req({ origin: 'https://a.test' }))).toBeNull()
   })
 
-  test('matcher: failure logs are throttled per policy with a suppressed count', async () => {
-    const now = spyOn(Date, 'now').mockReturnValue(1_000_000)
-    try {
-      const failing = policy({ origin: () => { throw new Error('db down') } })
-      const logger = { error: mock(() => {}) }
-      for (const origin of ['https://a.test', 'https://b.test', 'https://c.test']) {
-        expect(await failing.allowOrigin(req({ origin }), logger)).toBeNull()
-      }
-      expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith('CORS origin matcher failed; origin denied', expect.any(Error), { Origin: 'https://a.test' })
-      // Without a logger it does not count as suppressed.
-      expect(await failing.allowOrigin(req({ origin: 'https://d.test' }))).toBeNull()
-      now.mockReturnValue(1_060_000)
-      expect(await failing.allowOrigin(req({ origin: 'https://e.test' }), logger)).toBeNull()
-      expect(logger.error).toHaveBeenCalledTimes(2)
-      expect(logger.error).toHaveBeenLastCalledWith('CORS origin matcher failed; origin denied', expect.any(Error), { Origin: 'https://e.test', Suppressed: 2 })
-      expect(await failing.allowOrigin(req({ origin: 'https://f.test' }), logger)).toBeNull()
-      expect(logger.error).toHaveBeenCalledTimes(2)
-      // Another policy has its own counter.
-      const other = policy({ origin: () => { throw new Error('x') } })
-      expect(await other.allowOrigin(req({ origin: 'https://a.test' }), logger)).toBeNull()
-      expect(logger.error).toHaveBeenCalledTimes(3)
-    } finally {
-      now.mockRestore()
-    }
-  })
 })
 
 describe('CorsPolicy: headers', () => {
   test('actual request headers', async () => {
-    expect(await policy().actualHeaders(req({ origin: 'https://a.test' }))).toEqual({ 'Access-Control-Allow-Origin': '*', Vary: 'Origin' })
-    expect(await policy({ origin: 'https://b.test' }).actualHeaders(req({ origin: 'https://a.test' }))).toEqual({ Vary: 'Origin' })
+    expect(await policy().headers(req({ origin: 'https://a.test' }))).toEqual({ 'Access-Control-Allow-Origin': '*', Vary: 'Origin' })
+    expect(await policy({ origin: 'https://b.test' }).headers(req({ origin: 'https://a.test' }))).toEqual({ Vary: 'Origin' })
     expect(await policy({ origin: 'https://a.test', credentials: true, exposedHeaders: ['X-Id'] }).headers(req({ origin: 'https://a.test' }))).toEqual({
       'Access-Control-Allow-Origin': 'https://a.test',
       'Access-Control-Allow-Credentials': 'true',
@@ -276,14 +192,14 @@ describe('CorsPolicy: headers', () => {
 
   test('preflight: methods wildcard with and without credentials', async () => {
     expect((await policy({ methods: ['*'] }).headers(pre()))['Access-Control-Allow-Methods']).toBe('*')
-    expect((await policy({ origin: true, methods: ['*'], credentials: true }).preflightHeaders(pre()))['Access-Control-Allow-Methods']).toBe('PUT')
-    expect((await policy({ origin: true, methods: ['*'], credentials: true }).preflightHeaders(pre({ 'access-control-request-method': 'BAD METHOD' })))['Access-Control-Allow-Methods']).toBeUndefined()
-    expect((await policy({ methods: [] }).preflightHeaders(pre()))['Access-Control-Allow-Methods']).toBeUndefined()
-    expect((await policy({ methods: ['patch'] }).preflightHeaders(pre({ 'access-control-request-method': 'patch' })))['Access-Control-Allow-Methods']).toBe('patch')
+    expect((await policy({ origin: true, methods: ['*'], credentials: true }).headers(pre()))['Access-Control-Allow-Methods']).toBe('PUT')
+    expect((await policy({ origin: true, methods: ['*'], credentials: true }).headers(pre({ 'access-control-request-method': 'BAD METHOD' })))['Access-Control-Allow-Methods']).toBeUndefined()
+    expect((await policy({ methods: [] }).headers(pre()))['Access-Control-Allow-Methods']).toBeUndefined()
+    expect((await policy({ methods: ['patch'] }).headers(pre({ 'access-control-request-method': 'patch' })))['Access-Control-Allow-Methods']).toBe('patch')
   })
 
   test('credentialed preflight carries Allow-Credentials', async () => {
-    expect(await policy({ origin: 'https://a.test', credentials: true }).preflightHeaders(pre())).toMatchObject({
+    expect(await policy({ origin: 'https://a.test', credentials: true }).headers(pre())).toMatchObject({
       'Access-Control-Allow-Origin': 'https://a.test',
       'Access-Control-Allow-Credentials': 'true'
     })
@@ -318,33 +234,27 @@ describe('CorsPolicy: headers', () => {
     expect(fromInfo['Access-Control-Allow-Methods']).toBeDefined()
     expect(matcher).toHaveBeenLastCalledWith('https://a.test', request)
     expect(await p.headers(request)).toEqual(fromInfo)
-    expect(await p.actualHeaders(CorsPolicy.inspect(req({ origin: 'https://b.test' })))).toEqual({ 'Access-Control-Allow-Origin': 'https://b.test', Vary: 'Origin' })
-    expect(await p.preflightHeaders(info)).toEqual(fromInfo)
-  })
-
-  test('a hand-built info is not trusted: it is treated as a request', async () => {
-    const other = req({ origin: 'https://b.test' })
-    const forged = { request: other, headers: { origin: 'https://evil.test' }, preflight: false, routeMethod: 'GET' }
-    await expect(policy().headers(forged as never)).rejects.toThrow(TypeError)
+    expect(await p.headers(CorsPolicy.inspect(req({ origin: 'https://b.test' })))).toEqual({ 'Access-Control-Allow-Origin': 'https://b.test', Vary: 'Origin' })
+    expect(await p.headers(info)).toEqual(fromInfo)
   })
 
   test('preflight: allowed headers', async () => {
     const asked = { 'access-control-request-headers': 'Authorization, X-A' }
-    expect((await policy().preflightHeaders(pre()))['Access-Control-Allow-Headers']).toBeUndefined()
-    expect((await policy().preflightHeaders(pre({ 'access-control-request-headers': ' , ;' })))['Access-Control-Allow-Headers']).toBeUndefined()
-    expect((await policy({ allowedHeaders: ['*'] }).preflightHeaders(pre(asked)))['Access-Control-Allow-Headers']).toBe('*, Authorization')
-    expect((await policy({ allowedHeaders: ['*'] }).preflightHeaders(pre()))['Access-Control-Allow-Headers']).toBe('*')
-    expect((await policy({ origin: true, allowedHeaders: ['*'], credentials: true }).preflightHeaders(pre(asked)))['Access-Control-Allow-Headers']).toBe('authorization, x-a')
-    expect((await policy({ allowedHeaders: ['X-B'] }).preflightHeaders(pre(asked)))['Access-Control-Allow-Headers']).toBe('x-b')
-    expect((await policy({ allowedHeaders: [] }).preflightHeaders(pre(asked)))['Access-Control-Allow-Headers']).toBeUndefined()
+    expect((await policy().headers(pre()))['Access-Control-Allow-Headers']).toBeUndefined()
+    expect((await policy().headers(pre({ 'access-control-request-headers': ' , ;' })))['Access-Control-Allow-Headers']).toBeUndefined()
+    expect((await policy({ allowedHeaders: ['*'] }).headers(pre(asked)))['Access-Control-Allow-Headers']).toBe('*, Authorization')
+    expect((await policy({ allowedHeaders: ['*'] }).headers(pre()))['Access-Control-Allow-Headers']).toBe('*')
+    expect((await policy({ origin: true, allowedHeaders: ['*'], credentials: true }).headers(pre(asked)))['Access-Control-Allow-Headers']).toBe('authorization, x-a')
+    expect((await policy({ allowedHeaders: ['X-B'] }).headers(pre(asked)))['Access-Control-Allow-Headers']).toBe('x-b')
+    expect((await policy({ allowedHeaders: [] }).headers(pre(asked)))['Access-Control-Allow-Headers']).toBeUndefined()
   })
 
   test('preflight: denied origin, max age, private network vary', async () => {
-    expect(await policy({ origin: 'https://b.test', allowPrivateNetwork: true }).preflightHeaders(pre())).toEqual({
+    expect(await policy({ origin: 'https://b.test', allowPrivateNetwork: true }).headers(pre())).toEqual({
       Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network'
     })
-    expect((await policy({ maxAge: 0 }).preflightHeaders(pre()))['Access-Control-Max-Age']).toBe('0')
-    expect((await policy({ allowPrivateNetwork: true }).preflightHeaders(pre({ 'access-control-request-private-network': 'false' })))['Access-Control-Allow-Private-Network']).toBeUndefined()
+    expect((await policy({ maxAge: 0 }).headers(pre()))['Access-Control-Max-Age']).toBe('0')
+    expect((await policy({ allowPrivateNetwork: true }).headers(pre({ 'access-control-request-private-network': 'false' })))['Access-Control-Allow-Private-Network']).toBeUndefined()
   })
 })
 

@@ -1,8 +1,8 @@
 import { Mixin } from '@asterflow/plugin'
 import { AsterRequest } from '@asterflow/request'
 import type { UnsignResult } from '../types/cookie'
-import { CookieState } from './CookieState'
-import { CookieStore } from './CookieStore'
+import * as CookieState from './CookieState'
+import * as CookieStore from './CookieStore'
 
 /**
  * Cookies on `Request`, added by a mixin once per app.
@@ -38,8 +38,8 @@ export class CookieRequest extends Mixin.of(AsterRequest) {
   /**
    * Verifies a signed cookie from the header (cached per request; frozen
    * result): `value`, `rotated` (old secret: reissue with
-   * `response.resignCookie`) and `expiresAt`. `undefined` if missing, tampered with
-   * or expired. Throws `SECRET_MISSING` without `secrets`.
+   * `response.resignCookie`). `undefined` if missing or tampered with.
+   * Throws `SECRET_MISSING` without `secrets`.
    */
   unsignCookie(name: string): UnsignResult | undefined {
     return CookieStore.unsign(this, name, () => CookieState.signer(this))

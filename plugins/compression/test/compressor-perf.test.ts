@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import zlib from 'node:zlib'
 import { AsterFlow, Runtime } from '../../../core/src/index'
 import { Request } from '../../../packages/request/src/index'
-import { AcceptEncoding, AsterResponse } from '../../../packages/response/src/index'
+import { AsterResponse } from '../../../packages/response/src/index'
 import { Compressor } from '../src/index'
 
 const app = new AsterFlow()
@@ -64,7 +64,7 @@ describe('compression performance paths', () => {
   })
 
   test('the threshold is checked before negotiating', async () => {
-    const negotiate = spyOn(AcceptEncoding, 'negotiate')
+    const negotiate = spyOn(Compressor, 'negotiate')
     try {
       const response = await compress(new Compressor(), 'tiny')
       expect(response.getHeader('vary')).toBe('Accept-Encoding')

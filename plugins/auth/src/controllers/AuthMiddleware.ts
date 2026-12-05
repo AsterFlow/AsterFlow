@@ -1,6 +1,6 @@
 import type { Responders } from '@asterflow/response'
 import { Middleware } from '@asterflow/router'
-import { DEFAULT_AUTH_CONFIG } from './authConfig'
+import { DEFAULT_AUTH_CONFIG } from './AuthError'
 import type { AuthPluginConfig, AuthRouteOptions, AuthUser } from '../types/auth'
 import { AuthGuard } from './AuthGuard'
 import type { AuthLogger } from '../types/guard'

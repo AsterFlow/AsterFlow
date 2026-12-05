@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { UpstreamTimer } from '../plugins/http-proxy/src/controllers/UpstreamTimer'
+import { deadline } from '../plugins/http-proxy/src/controllers/deadline'
 import { Method } from '../packages/router/src/index'
 import { multipartPlugin } from '../plugins/multipart/src/index'
 import { httpProxyPlugin, type HttpProxyConfig, type ProxyTransport } from '../plugins/http-proxy/src/index'
@@ -159,10 +159,10 @@ test('multipart uploads are forwarded untouched when the multipart plugin is reg
   }
 })
 
-describe('UpstreamTimer', () => {
+describe('deadline', () => {
   test('never fires after stop(), even when the upload goes on', async () => {
     let fired = 0
-    const timer = new UpstreamTimer(20, () => { fired++ })
+    const timer = deadline(20, () => { fired++ })
     const chunks = [new Uint8Array(1), new Uint8Array(1)]
     const reader = timer.watch(new ReadableStream({
       pull(controller) {
@@ -170,7 +170,7 @@ describe('UpstreamTimer', () => {
         if (chunk) controller.enqueue(chunk)
         else controller.close()
       }
-    })).getReader()
+    }), () => {}).getReader()
     timer.start()
     await reader.read()
     timer.stop()
@@ -183,15 +183,16 @@ describe('UpstreamTimer', () => {
   })
 
   test('cancels the source, keeps its failure, and with 0 never fires', async () => {
-    const timer = new UpstreamTimer(1_000, () => {})
+    const timer = deadline(1_000, () => {})
     let reason: unknown
-    await timer.watch(new ReadableStream({ cancel: (value) => { reason = value } })).cancel('gone')
+    await timer.watch(new ReadableStream({ cancel: (value) => { reason = value } }), () => {}).cancel('gone')
     expect(reason).toBe('gone')
-    await expect(timer.watch(new ReadableStream({ pull: (controller) => controller.error(new Error('cut')) })).getReader().read()).rejects.toThrow('cut')
-    expect(timer.uploadError).toMatchObject({ message: 'cut' })
+    let failure: unknown
+    await expect(timer.watch(new ReadableStream({ pull: (controller) => controller.error(new Error('cut')) }), (error) => { failure = error }).getReader().read()).rejects.toThrow('cut')
+    expect(failure).toMatchObject({ message: 'cut' })
     timer.stop()
     let fired = 0
-    new UpstreamTimer(0, () => { fired++ }).start()
+    deadline(0, () => { fired++ }).start()
     await wait(10)
     expect(fired).toBe(0)
   })

@@ -40,7 +40,7 @@ async function failure(plugin: unknown, config: unknown): Promise<string | undef
 
 describe('unknown option names', () => {
   const cases: Array<[name: string, plugin: unknown, config: object, message: string]> = [
-    ['cors', corsPlugin, { origins: ['https://mine.test'] }, 'cors: unknown option "origins". Did you mean "origin"?'],
+    ['cors', corsPlugin, { origins: ['https://mine.test'] }, 'cors: unknown option "origins". Known options: origin,'],
     ['rate-limit', rateLimitPlugin, { max: 5 }, 'rate-limit: unknown option "max". Did you mean "limit"?'],
     ['compression', compressionPlugin, { minSize: 5 }, 'compression: unknown option "minSize". Did you mean "threshold"?'],
     ['static', staticPlugin, { root, maxage: 5 }, '@asterflow/static: unknown option "maxage". Did you mean "maxAge"?'],

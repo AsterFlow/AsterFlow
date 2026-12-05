@@ -1,5 +1,5 @@
 import type { AsterRequest } from '@asterflow/request'
-import type { AuthErrorCodes } from '../controllers/authErrorCodes'
+import type { AuthErrorCodes } from '../controllers/AuthError'
 import type { AuthStrategy } from '../controllers/AuthStrategy'
 
 /**

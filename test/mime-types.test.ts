@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { MimeTypes } from '../packages/response/src/index'
-import { CompressibleType } from '../plugins/compression/src/index'
+import { Compressor } from '../plugins/compression/src/index'
 
 describe('MimeTypes', () => {
   test('finds a type by extension, with or without the dot, in any case', () => {
@@ -14,8 +14,8 @@ describe('MimeTypes', () => {
   })
 
   test('every textual type of the table is compressible and no raster image is', () => {
-    expect(CompressibleType.test(MimeTypes.byExtension('webmanifest'))).toBe(true)
-    expect(CompressibleType.test(MimeTypes.byExtension('wasm'))).toBe(true)
-    expect(CompressibleType.test(MimeTypes.byExtension('png'))).toBe(false)
+    expect(Compressor.compressible(MimeTypes.byExtension('webmanifest'))).toBe(true)
+    expect(Compressor.compressible(MimeTypes.byExtension('wasm'))).toBe(true)
+    expect(Compressor.compressible(MimeTypes.byExtension('png'))).toBe(false)
   })
 })

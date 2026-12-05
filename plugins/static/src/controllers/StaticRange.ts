@@ -1,28 +1,19 @@
+import { parse } from 'range-parser'
 import type { ByteRange, RangeResult } from '../types/range'
 
-/** `Range` header (RFC 9110 §14): only a single `bytes=` range. */
+/** `Range` header (RFC 9110 §14) through `range-parser`: only a single `bytes=` range is served. */
 export class StaticRange {
   /**
    * `none`: no Range, invalid syntax, another unit or several ranges
    * (the server may ignore Range and answer 200). `unsatisfiable`: 416.
    */
   static parse(header: string | undefined, size: number): RangeResult {
-    const match = header === undefined ? null : /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header)
-    if (!match) return { type: 'none' }
-    const [, first = '', last = ''] = match
-    if (first === '' && last === '') return { type: 'none' }
-
-    if (first === '') {
-      const suffix = Number(last)
-      if (suffix === 0 || size === 0) return { type: 'unsatisfiable' }
-      return { type: 'range', start: Math.max(0, size - suffix), end: size - 1 }
-    }
-
-    const start = Number(first)
-    const end = last === '' ? size - 1 : Math.min(Number(last), size - 1)
-    if (last !== '' && Number(last) < start) return { type: 'none' }
-    if (start >= size) return { type: 'unsatisfiable' }
-    return { type: 'range', start, end }
+    if (header === undefined) return { type: 'none' }
+    const { code, type, ranges } = parse(size, header)
+    if (type !== 'bytes' || code & 1 || ranges.length > 1) return { type: 'none' }
+    const [range] = ranges
+    if (range) return { type: 'range', start: range.start, end: range.end }
+    return code & 2 ? { type: 'unsatisfiable' } : { type: 'none' }
   }
 
   /** `Content-Range` of a 206 (`bytes s-e/len`) or of a 416 (`bytes *\/len`). */

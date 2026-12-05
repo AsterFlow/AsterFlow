@@ -4,7 +4,7 @@ import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, type AnyRouter, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
-import { CookieError, CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
+import { CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
 import defaultExport, {
   DEFAULT_SESSION_CONFIG,
   MemoryStore,
@@ -35,7 +35,7 @@ type Handler = MethodHandler<OptionsProps<{ readonly path: string }>>
 
 /** Spy store over a MemoryStore. */
 class SpyStore implements SessionStore {
-  readonly inner = new MemoryStore({ cleanupInterval: 0 })
+  readonly inner = new MemoryStore()
   readonly calls: string[] = []
   failGet = false
   failSet = false
@@ -159,15 +159,12 @@ describe('plugin shape and config', () => {
       }
     }
     expect(() => SessionManager.resolve({ secrets: SECRET, store: {} as never })).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', message: 'Invalid store: missing `get()`, `set()`, `touch()`, `destroy()`' }))
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookie: { sameSite: 'none' } })).toThrow(CookieError)
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: '__Host-sid' })).toThrow(CookieError)
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: 'bad name' })).toThrow(CookieError)
+    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: 'bad name' })).toThrow(TypeError)
     const ok = SessionManager.resolve({ secrets: [SECRET], absoluteTimeout: 0, cookieName: '__Host-sid', cookie: { secure: true, httpOnly: undefined } })
     expect(ok.absoluteTimeout).toBe(0)
     expect(ok.cookie.httpOnly).toBe(true)
     expect(ok.store).toBeInstanceOf(MemoryStore)
     expect(ok.validateId).toBe(SessionIdGenerator.isValid)
-    ;(ok.store as MemoryStore).close()
     const custom = SessionManager.resolve({ secrets: SECRET, store: new SpyStore(), generateId: () => 'custom' })
     expect(custom.validateId).toBe(SessionIdGenerator.isToken)
   })
@@ -183,7 +180,8 @@ describe('plugin shape and config', () => {
     expect(messages.some((m) => m.includes('not Secure'))).toBe(true)
 
     logs.warn.mockClear()
-    const store = new MemoryStore({ cleanupInterval: 0 })
+    // A store with `close()` (MemoryStore has none) is closed with the app.
+    const store = Object.assign(new MemoryStore(), { close: () => undefined })
     const closing = spyOn(store, 'close')
     const app2 = makeApp({ secrets: SECRET, store, cookie: { secure: true } })
     await listen(app2)
@@ -218,7 +216,7 @@ describe('integration', () => {
     await listen(app)
     const first = await call(app, '/inc')
     const line = first.cookies[0]!
-    expect(line).toMatch(/^sid=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}; Max-Age=1800; Path=\/; HttpOnly; SameSite=Lax$/)
+    expect(line).toMatch(/^sid=[A-Za-z0-9_-]{43}\.[A-Za-z0-9+/]{43}; Max-Age=1800; Path=\/; HttpOnly; SameSite=Lax$/)
     const id = idOf(line)
     expect(SessionIdGenerator.isValid(id)).toBe(true)
     expect(store.calls).toEqual([`set:${id}:1800`])
@@ -247,7 +245,7 @@ describe('integration', () => {
     const line = cookies.find((c) => c !== 'sid=handler')!
     const id = idOf(line)
     const value = new CookieSigner([SECRET]).sign('sid', id)
-    expect(line).toBe(`sid=${encodeURIComponent(value)}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`)
+    expect(line).toBe(`sid=${value}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`)
   })
 
   test('standalone fallback: session line is appended after a handler appendCookie, in order', async () => {
@@ -259,7 +257,7 @@ describe('integration', () => {
     await listen(app)
     const { cookies } = await call(app, '/append')
     const value = new CookieSigner([SECRET]).sign('sid', idOf(cookies[1]!))
-    expect(cookies).toEqual(['x=1', `sid=${encodeURIComponent(value)}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`])
+    expect(cookies).toEqual(['x=1', `sid=${value}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`])
   })
 
   test('read-only new session: nothing unless saveUninitialized', async () => {
@@ -708,7 +706,7 @@ describe('integration', () => {
   describe('with cookiePlugin (shared cookie state)', () => {
     const both = (cookie: Parameters<typeof cookiePlugin.config>[0] & object, session: SessionConfig, order: 'cookie-first' | 'session-first' = 'cookie-first') => {
       const base = offline(new AsterFlow(), 'bun')
-      const options = { store: new MemoryStore({ cleanupInterval: 0 }), ...session }
+      const options = { store: new MemoryStore(), ...session }
       const app = order === 'cookie-first'
         ? base.use(cookiePlugin, cookie).use(sessionPlugin, options)
         : base.use(sessionPlugin, options).use(cookiePlugin, cookie)

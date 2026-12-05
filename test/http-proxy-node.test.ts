@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
-import { Agent as HttpAgent, createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
-import { Agent as HttpsAgent } from 'https'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { brotliCompressSync, gzipSync } from 'zlib'
 import { AsterFlow, Logger } from '../core/src/index'
@@ -35,7 +34,7 @@ async function upstreamHandler(req: IncomingMessage, res: ServerResponse): Promi
     return void res.end(zipped)
   }
   if (url === '/chain') {
-    res.writeHead(200, { 'content-encoding': 'gzip, identity, br', 'content-type': 'text/plain' })
+    res.writeHead(200, { 'content-encoding': 'gzip, br', 'content-type': 'text/plain' })
     return void res.end(brotliCompressSync(gzipSync('chained')))
   }
   if (url === '/unknown') {
@@ -155,21 +154,9 @@ describe('transport selection', () => {
     }
   })
 
-  test('keep-alive agents are shared per protocol', () => {
-    const http = NodeTransport.agent('http:')
-    const https = NodeTransport.agent('https:')
-    expect(http).toBeInstanceOf(HttpAgent)
-    expect(https).toBeInstanceOf(HttpsAgent)
-    expect(NodeTransport.agent('http:')).toBe(http)
-    expect(NodeTransport.agent('https:')).toBe(https)
-    expect((http as HttpAgent & { keepAlive: boolean }).keepAlive).toBe(true)
-  })
-
-  test('decoders: identity/empty skipped, unknown passes through, order reversed', () => {
-    expect(NodeTransport.decoders(null)).toBeUndefined()
-    expect(NodeTransport.decoders(' identity , ')).toBeUndefined()
-    expect(NodeTransport.decoders('gzip, weird')).toBeUndefined()
-    expect(NodeTransport.decoders('X-GZIP, deflate')).toHaveLength(2)
+  test('the undici dispatcher is shared', async () => {
+    expect(NodeTransport.dispatcher()).toBe(NodeTransport.dispatcher())
+    expect(typeof (await NodeTransport.dispatcher()).request).toBe('function')
   })
 })
 

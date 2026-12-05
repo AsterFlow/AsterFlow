@@ -5,8 +5,8 @@ import type { CookieIssue } from '../types/cookie'
 import type { CookieHookArgs, CookieSetupArgs } from '../types/cookieRuntime'
 import { CookieError } from './CookieError'
 import { CookieSigner } from './CookieSigner'
-import { CookieState } from './CookieState'
-import { CookieStore } from './CookieStore'
+import * as CookieState from './CookieState'
+import * as CookieStore from './CookieStore'
 
 /**
  * Glue between the cookie plugin and the core (internal, not exported by the package).

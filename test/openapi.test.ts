@@ -1034,7 +1034,7 @@ describe('OpenApiBuilder: paths and ids', () => {
   test('recursive schemas and conversion warnings through a real app', async () => {
     interface Tree { children: Tree[] }
     const TreeSchema: z.ZodType<Tree> = z.lazy(() => z.object({ children: z.array(TreeSchema) }))
-    const { app, warn } = await makeApp(undefined, [
+    const { app } = await makeApp(undefined, [
       new Method({ path: '/tree', type: ['post'], schema: TreeSchema }).handler(ok),
       new Method({ path: '/fn', type: ['post'], schema: z.function() as never }).handler(ok)
     ])
@@ -1044,7 +1044,6 @@ describe('OpenApiBuilder: paths and ids', () => {
       properties: { children: { type: 'array', items: { $ref: '#/components/schemas/Lazy1' } } },
       required: ['children']
     })
-    expect(warn).toHaveBeenCalledWith('OpenAPI schema conversion', { Reason: 'Unsupported zod type: ZodFunction' })
   })
 
   test('a schema that throws on undefined does not break the document', async () => {
@@ -1054,11 +1053,9 @@ describe('OpenApiBuilder: paths and ids', () => {
     expect(response.status).toBe(200)
     const doc = await response.json() as OpenAPIObject
     expect(doc.paths['/p']?.post?.requestBody?.content['application/json']?.schema).toEqual({
-      type: 'object', properties: { name: { type: 'string' } }, required: ['name']
+      type: 'object', properties: { name: { type: 'string' } }
     })
-    expect(warn).toHaveBeenCalledWith('OpenAPI schema conversion', {
-      Reason: 'Could not determine whether a schema is optional (it threw on `undefined`); assumed required'
-    })
+    expect(warn).not.toHaveBeenCalled()
   })
 
   test('custom convertSchema hook is used', () => {

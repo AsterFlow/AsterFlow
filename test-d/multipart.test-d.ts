@@ -84,8 +84,9 @@ describe('ambient request extension', () => {
 
 
 describe('mime types', () => {
-  test('MimeType is a closed string union', () => {
+  test('KnownMimeType takes a registered top-level type', () => {
     expect<'image/png'>().type.toBeAssignableTo<KnownMimeType>()
+    expect<'application/vnd.custom+json'>().type.toBeAssignableTo<KnownMimeType>()
     expect<'not/a-mime'>().type.not.toBeAssignableTo<KnownMimeType>()
     expect<'custom/vendor-type'>().type.toBeAssignableTo<MimeType>()
   })

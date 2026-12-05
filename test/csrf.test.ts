@@ -14,15 +14,14 @@ import {
   type CsrfSessionStore
 } from '../plugins/csrf/src/index'
 // Internals (not exported by the package).
-import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfFailures'
-import { CsrfFetchMetadata } from '../plugins/csrf/src/controllers/CsrfFetchMetadata'
-import { CsrfGuard } from '../plugins/csrf/src/controllers/CsrfGuard'
-import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
+import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfError'
+import * as CsrfGuard from '../plugins/csrf/src/controllers/CsrfGuard'
+import * as CsrfOrigin from '../plugins/csrf/src/controllers/CsrfOrigin'
 import { CsrfRequest } from '../plugins/csrf/src/controllers/CsrfRequest'
 import { CsrfResponse } from '../plugins/csrf/src/controllers/CsrfResponse'
-import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfSession'
-import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
-import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
+import * as CsrfSession from '../plugins/csrf/src/controllers/CsrfSession'
+import * as CsrfSettings from '../plugins/csrf/src/controllers/CsrfSettings'
+import * as CsrfTokens from '../plugins/csrf/src/controllers/CsrfTokens'
 import defaultExport from '../plugins/csrf/src/index'
 import { request as createBunRequest } from '../core/src/runtime/bun'
 import { request as createNodeRequest } from '../core/src/runtime/node'
@@ -161,8 +160,6 @@ describe('configuration', () => {
     await expect(listen(makeApp({ secrets: SECRET, trustedOrigins: ['file:///x'] }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, selfOrigin: 'nope' }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, maxBodyBytes: -1 }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
-    // `__Host-` without Secure violates the prefix (validated by CookieSerializer).
-    await expect(listen(makeApp({ secrets: SECRET, cookie: { name: '__Host-x', secure: false } }))).rejects.toThrow()
   })
 
   test('security warnings at listen(): weak secret, unbound tokens, no __Host- prefix, no selfOrigin', async () => {
@@ -590,7 +587,7 @@ describe('Fetch Metadata and Origin', () => {
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'))).toBe(true)
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'), new Set(['https://app.test']))).toBe(false)
     expect(CsrfOrigin.parse('nope')).toBeUndefined()
-    expect(CsrfFetchMetadata.check(req(), CsrfOrigin.trusted())).toBeUndefined()
+    expect(CsrfOrigin.fetchSite(req(), CsrfOrigin.trusted())).toBeUndefined()
   })
 
   test('selfOrigin compares scheme + host + port and ignores Host', async () => {

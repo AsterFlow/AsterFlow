@@ -182,9 +182,9 @@ describe('plugin hooks that do not apply', () => {
     expect(Object.isFrozen(info)).toBe(true)
     expect(Object.keys(info)).toEqual(['request', 'headers', 'preflight', 'routeMethod'])
     const policy = new CorsPolicy({ ...CorsPolicy.DEFAULTS, origin: ['https://a.test'] })
-    expect(policy.resolve(info)).toEqual({ Vary: 'Origin' })
+    expect(policy.headers(info)).toEqual({ Vary: 'Origin' })
     // A forged info is inspected as a request: it has no `getHeaders()`.
     const forged: CorsRequestInfo = Object.assign(Object.create(null), info, { headers: { origin: 'https://a.test' } })
-    expect(() => policy.resolve(forged)).toThrow(TypeError)
+    expect(() => policy.headers(forged)).toThrow(TypeError)
   })
 })

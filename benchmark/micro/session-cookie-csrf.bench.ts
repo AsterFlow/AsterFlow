@@ -2,9 +2,10 @@
  * Hot path of the session/cookie/csrf plugins (hotspot H11): cookie parse, signer unsign,
  * CSRF token verify and the session finalize of a request that never touched the session.
  */
+import { parseCookie } from 'cookie'
 import { bench, run, summary } from 'mitata'
-import { CookieParser, CookieSigner } from '../../plugins/cookie/src/index.ts'
-import { CsrfTokens } from '../../plugins/csrf/src/controllers/CsrfTokens.ts'
+import { CookieSigner } from '../../plugins/cookie/src/index.ts'
+import * as CsrfTokens from '../../plugins/csrf/src/controllers/CsrfTokens.ts'
 import { SessionManager } from '../../plugins/session/src/controllers/SessionManager.ts'
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
@@ -18,7 +19,7 @@ const request = { locals: {} } as unknown as AnyAsterRequest
 const response = {} as AsterResponse
 
 summary(() => {
-  bench('CookieParser.parse (same header)', () => CookieParser.parse(header))
+  bench('parseCookie', () => parseCookie(header))
   bench('CookieSigner.unsign (same value)', () => signer.unsign('sid', signed))
   bench('CsrfTokens.verify (same token)', () => CsrfTokens.verify(signer, '_csrf', 'session-id', token))
   bench('SessionManager.finalize (untouched)', () => SessionManager.finalize(request, response))

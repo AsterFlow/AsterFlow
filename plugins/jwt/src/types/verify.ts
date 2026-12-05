@@ -1,6 +1,5 @@
-import type { JWTKey } from '../controllers/JWTKey'
-import type { VerifyCache } from '../controllers/VerifyCache'
-import type { JWTHeaderParameters, JWTPayload, JWTVerifyOptions } from './jwt'
+import type { CryptoKey } from 'jose'
+import type { JWTAlgorithmName, JWTHeaderParameters } from './jwt'
 
 /** Result of `JWT.verify()`: validated payload and JOSE header. */
 export interface JWTVerifyResult<Payload> {
@@ -8,30 +7,15 @@ export interface JWTVerifyResult<Payload> {
   header: JWTHeaderParameters
 }
 
-/** Entry of the verify cache. */
-export interface VerifiedToken {
-  /** Signature-checked result (private copy). */
-  readonly result: JWTVerifyResult<JWTPayload>
-  /** Changes on `JWT.clearCache()`. */
-  readonly epoch: object
-  /** JWKS content that verified the token; `undefined` for a static key, which never changes. */
-  readonly revision?: object
-}
-
 /** Imported keys and what derives from them, computed once. */
 export interface KeyRing {
-  keys: readonly JWTKey[]
-  signer?: JWTKey
-  /** Default allowlist: `verify.algorithms` or the `alg` of the keys (+ asymmetric ones with JWKS). */
-  algorithms: ReadonlySet<string>
-  canVerify: boolean
-}
-
-/** `verify()` options already merged with the defaults (cached per options object). */
-export interface VerifyPlan {
-  options: JWTVerifyOptions
-  /** Own allowlist when the call options carry `algorithms`. */
-  algorithms?: ReadonlySet<string>
-  /** Bounded cache of verified tokens (only when `options.cache` > 0). */
-  cache?: VerifyCache
+  secret?: Uint8Array
+  privateKey?: CryptoKey
+  publicKey?: CryptoKey
+  /** `kid` of the static key pair (`sign.kid`). */
+  kid?: string
+  /** Algorithm used by `sign()`. */
+  signer?: JWTAlgorithmName
+  /** Default allowlist of `verify()`; `undefined` lets `jose` match each JWKS key. */
+  algorithms?: JWTAlgorithmName[]
 }

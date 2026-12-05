@@ -1,12 +1,12 @@
-import { CookieSerializer } from '@asterflow/cookie'
 import { Mixin } from '@asterflow/plugin'
+import { stringifySetCookie } from 'cookie'
 import { AsterRequest, type AnyAsterRequest } from '@asterflow/request'
 import { CsrfError } from './CsrfError'
-import { CsrfGuard } from './CsrfGuard'
+import * as CsrfGuard from './CsrfGuard'
 import type { CsrfRotateOptions } from '../types/csrf'
 import type { DoubleSubmitSettings, ResolvedCsrfSettings } from '../types/csrfSettings'
-import { CsrfStore } from './CsrfStore'
-import { CsrfTokens } from './CsrfTokens'
+import * as CsrfStore from './CsrfStore'
+import * as CsrfTokens from './CsrfTokens'
 
 /**
  * `request.csrfToken()` / `request.csrfRotate()`.
@@ -27,7 +27,7 @@ import { CsrfTokens } from './CsrfTokens'
 @Mixin.target(AsterRequest, { name: 'CsrfRequest' })
 export class CsrfRequest extends Mixin.of(AsterRequest) {
   async csrfToken(): Promise<string> {
-    const settings = CsrfStore.require(this)
+    const settings = CsrfStore.expect(this).settings
     const token = settings.mode === 'synchronizer'
       ? await CsrfRequest.#sessionToken(this, settings, false)
       : await CsrfRequest.#cookieToken(this, settings)
@@ -36,7 +36,7 @@ export class CsrfRequest extends Mixin.of(AsterRequest) {
 
   /** Drops the current token and issues another one (new cookie or new value in the session). */
   async csrfRotate(options: CsrfRotateOptions = {}): Promise<string> {
-    const settings = CsrfStore.require(this)
+    const settings = CsrfStore.expect(this).settings
     const token = settings.mode === 'synchronizer'
       ? await CsrfRequest.#sessionToken(this, settings, true)
       : CsrfRequest.#issue(this, settings, options.sessionId ?? await settings.sessionId(this), options.sessionId !== undefined)
@@ -72,7 +72,7 @@ export class CsrfRequest extends Mixin.of(AsterRequest) {
     const response = request.locals.csrfResponse
     if (!response) throw new CsrfError('csrfToken() needs the response of the current request', 'STATE_MISSING')
     const token = CsrfTokens.sign(settings.signer, settings.cookieName, sessionId, settings.tokenBytes)
-    CsrfStore.setCookie(response, CookieSerializer.serialize(settings.cookieName, token, settings.cookieOptions))
+    CsrfStore.setCookie(response, stringifySetCookie({ ...settings.cookieOptions, name: settings.cookieName, value: token }))
     request.locals.csrfToken = { token, sessionId, pinned }
     return token
   }

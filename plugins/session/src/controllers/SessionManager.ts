@@ -1,4 +1,5 @@
-import { CookieParser, CookieSerializer, CookieSigner, type ResolvedCookieState } from '@asterflow/cookie'
+import { CookieSigner, type ResolvedCookieState } from '@asterflow/cookie'
+import { parseCookie, stringifySetCookie } from 'cookie'
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
 import { DEFAULT_SESSION_CONFIG, DEFAULT_SESSION_COOKIE } from '../defaults'
@@ -10,6 +11,8 @@ import { SessionError } from './SessionError'
 import { SessionIdGenerator } from './SessionIdGenerator'
 
 /** Methods every store must have. */
+/** Browsers cap cookie lifetimes at 400 days (RFC 6265bis §4.1.2.2). */
+const MAX_AGE = 34_560_000
 const STORE_METHODS = ['get', 'set', 'touch', 'destroy'] as const
 
 /**
@@ -34,7 +37,7 @@ export class SessionManager {
     if (!signer) {
       throw new SessionError('The session plugin requires `secrets` (its own or the cookie plugin\'s)', 'SECRET_MISSING')
     }
-    if (!Number.isSafeInteger(idleTimeout) || idleTimeout <= 0 || idleTimeout > CookieSerializer.MAX_AGE) {
+    if (!Number.isSafeInteger(idleTimeout) || idleTimeout <= 0 || idleTimeout > MAX_AGE) {
       throw new SessionError(`Invalid idleTimeout: ${String(idleTimeout)}`, 'INVALID_OPTION')
     }
     if (!Number.isSafeInteger(absoluteTimeout) || absoluteTimeout < 0 || (absoluteTimeout > 0 && absoluteTimeout < idleTimeout)) {
@@ -48,8 +51,8 @@ export class SessionManager {
     // The cookie defaults `maxAge`/`expires` do not apply: the validity comes from the timeouts.
     const shared = { ...cookie?.defaults, maxAge: undefined, expires: undefined }
     const options = Object.freeze({ ...DEFAULT_SESSION_COOKIE, ...SessionManager.#defined(shared), ...SessionManager.#defined(merged.cookie ?? {}) })
-    // Probe: an invalid name, __Host-/__Secure- prefixes and SameSite=None without Secure throw `CookieError` here.
-    CookieSerializer.serialize(cookieName, 'probe', { ...options, maxAge: idleTimeout })
+    // Probe: `cookie` throws `TypeError` here for an invalid name or attribute, on `listen()`.
+    stringifySetCookie({ ...options, name: cookieName, value: 'probe', maxAge: idleTimeout })
     const generateId = merged.generateId ?? SessionIdGenerator.generate
     return Object.freeze({
       signer,
@@ -171,7 +174,7 @@ export class SessionManager {
     // Ended by another request (logout, regenerate) while this one ran: it stays ended, and the
     // cookie that request sent is not overwritten with the dead ID.
     if (!stored) return
-    pending.line = CookieSerializer.serialize(state.cookieName, state.signer.sign(state.cookieName, session.id), { ...state.cookie, maxAge: ttl })
+    pending.line = stringifySetCookie({ ...state.cookie, name: state.cookieName, value: state.signer.sign(state.cookieName, session.id), maxAge: ttl })
   }
 
   static async #load(request: AnyAsterRequest, pending: Meta): Promise<Session<SessionData>> {
@@ -179,7 +182,7 @@ export class SessionManager {
     const now = Date.now()
     const init = { generateId: state.generateId, saveUninitialized: state.saveUninitialized, onStale: (id: string) => pending.stale.push(id) }
     // With the cookiePlugin in the app, `getCookie` reuses its cached parse (request.locals.cookie).
-    const raw = request.getCookie ? request.getCookie(state.cookieName) : CookieParser.parse(request.getHeaders().cookie)[state.cookieName]
+    const raw = request.getCookie ? request.getCookie(state.cookieName) : parseCookie(request.getHeaders().cookie ?? '')[state.cookieName]
     if (raw !== undefined) {
       pending.hadCookie = true
       const result = state.signer.unsign(state.cookieName, raw)
@@ -201,7 +204,7 @@ export class SessionManager {
 
   static #clear(pending: Meta): void {
     const { state } = pending
-    pending.line = CookieSerializer.serialize(state.cookieName, '', { ...state.cookie, maxAge: 0, expires: new Date(0) })
+    pending.line = stringifySetCookie({ ...state.cookie, name: state.cookieName, value: '', maxAge: 0, expires: new Date(0) })
   }
 
   /** Removes `undefined` keys (they do not override the defaults). */
