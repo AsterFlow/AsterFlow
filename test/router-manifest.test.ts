@@ -20,8 +20,8 @@ describe.each([['router', routerManifest as Manifest], ['plugin', pluginManifest
   })
 })
 
-test.each([['router', routerManifest as Manifest], ['framework', coreManifest as Manifest]])('the %s peers on zod and typebox, both optional', (_name, manifest) => {
+test.each([['router', routerManifest as Manifest, ['typebox']], ['framework', coreManifest as Manifest, ['typebox', 'zod']]])('the %s has optional schema peers', (_name, manifest, peers) => {
   const schemas = Object.keys(manifest.peerDependencies ?? {}).filter((name) => name !== 'asterflow').sort()
-  expect(schemas).toEqual(['typebox', 'zod'])
+  expect(schemas).toEqual(peers)
   expect(schemas.every((name) => manifest.peerDependenciesMeta?.[name]?.optional === true)).toBe(true)
 })
