@@ -141,7 +141,7 @@ console.assert((await fetch('http://localhost:3000/rates')).headers.get('cache-c
 
 ## Rules for a published plugin
 
-- Declare `asterflow` as a peer dependency, and `zod` (`^3.25.67 || ^4.0.0`) or `kfg` as optional peers if you only read the schemas of the routes.
+- Declare `asterflow` as a peer dependency, and validate the schemas of the routes with `SchemaValidator` of `@asterflow/router`: they are Standard Schemas, so you need no schema library.
 - Validate schemas with [`SchemaValidator`](schemas.md#validating-outside-a-route).
 - If the plugin answers a route by itself, run its [middlewares](middleware.md#routes-answered-by-a-plugin) first.
 - If it reads the body as a stream, set `rawBody` on the route with `RouteInspector.extend(route, { rawBody: true })` and put a limit on what it reads.

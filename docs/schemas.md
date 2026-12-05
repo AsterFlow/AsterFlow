@@ -1,16 +1,17 @@
 # Schemas
 
-`.schema()` validates the request body before the handler runs. It accepts three kinds of schema, and you can mix them in one application:
+`.schema()` validates the request body before the handler runs. It accepts any [Standard Schema](https://standardschema.dev), and you can mix libraries in one application:
 
 | Library | Versions | Import |
 | --- | --- | --- |
 | zod 3 | 3.25.67 or later | `import { z } from 'zod'` |
 | zod 4 | 4.x, and `zod/v4` of zod 3.25 | `import { z } from 'zod'` |
-| [kfg](https://www.npmjs.com/package/kfg) `c` | 1.8 or later | `import { c } from 'kfg'` |
+| valibot, arktype and the other Standard Schema libraries | any version with `~standard` | the library's own import |
+| [kfg](https://www.npmjs.com/package/kfg) `c` | 1.8 or later, through `@asterflow/kfg` | `import { kfg } from '@asterflow/kfg'` |
 
-Both are optional peer dependencies: install the one you use. An application that only uses zod never loads kfg.
+The router depends on none of them: install the one you use.
 
-Anything else throws a `TypeError` when the route is declared, not on the first request.
+Anything else throws a `TypeError` when the route is declared, not on the first request. Async schemas (an async refinement or transform) throw when they validate.
 
 ## zod
 
@@ -43,16 +44,17 @@ console.assert(refused.status === 422 && code === 'VALIDATION_FAILED' && details
 
 ## kfg
 
-`c` schemas are TypeBox schemas. The types, the parsed value and the errors work the same way:
+`c` schemas are TypeBox schemas, not Standard Schemas. Wrap them with `kfg()` of `@asterflow/kfg` (`npm install @asterflow/kfg kfg`); the types, the parsed value and the errors then work the same way:
 
 ```ts
 import { AsterFlow } from 'asterflow'
 import { Method } from '@asterflow/router'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 
 const route = new Method({ path: '/servers' })
   .type(Method.POST)
-  .schema(c.object({ host: c.string(), port: c.number({ default: 8080 }) }))
+  .schema(kfg(c.object({ host: c.string(), port: c.number({ default: 8080 }) })))
   .handler(({ schema, response }) => response.created({ host: schema.host, port: schema.port }))
 
 await new AsterFlow().controller(route).listen({ port: 3000 })
@@ -87,7 +89,7 @@ import { z } from 'zod'
 
 const result = SchemaValidator.validate(z.object({ id: z.number() }), { id: 'x' })
 console.assert(!result.success && result.issues[0]?.path[0] === 'id')
-console.assert(SchemaValidator.kind(z.string()) === 'zod3')
+console.assert(SchemaValidator.kind(z.string()) === 'zod')
 ```
 
 `AnySchema` and `InferSchema<S>` are the matching types.

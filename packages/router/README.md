@@ -17,17 +17,17 @@
 Install it next to `asterflow`, with the schema library you use:
 
 ```bash
-bun add asterflow@next @asterflow/router@next zod   # or kfg instead of zod
+bun add asterflow@next @asterflow/router@next zod   # or any Standard Schema library
 ```
 
-`zod` (3.25 or later, and 4) and `kfg` (1.8 or later) are optional peer dependencies. Nothing is loaded for a route without a schema.
+The router depends on no schema library: it validates through [Standard Schema](https://standardschema.dev).
 
 ### ✨ Features
 
 - **`Method`** - `new Method({ path: '/users' }).type('post').use(...).schema(...).handler(...)`. Without `.type()` the verb is `GET`; `.type()` takes one verb or an array. The same in one object: `new Method({ path: '/users', type: 'post', use: auth, schema, handler })`.
 - **`Router`** - a group: `new Router({ path: '/users', use: [...] })`. `group.path('/me')` and `group.type('get')` start a route that already has the prefix and the middlewares of the group.
 - **`Middleware`** - `onRun` calls `next(params)` to continue (the parameters join the handler arguments) or returns an `AsterResponse` to stop. It also receives the `context` left by the previous middlewares.
-- **Schema validation** - zod 3, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`) or the `c` builder of [kfg](https://www.npmjs.com/package/kfg). The inferred type is the handler's `schema`.
+- **Schema validation** - any Standard Schema: zod 3.24+, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`), valibot, arktype, or the `c` builder of [kfg](https://www.npmjs.com/package/kfg) through `@asterflow/kfg`. The inferred type is the handler's `schema`.
 - **Route groups in paths** - a segment in parentheses (`(protected)`) is organizational only and never reaches the URL.
 
 ## ❓ How to Use
@@ -111,8 +111,11 @@ Calling a step and ignoring its result does nothing. A `Router` is the exception
 
 ### Schemas with kfg
 
+`c` schemas are not Standard Schemas: wrap them with `kfg()` of [`@asterflow/kfg`](../../plugins/kfg/README.md).
+
 ```ts
 import { Method } from '@asterflow/router'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 
 // The literals of an enum are only inferred when it is declared on its own, with `as const`.
@@ -120,13 +123,13 @@ const role = c.enum(['user', 'admin'] as const)
 
 export default new Method({ path: '/accounts' })
   .type('post')
-  .schema(c.object({ email: c.email(), age: c.optional(c.number()), role }))
+  .schema(kfg(c.object({ email: c.email(), age: c.optional(c.number()), role })))
   .handler(({ schema, response }) => response.created({ email: schema.email, role: schema.role }))
 ```
 
 Differences between the libraries: kfg converts compatible values (`"5"` becomes `5` for `c.number()`) and keeps unknown keys unless the object has `additionalProperties: false`. zod removes unknown keys and converts only with `z.coerce`. Validation is synchronous for all of them: an async refinement or transform throws.
 
-A value that is not one of these schemas is refused by `.schema()` with a `TypeError`. Schemas of `@caeljs/tsh`, accepted in 2.x, are not supported.
+A value that is not a Standard Schema is refused by `.schema()` with a `TypeError`. Schemas of `@caeljs/tsh`, accepted in 2.x, are not supported.
 
 ### Code written for 2.x
 
@@ -141,7 +144,7 @@ A value that is not one of these schemas is refused by `.schema()` with a `TypeE
 | `RouteInspector.addMethod(name, fn)` | Adds a chain method (`.cache()`, `.ws()`) to every route. It refuses the name of an existing method. |
 | `RouteInspector.mount(route, path)` | Gives a path to a route without one (used by `@asterflow/fs`). |
 | `app.routes` (`Routes`) | Route table of an app: `match(method, path)` returns a `Match` with the route and its params, `find(method, path)` returns its `RouteEntry` without the params (the route is `.route`), and `list()` returns every entry. |
-| `SchemaValidator.kind(schema)` / `.validate(schema, value)` | Recognizes and runs a zod or kfg schema. |
+| `SchemaValidator.kind(schema)` / `.validate(schema, value)` | Returns the vendor of a Standard Schema / runs it, with the issues in one shape. |
 | `Method.run(definition, { instance, request, response, plugins })` | Runs a matched route: body, middlewares, schemas and handler. `definition` comes from `RouteInspector.inspect(route)`. It rejects with a `BodyReadError` when the body cannot be read. The app calls it for every matched request; a mixin wraps the `run` method of the app. |
 | `Middleware.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
 
