@@ -10,7 +10,7 @@
 
 </div>
 
-> Reverse-proxies routes to upstream servers. Bodies stream in both directions, headers are rewritten, and timeouts are enforced. Requests go out through `node:http` with keep-alive on Node and through `fetch` on Bun.
+> Reverse-proxies routes to upstream servers. Bodies stream in both directions, headers are rewritten, and timeouts are enforced. Requests go out through [`undici`](https://github.com/nodejs/undici) (`undici.request`, keep-alive pool) on Node and through `fetch` on Bun.
 
 ## 📦 Installation
 
@@ -48,7 +48,7 @@ const app = new AsterFlow()
 - **Timeouts and aborts**: `timeout` (default 30s) is how long the upstream may take to answer, counted from the last piece of the body it was given. Time spent waiting for a slow client to upload does not count. Exceeding it answers 504. `proxyTimeout` (total time, including the body) answers 504 before the headers and cuts the stream after them. When the client disconnects, the upstream request is aborted; that is logged at debug level, not as an error.
 - **Standardized errors**: `{ error, code, message }` with `PROXY_BAD_GATEWAY` (502), `PROXY_GATEWAY_TIMEOUT` (504), `PROXY_FORBIDDEN_TARGET` (403), `PROXY_BODY_CONSUMED` (500) or `PAYLOAD_TOO_LARGE` (413).
 - **Body limit**: the app's `maxBodyBytes` (1 MiB by default) also applies to proxied uploads. `maxBodyBytes` on a target, or in `defaults`, replaces it; `Infinity` forwards any size.
-- **Stale connections**: on Node, when the upstream closes an idle keep-alive connection at the moment a request reuses it, an idempotent request without a body (`GET`, `HEAD`, `OPTIONS`, `DELETE`...) is sent once more on a new connection. A `POST`, and any request with a body, is never repeated.
+- **Retries**: on Node, undici's `retry` interceptor sends an idempotent request without a body (`GET`, `HEAD`, `OPTIONS`, `DELETE`...) once more when the connection is reset (`ECONNRESET`, `EPIPE`), on a reused or a new connection. A `POST`, and any request with a body, is never repeated. Response bodies are decoded by undici's `decompress` interceptor, which Node reports once as experimental.
 
 ## ❓ How to Use
 
@@ -114,9 +114,9 @@ The `onResponse` hooks of other plugins do not run for proxied requests. Plugins
 
 | `transport` | Client |
 | --- | --- |
-| `'auto'` (default) | `node:http`/`node:https` with a shared keep-alive agent on Node, `fetch` on Bun |
-| `'node'` | `node:http`/`node:https` everywhere |
-| `'fetch'` | `fetch`. On Node an `https` target that receives another `Host` still uses `node:https`, because `fetch` would check the certificate against that `Host` |
+| `'auto'` (default) | `undici` with a shared keep-alive agent on Node, `fetch` on Bun |
+| `'node'` | `undici` everywhere |
+| `'fetch'` | `fetch`. On Node an `https` target that receives another `Host` still uses `undici`, because `fetch` would check the certificate against that `Host` |
 
 `defaults` applies options to every target:
 

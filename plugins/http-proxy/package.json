@@ -41,7 +41,8 @@
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
-    "@asterflow/router": "workspace:*"
+    "@asterflow/router": "workspace:*",
+    "undici": "^7"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"
