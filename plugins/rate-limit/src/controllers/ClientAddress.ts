@@ -1,99 +1,45 @@
-import { isIP } from 'node:net'
+import parseForwarded from 'forwarded-parse'
+import ipaddr from 'ipaddr.js'
+import proxyAddr from 'proxy-addr'
 import type { ClientAddressOptions } from '../types/clientAddress'
 import type { RateLimitRequest } from '../types/rateLimit'
 
 /**
  * Client address used as the default key.
  *
- * - Proxy header only with `trustProxy`, and **only** the one configured in
- *   `proxyHeader` (`x-forwarded-for` by default, or `forwarded`, RFC 7239). The
- *   other header is ignored: a proxy that only writes XFF passes a client-sent
- *   `Forwarded` through untouched. `true` takes the leftmost entry
- *   (forgeable); a number `n` takes the entry added by the n-th proxy
- *   counting from the right.
- * - Missing header or invalid entry: socket address (`request.getIp()`,
- *   then `raw.socket.remoteAddress`). It is read lazily
- *   by the adapters: on Node it disappears when the client closes the
- *   socket, which is why `RateLimiter` resolves the key before any `await`.
- *
- * Frozen object (not a static-only class): no implicit constructor that never runs.
+ * - With `trustProxy`, only the header in `proxyHeader` is read (`x-forwarded-for` by default,
+ *   or `forwarded`, RFC 7239, parsed by `forwarded-parse`). The hop is chosen by `proxy-addr`:
+ *   `true` trusts every hop (leftmost entry, forgeable), `n` trusts `n` proxies, and a
+ *   subnet list (`'loopback'`, `'10.0.0.0/8'`...) trusts the hops inside it.
+ * - Missing or invalid header: socket address (`request.getIp()`, then `raw.socket.remoteAddress`).
+ *   On Node it disappears when the client closes the socket, which is why `RateLimiter`
+ *   resolves the key before any `await`.
+ * - IPv6 is reduced to `/<ipv6Subnet>` with `ipaddr.js`; mapped IPv4 and NAT64 become the IPv4.
  */
 export const ClientAddress = Object.freeze({
   resolve(request: RateLimitRequest, options: ClientAddressOptions): string | undefined {
     const { trustProxy, ipv6Subnet, proxyHeader = 'x-forwarded-for' } = options
-    if (trustProxy !== false && trustProxy !== 0) {
-      const header = request.getHeaders()[proxyHeader]
-      const forwarded = proxyHeader === 'forwarded'
-        ? ClientAddress.fromForwarded(header, trustProxy)
-        : ClientAddress.fromXForwardedFor(header, trustProxy)
-      const address = ClientAddress.normalize(forwarded, ipv6Subnet)
-      if (address) return address
+    const socket = ClientAddress.fromSocket(request)
+    if (trustProxy === false || trustProxy === 0) return ClientAddress.normalize(socket, ipv6Subnet)
+    const header = request.getHeaders()[proxyHeader]
+    const forwarded = proxyHeader === 'forwarded' ? fors(header) : header?.split(',').map((entry) => strip(entry.trim())).join(',')
+    if (!forwarded || !socket) return ClientAddress.normalize(socket, ipv6Subnet)
+    const trust = trustProxy === true ? () => true : (_address: string, hop: number) => hop < trustProxy
+    try {
+      const chosen = proxyAddr({ headers: { 'x-forwarded-for': forwarded }, connection: { remoteAddress: socket } } as never, trust)
+      return ClientAddress.normalize(chosen, ipv6Subnet) ?? ClientAddress.normalize(socket, ipv6Subnet)
+    } catch {
+      // An invalid entry in the chain: the proxy header cannot be trusted.
+      return ClientAddress.normalize(socket, ipv6Subnet)
     }
-    return ClientAddress.normalize(ClientAddress.fromSocket(request), ipv6Subnet)
   },
 
-  /**
-   * `for=` value chosen in the `Forwarded` header (without quotes, brackets and port).
-   * Tokenized honoring quoted-strings (RFC 7239 §4 / RFC 9110 §5.6.4): a
-   * `,` or `;` inside quotes (e.g. `proto="a,b"`) does not create an extra element, which
-   * would shift the hop count of `trustProxy: n`.
-   */
-  fromForwarded(header: string | undefined, trustProxy: boolean | number): string | undefined {
-    if (!header) return undefined
-    const list: (string | undefined)[] = []
-    let address: string | undefined
-    let name = ''
-    let value = ''
-    let inValue = false
-    let quoted = false
-    const endPair = () => {
-      if (inValue && address === undefined && name.trim().toLowerCase() === 'for') address = stripPort(value.trim())
-      name = ''
-      value = ''
-      inValue = false
-    }
-
-    for (let index = 0; index < header.length; index++) {
-      const char = header[index] as string
-      if (quoted) {
-        // quoted-pair: `\x` becomes `x`.
-        if (char === '\\') value += header[++index] ?? ''
-        else if (char === '"') quoted = false
-        else value += char
-      } else if (inValue && char === '"') quoted = true
-      else if (!inValue && char === '=') inValue = true
-      else if (char === ';' || char === ',') {
-        endPair()
-        if (char === ',') {
-          list.push(address)
-          address = undefined
-        }
-      } else if (inValue) value += char
-      else name += char
-    }
-    endPair()
-    list.push(address)
-    return pick(list, trustProxy)
-  },
-
-  /** Entry chosen in `X-Forwarded-For` (without the port). */
-  fromXForwardedFor(header: string | undefined, trustProxy: boolean | number): string | undefined {
-    if (!header) return undefined
-    return pick(header.split(',').map((entry) => stripPort(entry.trim())), trustProxy)
-  },
-
-  /**
-   * Socket address: the adapter `request.getIp()` (includes Bun, via
-   * `server.requestIP`), otherwise the raw runtime object.
-   */
+  /** Socket address: the adapter `request.getIp()` (Bun included), otherwise the raw runtime object. */
   fromSocket(request: RateLimitRequest): string | undefined {
     return request.getIp() || ClientAddress.fromRaw(request.raw)
   },
 
-  /**
-   * Has the client already closed the connection? (`destroyed` of the raw object or of the socket,
-   * Node). At that point `socket.remoteAddress` is already `undefined`.
-   */
+  /** Has the client already closed the connection? At that point `socket.remoteAddress` is `undefined` (Node). */
   isClosed(raw: unknown): boolean {
     if (typeof raw !== 'object' || raw === null) return false
     const { destroyed, socket } = raw as { destroyed?: unknown, socket?: { destroyed?: unknown } }
@@ -108,80 +54,38 @@ export const ClientAddress = Object.freeze({
   },
 
   /**
-   * Validates and canonicalizes: `::ffff:a.b.c.d` (mapped IPv4) and `64:ff9b::a.b.c.d`
-   * (NAT64, RFC 6052 well-known prefix) become the embedded IPv4, the zone
-   * (`%eth0`) is removed and IPv6 is reduced to the `/<ipv6Subnet>` prefix (`false`
-   * keeps the whole address). Returns `undefined` for values that are not IPs.
+   * Validates and canonicalizes with `ipaddr.js`: mapped IPv4 and NAT64 (`64:ff9b::/96`) become the
+   * IPv4, the zone is removed and IPv6 is reduced to `/<ipv6Subnet>` (`false` keeps the address).
+   * `undefined` for values that are not IPs.
    */
   normalize(ip: string | undefined, ipv6Subnet: number | false): string | undefined {
-    if (!ip) return undefined
-    const address = ip.split('%')[0] as string
-    const version = isIP(address)
-    if (version === 4) return address
-    if (version !== 6) return undefined
-
-    const groups = expand(address)
-    // Mapped IPv4 (::ffff:0:0/96) or NAT64 (64:ff9b::/96): one IPv4 client per key, not a /56 per gateway.
-    const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff
-    const nat64 = groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((group) => group === 0)
-    if (mapped || nat64) {
-      return `${groups[6]! >> 8}.${groups[6]! & 0xff}.${groups[7]! >> 8}.${groups[7]! & 0xff}`
-    }
-    if (ipv6Subnet === false) return compress(groups)
-
-    const masked = groups.map((group, index) => {
-      const bits = Math.min(16, Math.max(0, ipv6Subnet - index * 16))
-      return group & ((0xffff << (16 - bits)) & 0xffff)
-    })
-    return `${compress(masked)}/${ipv6Subnet}`
+    const address = ip?.split('%')[0]
+    if (!address || !ipaddr.isValid(address)) return undefined
+    const parsed = ipaddr.process(address)
+    if (parsed.kind() === 'ipv4') return ipaddr.IPv4.isValidFourPartDecimal(address) || address.includes(':') ? parsed.toString() : undefined
+    const v6 = parsed as ipaddr.IPv6
+    if (v6.match(NAT64)) return ipaddr.fromByteArray(v6.toByteArray().slice(12)).toString()
+    if (ipv6Subnet === false) return v6.toRFC5952String()
+    return `${ipaddr.IPv6.networkAddressFromCIDR(`${v6.toString()}/${ipv6Subnet}`).toRFC5952String()}/${ipv6Subnet}`
   }
 })
 
-// Internal helpers (not exported).
-/** `true` takes the first entry; `n` takes `list[len - n]` (or the first if the list is shorter). */
-function pick(list: (string | undefined)[], trustProxy: boolean | number): string | undefined {
-  const index = trustProxy === true ? 0 : Math.max(0, list.length - Number(trustProxy))
-  return list[index]
+/** RFC 6052 well-known NAT64 prefix. */
+const NAT64: [ipaddr.IPv6, number] = [ipaddr.IPv6.parse('64:ff9b::'), 96]
+
+/** `for=` values of a `Forwarded` header as an X-Forwarded-For list (ports and brackets removed). */
+function fors(header: string | undefined): string | undefined {
+  if (!header) return undefined
+  try {
+    return parseForwarded(header).map((element) => strip(element.for ?? '')).join(',')
+  } catch {
+    return undefined
+  }
 }
 
-/** `[v6]:port` → `v6`; `v4:port` → `v4`; any other value is returned as is. */
-function stripPort(value: string): string {
-  if (value.startsWith('[')) {
-    const end = value.indexOf(']')
-    return value.slice(1, end === -1 ? undefined : end)
-  }
+/** `[v6]:port` → `v6`; `v4:port` → `v4`. */
+function strip(value: string): string {
+  if (value.startsWith('[')) return value.slice(1, value.indexOf(']') >>> 0)
   const colon = value.indexOf(':')
   return colon !== -1 && colon === value.lastIndexOf(':') ? value.slice(0, colon) : value
-}
-
-/** Valid IPv6 (already checked by `isIP`) → 8 groups of 16 bits. */
-function expand(address: string): number[] {
-  let text = address.toLowerCase()
-  // Embedded IPv4 suffix (`::1.2.3.4`) becomes two hex groups.
-  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text)
-  if (dotted) {
-    const [a, b, c, d] = dotted.slice(1).map(Number) as [number, number, number, number]
-    text = `${text.slice(0, dotted.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
-  }
-  const [head, tail] = text.split('::') as [string, string | undefined]
-  const left = head ? head.split(':') : []
-  const right = tail ? tail.split(':') : []
-  const middle = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill('0')
-  return [...left, ...middle, ...right].map((group) => parseInt(group, 16))
-}
-
-/** 8 groups → RFC 5952 text (lowercase, the longest run of zeros becomes `::`). */
-function compress(groups: number[]): string {
-  let bestStart = -1
-  let bestLength = 1
-  for (let start = 0; start < groups.length;) {
-    if (groups[start] !== 0) { start++; continue }
-    let end = start
-    while (groups[end] === 0) end++
-    if (end - start > bestLength) [bestStart, bestLength] = [start, end - start]
-    start = end
-  }
-  const hex = groups.map((group) => group.toString(16))
-  if (bestStart === -1) return hex.join(':')
-  return `${hex.slice(0, bestStart).join(':')}::${hex.slice(bestStart + bestLength).join(':')}`
 }

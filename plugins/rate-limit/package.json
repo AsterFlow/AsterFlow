@@ -41,12 +41,16 @@
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "@asterflow/router": "workspace:*",
-    "lru-cache": "^11.5.4"
+    "forwarded-parse": "^2.2.0",
+    "ipaddr.js": "^2.5.0",
+    "lru-cache": "^11.5.4",
+    "proxy-addr": "^2.0.8"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"
   },
   "devDependencies": {
+    "@types/proxy-addr": "^2.0.3",
     "asterflow": "workspace:*"
   }
 }

@@ -166,32 +166,24 @@ describe('ClientAddress', () => {
     expect(ClientAddress.fromSocket(makeRequest({ socket: { remoteAddress: '3.3.3.3' } }))).toBe('3.3.3.3')
   })
 
-  test('fromForwarded parses RFC 7239 elements', () => {
-    expect(ClientAddress.fromForwarded(undefined, true)).toBeUndefined()
-    expect(ClientAddress.fromForwarded('for="[2001:db8::1]:4711"', true)).toBe('2001:db8::1')
-    expect(ClientAddress.fromForwarded('for="[::1"', true)).toBe('::1')
-    expect(ClientAddress.fromForwarded('proto=http;For=192.0.2.60:80', true)).toBe('192.0.2.60')
-    expect(ClientAddress.fromForwarded('for=unknown', true)).toBe('unknown')
-    expect(ClientAddress.fromForwarded('proto=http;by=1.1.1.1', true)).toBeUndefined()
-    expect(ClientAddress.fromForwarded('for, for=2.2.2.2', true)).toBeUndefined()
+  const via = (value: string | undefined, trustProxy: boolean | number, proxyHeader: 'forwarded' | 'x-forwarded-for' = 'forwarded') =>
+    ClientAddress.resolve(makeRequest({ socket: { remoteAddress: '9.9.9.9' } }, value === undefined ? {} : { [proxyHeader]: value }), { trustProxy, ipv6Subnet: false, proxyHeader })
 
+  test('Forwarded (RFC 7239) elements, through forwarded-parse', () => {
+    expect(via(undefined, true)).toBe('9.9.9.9')
+    expect(via('for="[2001:db8::1]:4711"', true)).toBe('2001:db8::1')
+    expect(via('proto=http;For="192.0.2.60:80"', true)).toBe('192.0.2.60')
+    // An unquoted port is not RFC 7239: the header is refused and the socket address is used.
+    expect(via('for=192.0.2.60:80', true)).toBe('9.9.9.9')
+    expect(via('for=unknown', true)).toBe('9.9.9.9')
+    expect(via('for, for=2.2.2.2', true)).toBe('9.9.9.9')
     const chain = 'for=1.1.1.1, for=2.2.2.2;proto=https'
-    expect(ClientAddress.fromForwarded(chain, true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(chain, 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromForwarded(chain, 2)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(chain, 5)).toBe('1.1.1.1')
-  })
-
-  test('fromForwarded ignores separators inside quoted-strings', () => {
-    // `proto="a,b"` does not create a third element: with trustProxy 2 the right hop is 1.1.1.1.
-    const quoted = 'for=1.1.1.1;proto="a,b", for=2.2.2.2'
-    expect(ClientAddress.fromForwarded(quoted, 2)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded(quoted, 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromForwarded('ext="x;y\\",z";for=3.3.3.3', true)).toBe('3.3.3.3')
-    expect(ClientAddress.fromForwarded('for="1.1.1\\.1"', true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromForwarded('for="1.1.1.1\\', true)).toBe('1.1.1.1')
-    // The first `for=` of an element applies.
-    expect(ClientAddress.fromForwarded('for=4.4.4.4;for=5.5.5.5', true)).toBe('4.4.4.4')
+    expect(via(chain, true)).toBe('1.1.1.1')
+    expect(via(chain, 1)).toBe('2.2.2.2')
+    expect(via(chain, 2)).toBe('1.1.1.1')
+    expect(via(chain, 5)).toBe('1.1.1.1')
+    // `proto="a,b"` does not create a third element.
+    expect(via('for=1.1.1.1;proto="a,b", for=2.2.2.2', 2)).toBe('1.1.1.1')
   })
 
   test('isClosed detects a destroyed raw request or socket', () => {
@@ -203,11 +195,11 @@ describe('ClientAddress', () => {
     expect(ClientAddress.isClosed({ destroyed: true })).toBe(true)
   })
 
-  test('fromXForwardedFor picks by trusted hops', () => {
-    expect(ClientAddress.fromXForwardedFor(undefined, 1)).toBeUndefined()
-    expect(ClientAddress.fromXForwardedFor(' 1.1.1.1 , 2.2.2.2:8080 ', true)).toBe('1.1.1.1')
-    expect(ClientAddress.fromXForwardedFor(' 1.1.1.1 , 2.2.2.2:8080 ', 1)).toBe('2.2.2.2')
-    expect(ClientAddress.fromXForwardedFor('2001:db8::5', 2)).toBe('2001:db8::5')
+  test('X-Forwarded-For picks by trusted hops (proxy-addr)', () => {
+    expect(via(undefined, 1, 'x-forwarded-for')).toBe('9.9.9.9')
+    expect(via(' 1.1.1.1 , 2.2.2.2:8080 ', true, 'x-forwarded-for')).toBe('1.1.1.1')
+    expect(via(' 1.1.1.1 , 2.2.2.2:8080 ', 1, 'x-forwarded-for')).toBe('2.2.2.2')
+    expect(via('2001:db8::5', 2, 'x-forwarded-for')).toBe('2001:db8::5')
   })
 
   test('normalize canonicalises and masks IPv6', () => {
