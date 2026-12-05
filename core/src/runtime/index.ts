@@ -41,12 +41,9 @@ export interface RuntimeOptions {
 /**
  * Serves one app on the runtime the process runs on (`runtime`). Created by the
  * app; the code of each runtime lives in `./bun` and `./node`.
+ *
+ * @internal Used by first-party plugins (WebSocket upgrades) through `app.adapter`.
  */
-// Merged with the class: the options are its fields, assigned once by the constructor.
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-export interface Adapter extends RuntimeOptions {}
-/** @internal Used by first-party plugins (WebSocket upgrades) through `app.adapter`. */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class Adapter {
   /** Runtime that serves the app. */
   readonly runtime: Runtime = runtime
@@ -56,9 +53,25 @@ export class Adapter {
   closing: Promise<void> | undefined = undefined
   /** Upgrade (WebSocket) handlers. */
   readonly upgrades = new UpgradeRegistry()
+  logger: RuntimeLogger
+  /** Resolves the effective class (with the app's mixins) of `Request`/`AsterResponse`. */
+  readonly classes: ClassResolver
+  /** Given to every request as `request.limits` (shared: replace it, never change it). */
+  limits: RequestLimits
+  /** Answers a request. */
+  onRequest: Hook
+  /** Last step before sending, for every response (errors included). It may replace the response; if it throws, a 500 is sent. */
+  onSend: Hook
+  /** Runs once per request after sending, with the response that was sent and the send error, if any. Its own errors are only logged. */
+  onFinal: RuntimeOptions['onFinal']
 
-  constructor (options: RuntimeOptions) {
-    Object.assign(this, options)
+  constructor ({ logger, classes, limits, onRequest, onSend, onFinal }: RuntimeOptions) {
+    this.logger = logger
+    this.classes = classes
+    this.limits = limits
+    this.onRequest = onRequest
+    this.onSend = onSend
+    this.onFinal = onFinal
   }
 
   /** Native server (`Bun.Server` or `http.Server`) after `listen()`; `undefined` before it and after `close()`. */
@@ -77,7 +90,8 @@ export class Adapter {
 
   /**
    * Registers an upgrade (WebSocket) handler. May be called before or
-   * after `listen()`; returns the function that removes it.
+   * after `listen()`; returns the function that removes it. On Bun it only
+   * runs when `upgrades.set()` gave the socket handlers before `listen()`.
    */
   onUpgrade(handler: UpgradeHandler): () => void {
     return this.upgrades.add(handler)
