@@ -1,10 +1,28 @@
 import type { AsterResponse } from '@asterflow/response'
 import { BearerToken, JWTError, JWTErrorCodes, type JWTErrorCode } from '@asterflow/jwt'
-import { DEFAULT_AUTH_CONFIG } from './authConfig'
-import { AuthErrorCodes } from './authErrorCodes'
 import type { AuthErrorCode, AuthPluginConfig, AuthPublicCode } from '../types/auth'
 import type { AuthStrategy } from './AuthStrategy'
 import type { AuthErrorDetails } from '../types/error'
+
+/** Internal authentication error codes. */
+export const AuthErrorCodes = {
+  TOKEN_MISSING: 'TOKEN_MISSING',
+  TOKEN_INVALID: 'TOKEN_INVALID',
+  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
+  INVALID_REQUEST: 'INVALID_REQUEST',
+  INSUFFICIENT_SCOPE: 'INSUFFICIENT_SCOPE',
+  FORBIDDEN: 'FORBIDDEN',
+  UNAVAILABLE: 'UNAVAILABLE',
+  CONFIG_INVALID: 'CONFIG_INVALID',
+  INTERNAL: 'INTERNAL'
+} as const
+
+/** Default configuration of the authentication plugin. */
+export const DEFAULT_AUTH_CONFIG: AuthPluginConfig & { retryAfter: number } = {
+  realm: 'asterflow',
+  strategies: [],
+  retryAfter: 30
+}
 
 const C = AuthErrorCodes
 

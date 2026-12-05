@@ -1,4 +1,4 @@
-import { AuthErrorCodes } from './authErrorCodes'
+import { AuthErrorCodes } from './AuthError'
 import type { AuthFailureCode } from '../types/auth'
 import { AuthError } from './AuthError'
 import type { AuthFail, AuthOutcome, AuthPass, AuthSkip } from '../types/result'

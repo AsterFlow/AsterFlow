@@ -1,7 +1,7 @@
 import { CookieParser, type CookieSigner } from '@asterflow/cookie'
 import { AuthChallenge } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
-import { AuthErrorCodes } from './authErrorCodes'
+import { AuthErrorCodes } from './AuthError'
 import { AuthError } from './AuthError'
 import type { AuthTokenReader } from '../types/tokenSource'
 

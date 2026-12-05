@@ -20,7 +20,7 @@ import defaultExport, {
   DEFAULT_AUTH_CONFIG,
   type AuthPluginConfig
 } from '../plugins/auth/src/index'
-import { AuthSecret } from '../plugins/auth/src/controllers/AuthSecret'
+import { AuthSecret } from '../plugins/auth/src/controllers/ApiKeyStrategy'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
 const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })

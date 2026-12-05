@@ -1,6 +1,6 @@
 import { BearerToken, JWT, JWTError, JWTScope, type JWTPayload, type JWTPublicCode } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
-import { AuthErrorCodes } from './authErrorCodes'
+import { AuthErrorCodes } from './AuthError'
 import type { AuthChallengeParams, AuthFailureCode } from '../types/auth'
 import { AuthError } from './AuthError'
 import { AuthResult } from './AuthResult'
