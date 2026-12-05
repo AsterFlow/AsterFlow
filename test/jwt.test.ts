@@ -197,13 +197,19 @@ describe('JWKS', () => {
     const a = await issuer('a')
     const server = Bun.serve({
       port: 0,
-      fetch: (request) => new URL(request.url).pathname === '/jwks' ? Response.json({ keys: [a.jwk] }) : new Response('down', { status: 500 })
+      fetch: (request) => {
+        const { pathname } = new URL(request.url)
+        if (pathname === '/jwks') return Response.json({ keys: [a.jwk] })
+        return pathname === '/html' ? new Response('<html>') : new Response('down', { status: 500 })
+      }
     })
     try {
       const jwt = new JWT({ jwks: `http://localhost:${server.port}/jwks` })
       expect((await jwt.verify(await a.signer.sign({ sub: 'r' }))).payload.sub).toBe('r')
       const broken = new JWT({ jwks: `http://localhost:${server.port}/broken` })
       expect(await code(broken.verify(await a.signer.sign({})))).toBe('JWKS_UNAVAILABLE')
+      const invalid = new JWT({ jwks: `http://localhost:${server.port}/html` })
+      expect(await code(invalid.verify(await a.signer.sign({})))).toBe('JWKS_UNAVAILABLE')
     } finally {
       await server.stop(true)
     }

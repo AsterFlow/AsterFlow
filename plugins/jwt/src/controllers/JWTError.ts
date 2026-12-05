@@ -48,15 +48,15 @@ export class JWTError extends Error {
   }
 
   /**
-   * Any error -> `JWTError`. A `jose` error is `TOKEN_EXPIRED`, `JWKS_UNAVAILABLE` (remote set timed
-   * out or invalid) or `TOKEN_INVALID`; any other error gets `fallback`. The original is the `cause`.
+   * Any error -> `JWTError`. A `jose` error is `TOKEN_EXPIRED`, `JWKS_UNAVAILABLE` (`JWKSTimeout`,
+   * `JWKSInvalid`) or `TOKEN_INVALID`; any other error gets `fallback`. The original is the `cause`.
    */
   static from(error: unknown, fallback: JWTErrorCode = 'INTERNAL'): JWTError {
     if (error instanceof JWTError) return error
     if (!(error instanceof errors.JOSEError)) return new JWTError(error instanceof Error && fallback !== 'INTERNAL' ? error.message : 'Unexpected error', fallback, { cause: error })
-    const code = error.code === 'ERR_JWT_EXPIRED'
+    const code = error instanceof errors.JWTExpired
       ? 'TOKEN_EXPIRED'
-      : error.code === 'ERR_JWKS_TIMEOUT' || error.code === 'ERR_JWKS_INVALID' || (error.code === 'ERR_JOSE_GENERIC' && /JSON Web Key Set/.test(error.message)) ? 'JWKS_UNAVAILABLE' : 'TOKEN_INVALID'
+      : error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid ? 'JWKS_UNAVAILABLE' : 'TOKEN_INVALID'
     return new JWTError(error.message, code, { cause: error })
   }
 

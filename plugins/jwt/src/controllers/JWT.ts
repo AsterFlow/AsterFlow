@@ -3,6 +3,7 @@ import {
   createLocalJWKSet,
   createRemoteJWKSet,
   decodeJwt,
+  errors,
   decodeProtectedHeader,
   importJWK,
   importPKCS8,
@@ -171,8 +172,12 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
         return ring.secret
       }
       if (ring.publicKey && (!this.#jwks || header.kid === undefined || header.kid === ring.kid)) return ring.publicKey
-      // A fetch failure (`TypeError`/`AbortError`) of a remote JWKS is an outage.
-      if (this.#jwks) return (async () => this.#jwks!(header, token))().catch((error: unknown) => { throw JWTError.from(error, 'JWKS_UNAVAILABLE') })
+      // An outage: a fetch failure (`TypeError`/`AbortError`), or a non-200 answer, which jose throws as a plain `JOSEError`.
+      if (this.#jwks) {
+        return (async () => this.#jwks!(header, token))().catch((error: unknown) => {
+          throw error instanceof errors.JOSEError && error.code === errors.JOSEError.code ? new JWTError(error.message, 'JWKS_UNAVAILABLE', { cause: error }) : JWTError.from(error, 'JWKS_UNAVAILABLE')
+        })
+      }
       throw new JWTError('No key matches the token', 'TOKEN_INVALID')
     }
   }
