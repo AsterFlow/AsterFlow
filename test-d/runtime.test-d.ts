@@ -16,6 +16,29 @@ describe('runtime chosen by the process', () => {
     expect(app.adapter).type.toBe<Adapter>()
   })
 
+  test('is() narrows runtime and server', () => {
+    const app = new AsterFlow()
+    if (app.is(Runtime.Bun)) {
+      expect(app.runtime).type.toBe<Runtime.Bun>()
+      expect(app.server?.upgrade).type.not.toBe<undefined>()
+      expect(app.server).type.toBeAssignableTo<BunServer<unknown> | undefined>()
+    }
+    if (app.is(Runtime.Node)) {
+      expect(app.server).type.toBeAssignableTo<HttpServer | undefined>()
+      expect(app.server?.address).type.not.toBe<undefined>()
+    }
+  })
+
+  test('upgrades.set() types ws.data', () => {
+    adapter.upgrades.set<{ path: string }>({
+      message(ws, message) {
+        expect(ws.data).type.toBe<{ path: string }>()
+        expect(message).type.toBe<string | Buffer<ArrayBuffer>>()
+        ws.send('x')
+      }
+    })
+  })
+
   test('there is no driver option', () => {
     expect(AsterFlow).type.not.toBeConstructableWith({ driver: {} })
     expect(AsterFlow).type.toBeConstructableWith({ maxBodyBytes: 1 })

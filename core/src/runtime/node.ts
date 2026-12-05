@@ -26,8 +26,10 @@ const IDLE_SWEEP_MS = 50
  */
 export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Promise<ServerHandle> {
   const RequestClass = adapter.classes.get(AsterRequest)
-  // Typed by hand: `@types/node` may not know the option yet.
-  const options = { shouldUpgradeCallback: (raw: IncomingMessage) => adapter.upgrades.size > 0 && !isH2c(raw) } as ServerOptions
+  // Node 24.9+ (older versions ignore it); declared here because older `@types/node` lacks it.
+  const options: ServerOptions & { shouldUpgradeCallback?: (raw: IncomingMessage) => boolean } = {
+    shouldUpgradeCallback: (raw) => adapter.upgrades.size > 0 && !isH2c(raw)
+  }
   const server = createServer(options, (raw, output) => {
     return adapter.dispatch(request(raw, RequestClass, output), (response) => {
       if (adapter.closing) endConnection(output)

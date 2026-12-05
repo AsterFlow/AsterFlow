@@ -169,16 +169,14 @@ describe('upgrade on bun', () => {
     expect(sent.status).toBe(426)
   })
 
-  test('a websocket handler registered after listen() reloads the server', async () => {
+  test('a websocket handler set after listen() throws', async () => {
     const app = makeApp()
     app.adapter.onUpgrade((ctx) => {
       const { raw, server } = ctx as UpgradeContext<Runtime.Bun>
       return server.upgrade(raw, { data: undefined })
     })
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`late:${message}`) } })
-
-    expect(await exchange(wsUrl(app), 'x')).toBe('late:x')
+    expect(() => app.adapter.upgrades.set({ message() {} })).toThrow('before listen()')
   })
 })
 

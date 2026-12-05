@@ -38,24 +38,16 @@ const upgrade = (ctx: UpgradeContext<Runtime>) => {
   return server.upgrade(request, { data: undefined })
 }
 
-describe('bun: clearing the websocket handler while listening warns once', () => {
-  test('through the logger', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ logger })
+describe('bun: websocket handlers are set before listen()', () => {
+  test('set() while listening throws; after close() it works again', async () => {
+    const app = new AsterFlow({ logger: new MemoryLogger() })
     app.adapter.onUpgrade(upgrade)
     app.adapter.upgrades.set({ message() {} })
     await listenBun(app)
+    expect(() => app.adapter.upgrades.set(undefined)).toThrow('before listen()')
+    await app.close()
     app.adapter.upgrades.set(undefined)
-    app.adapter.upgrades.set(undefined)
-    expect(logger.lines.filter((line) => line.startsWith('warn:The Bun websocket handler was removed'))).toHaveLength(1)
-  })
-
-  test('no warning when nothing was active', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ logger })
-    await listenBun(app)
-    app.adapter.upgrades.set(undefined)
-    expect(logger.lines.some((line) => line.includes('was removed'))).toBe(false)
+    expect(app.adapter.upgrades.socket).toBeUndefined()
   })
 })
 

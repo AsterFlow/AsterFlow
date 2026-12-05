@@ -454,7 +454,7 @@ describe('bun upgrade without a websocket handler', () => {
       socket.on('error', reject)
     })
     expect(raw).toStartWith('HTTP/1.1 426')
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(true)
+    expect(logger.lines.some((line) => line.includes('no Bun websocket handler was set'))).toBe(true)
   })
 })
 

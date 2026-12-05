@@ -28,7 +28,11 @@ import type { CloseOptions, ListenOptions, ServerMap } from '../types/runtime'
  * @typeParam Def - Application definition (typed routes, plugin extensions).
  */
 export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlowDef> {
-  /** Serves the app on the runtime of the process; plugins use it for upgrades (`onUpgrade`) and `dispatch`. */
+  /**
+   * Serves the app on the runtime of the process; plugins use it for upgrades (`onUpgrade`) and `dispatch`.
+   *
+   * @internal
+   */
   readonly adapter: Adapter
   /** Route table: registration (`add`), lookup (`find`, `match`) and introspection (`list`). */
   readonly routes!: Def['routes']
@@ -196,9 +200,19 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     return this.adapter.runtime
   }
 
-  /** Native server (`Bun.Server` or `http.Server`, see `runtime`) after `listen()`; `undefined` before it and after `close()`. */
+  /** Native server (`Bun.Server` or `http.Server`, see `runtime`) after `listen()`; `undefined` before it and after `close()`. Narrow it with `is()`. */
   get server(): ServerMap[Runtime] | undefined {
     return this.adapter.server
+  }
+
+  /**
+   * Tells whether the app runs on `runtime`, narrowing `runtime` and `server`:
+   * after `if (app.is(Runtime.Bun))`, `app.server` is a `Bun.Server`.
+   *
+   * @param runtime - Runtime to check.
+   */
+  is<R extends Runtime>(runtime: R): this is { readonly runtime: R, readonly server: ServerMap[R] | undefined } {
+    return this.adapter.runtime === runtime
   }
 
   /**

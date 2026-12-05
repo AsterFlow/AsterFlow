@@ -14,7 +14,7 @@ import defaultExport, { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, helm
 import { offline, standalone } from './helpers/runtime'
 
 // Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
-const driver = standalone('bun')
+const adapter = standalone('bun')
 
 let warn: Mock<Logger['warn']>
 let error: Mock<Logger['error']>
@@ -237,13 +237,13 @@ describe('helmet plugin: exports and registration', () => {
     expect(headers.get('x-content-type-options')).toBeNull()
   })
 
-  test('an app without the plugin, sharing the driver, is untouched', async () => {
+  test('an app without the plugin, sharing the adapter, is untouched', async () => {
     await listen(makeApp())
     const plain = await listen(offline(new AsterFlow(), 'bun').controller(ok) as AnyAsterflow)
     const { headers, response } = await call(plain, '/hello')
     expect(headers.get('x-content-type-options')).toBeNull()
     expect(response.cspNonce).toBeUndefined()
-    expect(driver.classes.get(AsterResponse)).toBe(AsterResponse)
+    expect(adapter.classes.get(AsterResponse)).toBe(AsterResponse)
   })
 
   test('two helmet apps keep their own config', async () => {

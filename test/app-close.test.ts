@@ -138,7 +138,7 @@ describe.each(targets)('app.close() on $name', (target) => {
 })
 
 describe('app.close() semantics', () => {
-  test('before listen(): the hooks still run and the driver close is a no-op', async () => {
+  test('before listen(): the hooks still run and the adapter close is a no-op', async () => {
     const events: string[] = []
     const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(closeRecorder(events))
     await app.close()

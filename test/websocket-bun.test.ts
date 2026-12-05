@@ -226,16 +226,6 @@ describe('websocket on bun', () => {
     await again.closed
   })
 
-  test('close does not clear a Bun handler that another party registered after listen', async () => {
-    const { app } = makeApp()
-    await app.listen({ port: 0, hostname: '127.0.0.1' })
-    const foreign = new BunSocketHandler(new WebSocketUpgrader(app, DEFAULT_CONFIG, new WebSocketHub()))
-    app.adapter.upgrades.set(foreign)
-    await app.close()
-    expect<unknown>(app.adapter.upgrades.socket).toBe(foreign)
-    app.adapter.upgrades.set(undefined)
-  })
-
   test('drain handler and BunTransport mapping', async () => {
     const { app, drained } = makeApp()
     await app.listen({ port: 0, hostname: '127.0.0.1' })

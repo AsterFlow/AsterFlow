@@ -12,7 +12,7 @@ import defaultExport, { CorsPolicy, corsPlugin, type CorsOptions } from '../plug
 import { offline, standalone } from './helpers/runtime'
 
 // Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
-const driver = standalone('bun')
+const adapter = standalone('bun')
 
 let warn: Mock<Logger['warn']>
 let error: Mock<Logger['error']>
@@ -70,7 +70,7 @@ const listen = async (app: App) => {
 
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
 
-/** App driver (per-app copy of the Bun `driver` above, with the mixins). */
+/** App adapter (per-app copy of the Bun `adapter` above, with the mixins). */
 const driverOf = (app: App) => app.adapter as Adapter
 
 /** Request built with the app's effective class (with mixins). */
@@ -145,14 +145,14 @@ describe('cors plugin: exports and registration', () => {
     expect(warn.mock.calls[0]?.[0]).toContain('not anchored')
   })
 
-  test('an app without the plugin, sharing the driver, is untouched', async () => {
+  test('an app without the plugin, sharing the adapter, is untouched', async () => {
     await listen(makeApp())
     const plain = await listen(offline(new AsterFlow(), 'bun').controller(routes()[0]!) as App)
     const { header } = await call(plain, '/hello', { headers: ORIGIN })
     expect(header['Access-Control-Allow-Origin']).toBeUndefined()
     expect(header.Vary).toBeUndefined()
-    expect(driver.classes.get(AsterResponse)).toBe(AsterResponse)
-    expect(Object.getPrototypeOf(driver)).toBe(Adapter.prototype)
+    expect(adapter.classes.get(AsterResponse)).toBe(AsterResponse)
+    expect(Object.getPrototypeOf(adapter)).toBe(Adapter.prototype)
   })
 
   test('dispatch before listen(): the hook is inert', async () => {

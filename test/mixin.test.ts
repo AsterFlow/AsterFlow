@@ -233,7 +233,7 @@ describe('mixins applied per app', async () => {
   const { Method, Routes } = await import('../packages/router/src/index')
   const { multipartPlugin, MultipartParser, MultipartError, ErrorCodes } = await import('../plugins/multipart/src/index')
 
-  const driver = standalone('node')
+  const adapter = standalone('node')
   const makeApp = () => offline(new AsterFlow()).controller(
     new Method({ path: '/hello' }).handler(({ response }) => response.success({ ok: true }))
   )
@@ -267,7 +267,7 @@ describe('mixins applied per app', async () => {
     expect((await call(withMixin))?.body).toEqual({ ok: true, stamped: true })
     expect((await call(plain))?.body).toEqual({ ok: true })
     expect(new AsterResponse().success({ ok: true }).body).toEqual({ ok: true })
-    expect(driver.classes.get(AsterResponse)).toBe(AsterResponse)
+    expect(adapter.classes.get(AsterResponse)).toBe(AsterResponse)
   })
 
   test('core internals are overridable and loggers are upgraded', async () => {

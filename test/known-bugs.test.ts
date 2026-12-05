@@ -213,9 +213,9 @@ for (const runtime of ['node', 'bun'] as const) {
     })
 
     test('limits invalid on an adapter used directly answer 500', async () => {
-      const driver = standalone(runtime, { limits: { maxBodyBytes: '10mb' as never }, logger: new QuietLogger() })
+      const adapter = standalone(runtime, { limits: { maxBodyBytes: '10mb' as never }, logger: new QuietLogger() })
       const request = new AsterRequest({} as never, { getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' } as never)
-      expect(await driver.dispatch(request as never, (response) => response.getStatus())).toBe(500)
+      expect(await adapter.dispatch(request as never, (response) => response.getStatus())).toBe(500)
     })
 
     for (const value of [NaN, '10mb', -1]) {

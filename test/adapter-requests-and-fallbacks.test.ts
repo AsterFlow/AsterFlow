@@ -242,9 +242,9 @@ describe('Adapter fallbacks', () => {
   test('reportStreamError logs aborts in debug and failures in error', () => {
     const logger = new QuietLogger()
     const app = on(new AsterFlow({ logger }), 'node')
-    const driver = app.adapter
-    driver.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: true }))
-    driver.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: false }))
+    const adapter = app.adapter
+    adapter.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: true }))
+    adapter.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: false }))
     expect(logger.lines).toContain('error:Failed to stream the response body')
   })
 

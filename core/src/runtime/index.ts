@@ -42,6 +42,7 @@ export interface AdapterOptions {
  * Serves one app on the runtime the process runs on (`runtime`). Created by the
  * app; the code of each runtime lives in `./bun` and `./node`.
  */
+/** @internal */
 export class Adapter implements AdapterOptions {
   /** Runtime that serves the app. */
   readonly runtime: Runtime = runtime
@@ -77,8 +78,8 @@ export class Adapter implements AdapterOptions {
    *
    * @param options - Port and interface.
    */
-  async listen(options: ListenOptions = {}): Promise<void> {
-    this.handle = await (this.runtime === Runtime.Bun ? serveBun : serveNode)(this, options)
+  async listen({ port = 3000, hostname }: ListenOptions = {}): Promise<void> {
+    this.handle = await (this.runtime === Runtime.Bun ? serveBun : serveNode)(this, { port, hostname })
   }
 
   /**

@@ -19,31 +19,32 @@ await app.close()
 
 | Option | Meaning |
 | --- | --- |
-| `port` | TCP port; `0` picks a free one |
+| `port` | TCP port; `0` picks a free one (default: `3000` on both runtimes) |
 | `hostname` | Interface to bind, such as `'127.0.0.1'` (default: every interface) |
 
 AsterFlow 3 has no Express or Fastify adapter. An application that used one can [move route by route](migration/2.x-to-3.0.md#the-express-and-fastify-adapters-were-removed).
 
 ## Which runtime is serving
 
-`app.runtime` is `'bun'` or `'node'`. After `listen()`, `app.server` is the native server: a `Bun.Server` on Bun, an `http.Server` on Node.js. Check `app.runtime` before using what only one of them has:
+`app.runtime` is `'bun'` or `'node'`. After `listen()`, `app.server` is the native server: a `Bun.Server` on Bun, an `http.Server` on Node.js. `app.is(runtime)` narrows `app.runtime` and `app.server`, so what only one of them has needs no cast:
 
 ```ts
 import { AsterFlow, Runtime } from 'asterflow'
-import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 const app = new AsterFlow()
 await app.listen({ port: 0 })
-const port = app.runtime === Runtime.Bun
-  ? (app.server as Bun.Server<unknown>).port
-  : ((app.server as Server).address() as AddressInfo).port
+let port: number | undefined
+if (app.is(Runtime.Bun)) port = app.server?.port
+if (app.is(Runtime.Node)) port = (app.server?.address() as AddressInfo).port
 console.assert(Number(port) > 0)
 await app.close()
 ```
+
+The types of `app.server` do not need `@types/bun`: without it, the Bun server is typed by the few members AsterFlow uses.
 
 Each application has its own server: two applications in one process do not affect each other. A second `listen()` without `close()` throws.
 
 ## WebSocket
 
-`@asterflow/websocket` works on both runtimes. A plugin that handles upgrades by itself registers a handler with `app.adapter.onUpgrade()`; on Bun it also gives the socket handlers of `Bun.serve` to `app.adapter.upgrades.set()`. See the [websocket README](../plugins/websocket/README.md).
+`@asterflow/websocket` works on both runtimes. A plugin that handles upgrades by itself registers a handler with `app.adapter.onUpgrade()`; on Bun it also gives the socket handlers of `Bun.serve` to `app.adapter.upgrades.set()` before `listen()` (in `beforeInitialize`); calling it while the server runs throws. See the [websocket README](../plugins/websocket/README.md).

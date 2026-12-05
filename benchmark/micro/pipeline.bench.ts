@@ -9,7 +9,7 @@ import { expectStatus } from '../shared/expect-status.ts'
 import { request as createBunRequest } from '../../core/src/runtime/bun.ts'
 
 const app = createBenchApp()
-const driver = app.adapter
+const adapter = app.adapter
 
 /**
  * Dispatches one Web request through the app and serializes the response.
@@ -17,7 +17,7 @@ const driver = app.adapter
  * @param input - Web request.
  * @returns The Web response.
  */
-const dispatch = (input: Request) => driver.dispatch(createBunRequest(input, driver.classes.get(AsterRequest)), (response) => response.toResponse())
+const dispatch = (input: Request) => adapter.dispatch(createBunRequest(input, adapter.classes.get(AsterRequest)), (response) => response.toResponse())
 
 /** Benchmarked requests: name, request factory and the status that proves the intended path runs. */
 const CASES: ReadonlyArray<readonly [name: string, create: () => Request, status: number]> = [

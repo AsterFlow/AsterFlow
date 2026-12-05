@@ -22,13 +22,12 @@ import { IncomingBody } from './IncomingBody'
 /** Options of `Bun.serve`. */
 type ServeOptions = Parameters<typeof Bun.serve<unknown>>[0]
 
-/** How long `close()` waits for `stop(true)` after the grace period. */
-const FORCE_SETTLE_MS = 1000
 /** Default `maxRequestBodySize` of `Bun.serve`. */
 const BUN_MAX_BODY_BYTES = 128 * 1024 * 1024
 
 /**
- * Serves the app with `Bun.serve`.
+ * Serves the app with `Bun.serve`. The socket handlers (`upgrades.set()`) are read
+ * here, so they must be set before `listen()`.
  *
  * @param adapter - Adapter of the app.
  * @param options - Port and interface.
@@ -38,73 +37,43 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
   // Resolved once per `listen()`: mixins are already applied by then.
   const RequestClass = adapter.classes.get(AsterRequest)
   const onStreamError = (err: ResponseStreamError): void => adapter.reportStreamError(err)
-  // Socket handlers Bun has now (a cleared registry does not remove them from a running server).
-  let socket = adapter.upgrades.socket
+  const websocket = adapter.upgrades.socket
 
   const fetch = async (raw: globalThis.Request, server: Server<unknown>): Promise<Response | undefined> => {
     const incoming = request(raw, RequestClass, server)
     // Upgrade accepted: Bun already answered 101 and `fetch` must return `undefined`.
-    // Without socket handlers the upgrade never happens, so the request goes on to routing.
     if (adapter.upgrades.size > 0 && raw.headers.has('upgrade') && await adapter.upgrade({ runtime: Runtime.Bun, request: incoming, raw, server })) {
-      if (socket) return undefined
-      adapter.logger.error('An upgrade handler returned true but no Bun websocket handler is registered (adapter.upgrades.socket); the request was routed normally')
+      if (websocket) return undefined
+      adapter.logger.error('An upgrade handler returned true but no Bun websocket handler was set before listen(); the request was routed normally')
     }
     const sent = await adapter.dispatch(incoming, (response, client) => response.toResponse({ method: raw.method, onStreamError, silentStreamAbort: true }, client))
     return sent ?? new Response(null, { status: 500 })
   }
 
-  // Above it Bun answers an empty 413 by itself, before the limit of the app applies.
+  // Bun answers an empty 413 by itself above this size, before the limit of the app applies.
   const maxRequestBodySize = Math.min(Math.max(adapter.limits.maxBodyBytes ?? 0, BUN_MAX_BODY_BYTES), Number.MAX_SAFE_INTEGER)
   // Cast: Bun types `port`/`hostname` against the unix-socket variant of the options.
-  const options = { ...(port === undefined ? {} : { port }), ...(hostname === undefined ? {} : { hostname }), maxRequestBodySize, fetch } as ServeOptions
-  const server = Bun.serve(socket ? { ...options, websocket: socket } : options)
-
-  // Socket handlers set after `listen()` are installed for new connections.
-  let registered = socket
-  const off = adapter.upgrades.onChange(() => {
-    const next = adapter.upgrades.socket
-    if (next === registered) return
-    registered = next
-    // Bun cannot drop `websocket` on reload: the removal applies on the next `listen()`.
-    if (!next) {
-      if (socket) adapter.logger.warn('The Bun websocket handler was removed while the server is running; Bun keeps the current handler and upgrades still succeed until the next listen()')
-      return
-    }
-    if (next === socket) return
-    try {
-      server.reload({ ...options, websocket: next } as ServeOptions)
-      socket = next
-    } catch (err) {
-      adapter.logger.error('Failed to install the new Bun websocket handler with server.reload(); the previous one stays active', err)
-    }
-  })
+  const server = Bun.serve({ port, hostname, maxRequestBodySize, fetch, ...(websocket ? { websocket } : {}) } as ServeOptions)
+  const unlock = adapter.upgrades.lock()
 
   return {
     server,
     async stop({ force, graceMs = DEFAULT_GRACE_MS }) {
-      off()
-      if (force || graceMs === Infinity) return server.stop(force)
-      // The graceful stop may never resolve (body cancelled by BodyLimit, stuck handler).
-      if (await within(server.stop(false), graceMs)) return
-      // `stop(true)` closes the sockets at once, but its promise still waits for pending handlers.
-      await within(server.stop(true).catch(() => {}), FORCE_SETTLE_MS)
+      unlock()
+      // After the grace period, `stop(true)` drops the sockets; a handler that never settles is not awaited.
+      const deadline = force || graceMs === Infinity ? undefined : setTimeout(() => void server.stop(true).catch(() => {}), Math.max(0, graceMs))
+      try {
+        await Promise.race([server.stop(force), ...(deadline ? [timeout(graceMs + 1000)] : [])])
+      } finally {
+        clearTimeout(deadline)
+      }
     }
   }
 }
 
-/**
- * Waits for `work` at most `ms`.
- *
- * @returns `true` when it settled in time, `false` on timeout; a rejection is thrown.
- */
-async function within(work: Promise<void>, ms: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<false>((resolve) => { timer = setTimeout(resolve, Math.max(0, ms), false) })
-  try {
-    return await Promise.race([work.then(() => true), timeout])
-  } finally {
-    clearTimeout(timer)
-  }
+/** Resolves after `ms`, without holding the process open. */
+function timeout(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref())
 }
 
 /**

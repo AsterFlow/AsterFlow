@@ -7,10 +7,11 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Breaking
 
 - The app picks the runtime by itself: `Bun.serve` under Bun, `node:http` under Node.js. The `driver` option, `adapters.node`, `adapters.bun` and the package `@asterflow/adapter` were removed; the runtime code is part of `asterflow`. Run `bun remove @asterflow/adapter`.
-- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`.
+- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`; `app.is(Runtime.Bun)` narrows both. The types no longer need `@types/bun`.
+- `listen()` without `port` uses `3000` on Node.js too (it picked a free port).
 - `listen()` takes `{ port, hostname }` on both runtimes and returns a promise: the callback, `host` and the other options of `Bun.serve` were removed.
 - `createBunRequest` and `createNodeRequest` were removed from `@asterflow/request`.
-- The Bun websocket handler of `adapter.upgrades` is set with `set(handler)`, cleared with `set(undefined)` and read with `socket`. `setBunWebSocket`, `replaceBunWebSocket`, `clearBunWebSocket` and `bunWebSocket` were removed.
+- The Bun websocket handler of `adapter.upgrades` is set with `set(handler)`, cleared with `set(undefined)` and read with `socket`, before `listen()`: calling `set()` while the server runs throws, the server is no longer reloaded. `setBunWebSocket`, `replaceBunWebSocket`, `clearBunWebSocket` and `bunWebSocket` were removed.
 - `AsterFlowOptions` and `ServerHandle` have no type parameter, and the definition of `AsterFlow<{ ... }>` has no `drive`.
 
 ## 3.0.0-beta.2

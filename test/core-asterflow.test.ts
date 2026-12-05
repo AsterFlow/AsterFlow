@@ -15,7 +15,7 @@ function makeApp() {
   const listenCalls: unknown[][] = []
   const app = new AsterFlow()
   Object.assign(app.adapter, { runtime: Runtime.Node, listen: async (...args: unknown[]) => { listenCalls.push(args) } })
-  return { app, driver: app.adapter, listen: listenCalls }
+  return { app, adapter: app.adapter, listen: listenCalls }
 }
 
 function makeRequest(path = '/hello', body: unknown = {}, method = 'GET'): AsterRequest {
@@ -27,18 +27,26 @@ function makeRequest(path = '/hello', body: unknown = {}, method = 'GET'): Aster
   })
 }
 
+describe('app.is()', () => {
+  test('matches only the runtime of the app', () => {
+    const { app } = makeApp()
+    expect(app.is(Runtime.Node)).toBe(true)
+    expect(app.is(Runtime.Bun)).toBe(false)
+  })
+})
+
 describe('AsterFlow controller and middleware registration', () => {
   test('controller registers a Method route', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/hello' }).handler(({ response }) => response.success({ ok: true })))
 
-    const response = await driver.onRequest!(makeRequest('/hello'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/hello'), new AsterResponse())
     expect(response.getStatus()).toBe(200)
     expect(response.body).toEqual({ ok: true })
   })
 
   test('query template is parsed by url-ast but not indexed by the route tree', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/users/:id.number?fields.string' }).handler(({ response }) => response.success({ ok: true })))
 
     expect(app.routes.find('get', '/users/42')?.path).toBe('/users/:id.number?fields.string')
@@ -47,16 +55,16 @@ describe('AsterFlow controller and middleware registration', () => {
     expect(match?.params).toEqual({ id: 42 })
     expect(match?.url.getSearchParams()).toEqual({ fields: 'name' })
 
-    const response = await driver.onRequest!(makeRequest('/users/42?fields=name'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/users/42?fields=name'), new AsterResponse())
     expect(response.getStatus()).toBe(200)
   })
 
   test('static route with a query template matches its pathname', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/s?page.number=1' }).handler(({ response }) => response.success({ ok: true })))
 
     expect(app.routes.find('get', '/s')).toBeDefined()
-    const response = await driver.onRequest!(makeRequest('/s?page=2'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/s?page=2'), new AsterResponse())
     expect(response.getStatus()).toBe(200)
   })
 
@@ -70,13 +78,13 @@ describe('AsterFlow controller and middleware registration', () => {
   })
 
   test('middleware composes a basePath and expands Routers', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     const method = new Method({ path: '/a' }).handler(({ response }) => response.success({ ok: true }))
     const nested = new Method({ path: '/nested/b' }).handler(({ response }: { response: AsterResponse }) => response.success({ ok: true }))
     app.group({ basePath: '/v1', controllers: [method, nested] })
 
-    expect((await driver.onRequest!(makeRequest('/v1/a'), new AsterResponse())).getStatus()).toBe(200)
-    expect((await driver.onRequest!(makeRequest('/v1/nested/b'), new AsterResponse())).getStatus()).toBe(200)
+    expect((await adapter.onRequest!(makeRequest('/v1/a'), new AsterResponse())).getStatus()).toBe(200)
+    expect((await adapter.onRequest!(makeRequest('/v1/nested/b'), new AsterResponse())).getStatus()).toBe(200)
   })
 
   test('routes without a path are ignored and warned', async () => {
@@ -89,24 +97,24 @@ describe('AsterFlow controller and middleware registration', () => {
 
 describe('AsterFlow request handling', () => {
   test('returns 404 for an unknown route', async () => {
-    const { driver } = makeApp()
-    const response = await driver.onRequest!(makeRequest('/missing'), new AsterResponse())
+    const { adapter } = makeApp()
+    const response = await adapter.onRequest!(makeRequest('/missing'), new AsterResponse())
     expect(response.getStatus()).toBe(404)
     expect(response.body).toEqual(expect.objectContaining({ code: 'ROUTE_NOT_FOUND' }))
   })
 
   test('parses dynamic params before running the handler', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/users/:id' }).handler(({ url, response }) =>
       response.success({ id: url.getParams().id })
     ))
 
-    const response = await driver.onRequest!(makeRequest('/users/42'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/users/42'), new AsterResponse())
     expect(response.body).toEqual({ id: '42' })
   })
 
   test('runs middleware and merges its context into the handler args', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     const auth = new Middleware<Responders, 'auth', { user: string }>({
       name: 'auth',
       onRun({ next }) {
@@ -118,12 +126,12 @@ describe('AsterFlow request handling', () => {
       use: [auth]
     }).handler(({ user, response }: { user: string, response: AsterResponse }) => response.success({ user })))
 
-    const response = await driver.onRequest!(makeRequest('/me'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/me'), new AsterResponse())
     expect(response.body).toEqual({ user: 'me' })
   })
 
   test('short-circuits when middleware returns a response', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     const auth = new Middleware<Responders, 'auth', Record<string, never>>({
       name: 'auth',
       onRun({ response }) {
@@ -135,27 +143,27 @@ describe('AsterFlow request handling', () => {
       use: [auth]
     }).handler(({ response }: { response: AsterResponse }) => response.success({ ok: true })))
 
-    const response = await driver.onRequest!(makeRequest('/deny'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/deny'), new AsterResponse())
     expect(response.getStatus()).toBe(401)
   })
 
   test('validates schema and sends the parsed data', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     const schema = z.object({ name: z.string() })
     app.controller(new Method({
       path: '/schema',
       schema
     }).handler(({ schema: body, response }: { schema: { name: string }, response: AsterResponse }) => response.success(body)))
 
-    const ok = await driver.onRequest!(makeRequest('/schema', { name: 'Aster' }), new AsterResponse())
+    const ok = await adapter.onRequest!(makeRequest('/schema', { name: 'Aster' }), new AsterResponse())
     expect(ok.getStatus()).toBe(200)
 
-    const bad = await driver.onRequest!(makeRequest('/schema', {}), new AsterResponse())
+    const bad = await adapter.onRequest!(makeRequest('/schema', {}), new AsterResponse())
     expect(bad.getStatus()).toBe(422)
   })
 
   test('maps thrown ErrorLog to 400 and other errors to 500', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/bad' }).handler(() => {
       throw new ErrorLog('AST', 'bad ast', 0, 1)
     }))
@@ -163,71 +171,71 @@ describe('AsterFlow request handling', () => {
       throw new Error('boom')
     }))
 
-    expect((await driver.onRequest!(makeRequest('/bad'), new AsterResponse())).getStatus()).toBe(400)
-    expect((await driver.onRequest!(makeRequest('/boom'), new AsterResponse())).getStatus()).toBe(500)
+    expect((await adapter.onRequest!(makeRequest('/bad'), new AsterResponse())).getStatus()).toBe(400)
+    expect((await adapter.onRequest!(makeRequest('/boom'), new AsterResponse())).getStatus()).toBe(500)
   })
 })
 
 describe('AsterFlow body precedence', () => {
   test('a body published by a plugin wins over request.getBody()', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/echo' }).handler(({ schema, response }) => response.success({ body: schema })))
     const request = makeRequest('/echo', { from: 'adapter' }).extend({ body: { from: 'plugin' } })
 
-    const response = await driver.onRequest!(request, new AsterResponse())
+    const response = await adapter.onRequest!(request, new AsterResponse())
     expect(response.body).toEqual({ body: { from: 'plugin' } })
   })
 
   test('hooks receive the plugin context', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     let seen: unknown
     app.use(Plugin.create({ name: 'ctx' }).config({ flag: true }).on('onRequest', ({ context }) => {
       seen = context.flag
     }))
 
-    await driver.onRequest!(makeRequest('/missing'), new AsterResponse())
+    await adapter.onRequest!(makeRequest('/missing'), new AsterResponse())
     expect(seen).toBe(true)
   })
 })
 
 describe('AsterFlow schema output', () => {
   test('the handler receives the zod-parsed value (transforms applied)', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/zod', type: ['post'], schema: z.object({ email: z.string().trim().toLowerCase() }) })
       .handler(({ schema, response }) => response.success({ email: schema.email })))
 
-    const response = await driver.onRequest!(makeRequest('/zod', { email: '  A@B.COM ' }, 'POST'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/zod', { email: '  A@B.COM ' }, 'POST'), new AsterResponse())
     expect(response.body).toEqual({ email: 'a@b.com' })
   })
 
   test('the handler receives the parsed value of a kfg schema', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     app.controller(new Method({ path: '/kfg', type: ['post'], schema: c.object({ name: c.string() }) })
       .handler(({ schema, response }) => response.success({ name: schema.name })))
 
-    const ok = await driver.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())
+    const ok = await adapter.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())
     expect(ok.body).toEqual({ name: 'Aster' })
-    const failed = await driver.onRequest!(makeRequest('/kfg', {}, 'POST'), new AsterResponse())
+    const failed = await adapter.onRequest!(makeRequest('/kfg', {}, 'POST'), new AsterResponse())
     expect(failed.getStatus()).toBe(422)
     expect(failed.body).toMatchObject({ code: 'VALIDATION_FAILED', details: { issues: [{ path: ['name'] }] } })
   })
 
   test('response hooks of a matched route receive the plugin context', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     let seen: unknown
     app.use(Plugin.create({ name: 'ctx' }).config({ flag: 'on' }).on('onResponse', ({ context, router }) => {
       seen = [context.flag, router?.path]
     }))
     app.controller(new Method({ path: '/hit' }).handler(({ response }) => response.success({ ok: true })))
 
-    await driver.onRequest!(makeRequest('/hit'), new AsterResponse())
+    await adapter.onRequest!(makeRequest('/hit'), new AsterResponse())
     expect(seen).toEqual(['on', '/hit'])
   })
 })
 
 describe('AsterFlow plugins and listen', () => {
   test('use registers extension and hooks', async () => {
-    const { app, driver } = makeApp()
+    const { app, adapter } = makeApp()
     const plugin = Plugin.create({ name: 'security' })
       .decorate('version', '1')
       .extends(() => ({ hello: () => 'world' }))
@@ -235,7 +243,7 @@ describe('AsterFlow plugins and listen', () => {
 
     app.use(plugin)
 
-    const response = await driver.onRequest!(makeRequest('/'), new AsterResponse())
+    const response = await adapter.onRequest!(makeRequest('/'), new AsterResponse())
     expect(response.getStatus()).toBe(401)
   })
 

@@ -96,10 +96,10 @@ describe('Adapter.dispatch gives the app limits to the request', () => {
   const fakeRequest = () => ({ getMethod: () => 'GET', limits: undefined }) as Record<string, unknown>
 
   test('keeps the values already on the request and merges the others', async () => {
-    const driver = standalone('node', { limits: { drainCap: 0, drainTimeoutMs: 10, trustProxy: false } })
+    const adapter = standalone('node', { limits: { drainCap: 0, drainTimeoutMs: 10, trustProxy: false } })
     const request = fakeRequest()
     request.limits = { drainCap: 7 }
-    await driver.dispatch(request as never, () => undefined)
+    await adapter.dispatch(request as never, () => undefined)
     expect(request.limits).toEqual({ drainCap: 7, drainTimeoutMs: 10, trustProxy: false, maxBodyBytes: undefined })
 
     const untouched = fakeRequest()
@@ -127,11 +127,11 @@ describe('limits of one app', () => {
   })
 
   test('are shared by reference and frozen', async () => {
-    const { adapter: driver } = new AsterFlow({ trustProxy: true })
+    const { adapter } = new AsterFlow({ trustProxy: true })
     const request = createBunRequest(body('/'))
-    await driver.dispatch(request, () => undefined)
-    expect(request.limits).toBe(driver.limits)
-    expect(Object.isFrozen(driver.limits)).toBe(true)
+    await adapter.dispatch(request, () => undefined)
+    expect(request.limits).toBe(adapter.limits)
+    expect(Object.isFrozen(adapter.limits)).toBe(true)
   })
 })
 

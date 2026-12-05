@@ -1,18 +1,17 @@
-import type { WebSocketHandler } from 'bun'
-import type { UpgradeContext, UpgradeHandler } from '../types/runtime'
+import type { BunSocket, BunSocketOf, UpgradeContext, UpgradeHandler } from '../types/runtime'
 
 /**
  * Upgrade (WebSocket) handlers of an app, stored in `app.adapter.upgrades`.
  *
  * Node consults it on the `'upgrade'` event (attached only when a handler exists),
  * Bun in its `fetch`. On Bun the socket handlers (`open`/`message`/...) are given
- * to `set()`: before `listen()` they go into `Bun.serve({ websocket })`, later
- * they are installed with `server.reload()` (new connections only).
+ * to `set()` before `listen()`, which passes them to `Bun.serve({ websocket })`.
  */
 export class UpgradeRegistry {
   readonly #handlers = new Set<UpgradeHandler>()
   readonly #listeners = new Set<() => void>()
-  #socket: WebSocketHandler<unknown> | undefined = undefined
+  #socket: BunSocket | undefined = undefined
+  #locked = false
 
   /** Number of registered handlers. */
   get size(): number {
@@ -20,21 +19,21 @@ export class UpgradeRegistry {
   }
 
   /** Socket handlers of `Bun.serve` given to `set()`. */
-  get socket(): WebSocketHandler<unknown> | undefined {
+  get socket(): BunSocket | undefined {
     return this.#socket
   }
 
   /**
    * Sets (or, with `undefined`, clears) the socket handlers of `Bun.serve`; ignored on Node.
-   * Clearing them while the server runs applies on the next `listen()`: Bun cannot drop them on reload.
    *
    * @typeParam Data - `ws.data`: what the upgrade handler passed to `server.upgrade(raw, { data })`.
    * @param handler - Socket handlers, or `undefined`.
+   * @throws While Bun serves the app: set them before `listen()`.
    */
-  set<Data>(handler: WebSocketHandler<Data> | undefined): void {
+  set<Data>(handler: BunSocketOf<Data> | undefined): void {
     if (this.#socket === handler) return
-    this.#socket = handler as WebSocketHandler<unknown> | undefined
-    this.#notify()
+    if (this.#locked) throw new Error('Bun websocket handlers must be set before listen()')
+    this.#socket = handler as BunSocket | undefined
   }
 
   /** Registers a handler; returns the function that removes it. */
@@ -54,10 +53,21 @@ export class UpgradeRegistry {
     return false
   }
 
-  /** Notifies when handlers or the socket change; returns the function that stops it. */
+  /** Notifies when handlers change; returns the function that stops it. */
   onChange(listener: () => void): () => void {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
+  }
+
+  /**
+   * Freezes the socket handlers while Bun serves the app.
+   *
+   * @internal
+   * @returns The function that unfreezes them.
+   */
+  lock(): () => void {
+    this.#locked = true
+    return () => { this.#locked = false }
   }
 
   #notify(): void {

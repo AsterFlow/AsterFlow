@@ -103,10 +103,10 @@ describe('HEAD responses carry no body on any transport', () => {
     expect(calls[1]).toEqual([])
   })
 
-  for (const [name, driver] of [['bun', 'bun'], ['node', 'node']] as const) {
+  for (const [name, runtime] of [['bun', 'bun'], ['node', 'node']] as const) {
     test(`${name}: dispatch marks HEAD after onSend (hooks still see the body), also on the 500 path`, async () => {
       const seen: unknown[] = []
-      const app = on(new AsterFlow({ logger: new QuietLogger() }), driver)
+      const app = on(new AsterFlow({ logger: new QuietLogger() }), runtime)
         .use(Plugin.create({ name: 'peek' }).on('onSend', ({ response }) => { seen.push(response.serialize().body) }))
         .controller(new Method({ path: '/r' }).handler(({ response }) => response.success('body')))
         .controller(new Method({ path: '/boom' }).handler(() => { throw new Error('x') }))

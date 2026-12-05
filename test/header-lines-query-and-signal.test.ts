@@ -181,42 +181,29 @@ describe('replaceable Bun websocket handler', () => {
     return server.upgrade(request, { data: undefined })
   }
 
-  test('registry: set/clear notify and are no-ops when unchanged', () => {
+  test('registry: set() does not notify handler listeners', () => {
     const registry = new UpgradeRegistry()
     let calls = 0
     registry.onChange(() => calls++)
-    const first = { message() {} }
-    registry.set(first)
-    registry.set(first)
-    expect(calls).toBe(1)
     registry.set({ message() {} })
-    expect(calls).toBe(2)
     registry.set(undefined)
-    registry.set(undefined)
-    expect(calls).toBe(3)
+    expect(calls).toBe(0)
     expect(registry.socket).toBeUndefined()
   })
 
-  test('replacing while listening reloads (twice in a row) and survives close()/listen()', async () => {
+  test('replaced between close() and listen(), the new handler serves', async () => {
     const app = makeApp('bun')
     app.adapter.onUpgrade(upgrade)
     app.adapter.upgrades.set({ message(ws, message) { ws.send(`one:${message}`) } })
     const base = await listen(app, 'bun')
-    const ws = () => `${base.replace('http', 'ws')}/socket`
-    expect(await exchange(ws(), 'a')).toBe('one:a')
-
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`two:${message}`) } })
-    expect(await exchange(ws(), 'b')).toBe('two:b')
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`three:${message}`) } })
-    expect(await exchange(ws(), 'c')).toBe('three:c')
-    // Removed while the server runs: the current one stays until the next listen().
-    app.adapter.upgrades.set(undefined)
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`four:${message}`) } })
+    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('one:a')
+    expect(() => app.adapter.upgrades.set({ message() {} })).toThrow('before listen()')
 
     await app.close()
     apps.splice(0)
+    app.adapter.upgrades.set({ message(ws, message) { ws.send(`two:${message}`) } })
     const again = await listen(app, 'bun')
-    expect(await exchange(`${again.replace('http', 'ws')}/socket`, 'd')).toBe('four:d')
+    expect(await exchange(`${again.replace('http', 'ws')}/socket`, 'b')).toBe('two:b')
   })
 
   test('cleared before listen(): Bun.serve gets no websocket', async () => {
@@ -228,7 +215,7 @@ describe('replaceable Bun websocket handler', () => {
     const base = await listen(app, 'bun')
     const res = await fetch(`${base}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
     expect(res.status).toBe(426)
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(true)
+    expect(logger.lines.some((line) => line.includes('no Bun websocket handler was set'))).toBe(true)
   })
 
 })

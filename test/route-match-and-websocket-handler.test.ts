@@ -68,7 +68,7 @@ const upgrade = (ctx: UpgradeContext<Runtime>) => {
 }
 
 describe('bun websocket: the handler Bun actually uses', () => {
-  test('clearing the websocket handler while listening keeps upgrading without routing the request again', async () => {
+  test('set() while listening throws and the handler given before listen() keeps serving', async () => {
     const logger = new MemoryLogger()
     let routed = 0
     const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => {
@@ -78,41 +78,9 @@ describe('bun websocket: the handler Bun actually uses', () => {
     app.adapter.onUpgrade(upgrade)
     app.adapter.upgrades.set({ message(ws, message) { ws.send(`kept:${message}`) } })
     const base = await listen(app, 'bun')
-    app.adapter.upgrades.set(undefined)
+    expect(() => app.adapter.upgrades.set(undefined)).toThrow('before listen()')
     expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('kept:a')
     expect(routed).toBe(0)
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(false)
-  })
-
-  test('clear, set, clear in one listen() cycle warns on each removal', async () => {
-    const logger = new MemoryLogger()
-    const app = makeApp('bun', logger)
-    app.adapter.onUpgrade(upgrade)
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`one:${message}`) } })
-    const base = await listen(app, 'bun')
-    const removals = () => logger.lines.filter((line) => line.includes('was removed while the server is running')).length
-    app.adapter.upgrades.set(undefined)
-    expect(removals()).toBe(1)
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`two:${message}`) } })
-    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('two:a')
-    app.adapter.upgrades.set(undefined)
-    expect(removals()).toBe(2)
-  })
-
-  test('a failing server.reload() is logged and keeps the previous handler', async () => {
-    const logger = new MemoryLogger()
-    const app = makeApp('bun', logger)
-    app.adapter.onUpgrade(upgrade)
-    app.adapter.upgrades.set({ message(ws, message) { ws.send(`one:${message}`) } })
-    const base = await listen(app, 'bun')
-    const server = app.adapter.server as unknown as { reload: unknown }
-    const original = server.reload
-    server.reload = () => { throw new Error('reload refused') }
-    expect(() => app.adapter.upgrades.set({ message(ws, message) { ws.send(`two:${message}`) } })).not.toThrow()
-    expect(logger.lines.some((line) => line.startsWith('error:Failed to install the new Bun websocket handler'))).toBe(true)
-
-    server.reload = original
-    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'b')).toBe('one:b')
   })
 })
 
