@@ -4,8 +4,8 @@ import type { CsrfErrorCode, CsrfFailure, CsrfFailureCode } from '../types/csrf'
 export class CsrfError extends Error {
   override readonly name = 'CsrfError'
 
-  constructor(message: string, readonly code: CsrfErrorCode) {
-    super(message)
+  constructor(message: string, readonly code: CsrfErrorCode, options?: ErrorOptions) {
+    super(message, options)
   }
 }
 

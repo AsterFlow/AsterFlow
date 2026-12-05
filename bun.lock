@@ -168,6 +168,7 @@
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "cookie": "^2.0.2",
       },
       "devDependencies": {
         "asterflow": "workspace:*",
@@ -239,6 +240,7 @@
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "cookie": "^2.0.2",
       },
       "devDependencies": {
         "asterflow": "workspace:*",
@@ -303,6 +305,7 @@
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "cookie": "^2.0.2",
         "jose": "^6.2.19",
       },
       "devDependencies": {
@@ -376,6 +379,7 @@
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
+        "cookie": "^2.0.2",
         "lru-cache": "^11.5.4",
       },
       "devDependencies": {

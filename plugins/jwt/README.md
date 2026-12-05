@@ -236,7 +236,7 @@ Options of `jwtError.toResponse(response, options)`:
 
 ## 🔗 Related Packages
 
-- [@asterflow/cookie](https://www.npmjs.com/package/@asterflow/cookie) - `CookieParser` reads the token cookie
+- [cookie](https://www.npmjs.com/package/cookie) - `parseCookie` reads the token cookie
 - [@asterflow/auth](https://www.npmjs.com/package/@asterflow/auth) - several kinds of credentials on top of this package
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - built as a plugin with `Plugin.create()`
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.jwt(...)` to `Method` via declaration merging

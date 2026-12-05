@@ -158,8 +158,6 @@ describe('configuration', () => {
     await expect(listen(makeApp({ secrets: SECRET, trustedOrigins: ['file:///x'] }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, selfOrigin: 'nope' }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
     await expect(listen(makeApp({ secrets: SECRET, maxBodyBytes: -1 }))).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
-    // `__Host-` without Secure violates the prefix (validated by CookieSerializer).
-    await expect(listen(makeApp({ secrets: SECRET, cookie: { name: '__Host-x', secure: false } }))).rejects.toThrow()
   })
 
   test('security warnings at listen(): weak secret, unbound tokens, no __Host- prefix, no selfOrigin', async () => {

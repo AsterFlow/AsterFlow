@@ -1,11 +1,10 @@
 import type { AnyAsterRequest } from '@asterflow/request'
+import { parseCookie } from 'cookie'
 import type { CookieConfig, CookieLocals, UnsignResult } from '../types/cookie'
 import type { ResolvedCookieState } from '../types/cookieState'
 import type { CookieLine } from '../types/cookieStore'
-import { DEFAULT_COOKIE_OPTIONS } from './cookieDefaults'
+import { DEFAULT_COOKIE_OPTIONS, merge } from './cookieDefaults'
 import { CookieError } from './CookieError'
-import { CookieParser } from './CookieParser'
-import { CookieSerializer } from './CookieSerializer'
 import { CookieSigner } from './CookieSigner'
 
 /**
@@ -34,7 +33,7 @@ export class CookieStore {
     }
     const state: ResolvedCookieState = Object.freeze({
       signer: config.secrets === undefined ? undefined : new CookieSigner(config.secrets, config),
-      defaults: Object.freeze(CookieSerializer.mergeOptions(DEFAULT_COOKIE_OPTIONS, config.defaults))
+      defaults: Object.freeze(merge(DEFAULT_COOKIE_OPTIONS, config.defaults))
     })
     for (const prototype of prototypes) CookieStore.#states.set(prototype, state)
     return state
@@ -58,10 +57,13 @@ export class CookieStore {
     return undefined
   }
 
-  /** Raw cookies of `request`, parsed once (frozen result). */
+  /** Raw cookies of `request`, parsed once per request (frozen; `cookie` never yields `undefined` values). */
   static raw(request: AnyAsterRequest): Readonly<Record<string, string>> {
     const locals = CookieStore.#locals(request)
-    locals.raw ??= CookieParser.parse(request.getHeaders().cookie)
+    if (locals.raw) return locals.raw
+    // Raw Node/HTTP2 headers may hand a list: joined with `; `, like Node does.
+    const header = request.getHeaders().cookie as string | string[] | undefined
+    locals.raw = Object.freeze(Object.assign(Object.create(null) as Record<string, string>, parseCookie([header ?? ''].flat().join('; '))))
     return locals.raw
   }
 

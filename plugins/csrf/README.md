@@ -192,7 +192,7 @@ Configuration errors (missing secrets, an invalid cookie name or origin) throw `
 
 ## 🔗 Related Packages
 
-- [@asterflow/cookie](https://www.npmjs.com/package/@asterflow/cookie) - `CookieSigner`, `CookieParser` and `CookieSerializer` are used for the token cookie. Registering `cookiePlugin` is not required.
+- [@asterflow/cookie](https://www.npmjs.com/package/@asterflow/cookie) - `CookieSigner` signs the token cookie, which is read and written with [`cookie`](https://github.com/jshttp/cookie). Registering `cookiePlugin` is not required.
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - built with `Plugin.create()` and mixins
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - adds `.csrf(...)` to `Method` via declaration merging
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - rejections use the standard error body (`HttpErrorBody`)

@@ -1,4 +1,5 @@
-import { CookieSerializer, CookieSigner, type CookieOptions } from '@asterflow/cookie'
+import { CookieSigner, type CookieOptions } from '@asterflow/cookie'
+import { stringifySetCookie } from 'cookie'
 import type { CsrfDefaults } from '../types/csrf'
 import type { CsrfConfig, CsrfRouteOptions } from '../types/csrf'
 import { CsrfError } from './CsrfError'
@@ -50,7 +51,6 @@ export class CsrfSettings {
     const cookie = merged.cookie ?? {}
     const secure = cookie.secure ?? true
     const cookieName = cookie.name ?? (secure ? '__Host-csrf' : 'csrf')
-    if (!CookieSerializer.NAME.test(cookieName)) throw new CsrfError(`Invalid csrf cookie name: ${JSON.stringify(cookieName)}`, 'INVALID_CONFIG')
     const cookieOptions: CookieOptions = Object.freeze({
       path: cookie.path ?? '/',
       sameSite: cookie.sameSite ?? 'lax',
@@ -58,8 +58,12 @@ export class CsrfSettings {
       httpOnly: cookie.httpOnly ?? true,
       maxAge: cookie.maxAge
     })
-    // Validates prefixes (`__Host-` requires Secure + Path=/) and attributes already on `listen()`.
-    CookieSerializer.serialize(cookieName, 'x', cookieOptions)
+    // Fails on `listen()` for an invalid name or attribute, not on the first request.
+    try {
+      stringifySetCookie({ ...cookieOptions, name: cookieName, value: 'x' })
+    } catch (cause) {
+      throw new CsrfError(`Invalid csrf cookie: ${(cause as Error).message}`, 'INVALID_CONFIG', { cause })
+    }
 
     const bindsToSession = hasSession && merged.allowUnboundTokens !== true
     const sessionId = merged.sessionId ?? (bindsToSession ? CsrfSession.id : NO_SESSION_ID)

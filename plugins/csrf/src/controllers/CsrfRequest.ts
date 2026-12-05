@@ -1,5 +1,5 @@
-import { CookieSerializer } from '@asterflow/cookie'
 import { Mixin } from '@asterflow/plugin'
+import { stringifySetCookie } from 'cookie'
 import { AsterRequest, type AnyAsterRequest } from '@asterflow/request'
 import { CsrfError } from './CsrfError'
 import { CsrfGuard } from './CsrfGuard'
@@ -72,7 +72,7 @@ export class CsrfRequest extends Mixin.of(AsterRequest) {
     const response = request.locals.csrfResponse
     if (!response) throw new CsrfError('csrfToken() needs the response of the current request', 'STATE_MISSING')
     const token = CsrfTokens.sign(settings.signer, settings.cookieName, sessionId, settings.tokenBytes)
-    CsrfStore.setCookie(response, CookieSerializer.serialize(settings.cookieName, token, settings.cookieOptions))
+    CsrfStore.setCookie(response, stringifySetCookie({ ...settings.cookieOptions, name: settings.cookieName, value: token }))
     request.locals.csrfToken = { token, sessionId, pinned }
     return token
   }

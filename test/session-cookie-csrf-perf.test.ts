@@ -1,32 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import * as crypto from 'node:crypto'
-import { CookieParser, CookieSigner } from '../plugins/cookie/src/index'
+import { CookieSigner } from '../plugins/cookie/src/index'
 import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
 import { MemoryStore } from '../plugins/session/src/index'
 import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
 import type { AnyAsterRequest } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
-
-describe('CookieParser memoization', () => {
-  test('returns the same frozen object for the same header (string or list)', () => {
-    const first = CookieParser.parse('memo=1; other=2')
-    expect(CookieParser.parse('memo=1; other=2')).toBe(first)
-    expect(CookieParser.parse(['memo=1', 'other=2'])).toBe(first)
-    expect(Object.isFrozen(first)).toBe(true)
-    expect(CookieParser.parse('')).toBe(CookieParser.parse(undefined))
-  })
-
-  test('evicts the oldest entry when full and does not cache oversized headers', () => {
-    const first = CookieParser.parse('evict=first')
-    for (let i = 0; i < CookieParser.CACHE_SIZE; i++) CookieParser.parse(`fill=${i}`)
-    const again = CookieParser.parse('evict=first')
-    expect(again).not.toBe(first)
-    expect(again).toEqual(first)
-    const big = `big=${'x'.repeat(CookieParser.CACHE_MAX_LENGTH)}`
-    expect(CookieParser.parse(big)).not.toBe(CookieParser.parse(big))
-    expect(CookieParser.parse(big).big).toHaveLength(CookieParser.CACHE_MAX_LENGTH)
-  })
-})
 
 describe('CsrfTokens bind cache', () => {
   test('hashes a session once and evicts when full', () => {

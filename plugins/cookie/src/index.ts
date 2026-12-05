@@ -11,8 +11,6 @@ import type { CookieConfig } from './types/cookie'
 
 export { DEFAULT_COOKIE_OPTIONS } from './controllers/cookieDefaults'
 export { CookieError } from './controllers/CookieError'
-export { CookieParser } from './controllers/CookieParser'
-export { CookieSerializer } from './controllers/CookieSerializer'
 export { CookieSigner } from './controllers/CookieSigner'
 export { CookieState } from './controllers/CookieState'
 export type {

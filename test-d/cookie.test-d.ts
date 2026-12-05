@@ -5,8 +5,6 @@ import { Method, type PluginContexts } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 import {
   CookieError,
-  CookieParser,
-  CookieSerializer,
   CookieSigner,
   CookieState,
   cookiePlugin,
@@ -30,11 +28,8 @@ import { describe, expect, test } from 'tstyche'
 
 describe('cookie classes', () => {
   test('parser, serializer and signer signatures', () => {
-    expect(CookieParser.parse('a=1')).type.toBe<Readonly<Record<string, string>>>()
-    expect(CookieParser.parse(undefined)).type.toBe<Readonly<Record<string, string>>>()
-    expect(CookieSerializer.serialize('a', 'b', { sameSite: 'lax', maxAge: 1 })).type.toBe<string>()
-    expect(CookieSerializer.serialize).type.not.toBeCallableWith('a', 'b', { sameSite: 'foo' })
-    expect(CookieSerializer.serialize).type.not.toBeCallableWith('a', 1)
+    expect<CookieOptions>().type.toBeAssignableFrom({ sameSite: 'lax' as const, maxAge: 1 })
+    expect<CookieOptions>().type.not.toBeAssignableFrom({ sameSite: 'foo' as const })
 
     const signer = new CookieSigner(['a', 'b'])
     expect(signer.unsign('a', 'b')).type.toBe<UnsignResult | undefined>()
@@ -46,9 +41,6 @@ describe('cookie classes', () => {
     expect(CookieSigner).type.not.toBeConstructableWith(1)
     expect(new CookieSigner('s').sign('a', 'b')).type.toBe<string>()
     expect(new CookieSigner('s').hasWeakSecret).type.toBe<boolean>()
-    expect(CookieParser.parse(['a=1'])).type.toBe<Readonly<Record<string, string>>>()
-    expect(CookieSerializer.mergeOptions({ path: '/' }, undefined)).type.toBe<CookieOptions>()
-    expect(CookieSerializer.lifetime({ maxAge: 1 })).type.toBe<number | undefined>()
   })
 
   test('mixin method signatures used by other plugins', () => {
@@ -61,7 +53,7 @@ describe('cookie classes', () => {
   })
 
   test('errors, config and state', () => {
-    expect(new CookieError('x', 'TOO_LARGE').code).type.toBe<CookieErrorCode>()
+    expect(new CookieError('x', 'INVALID_NAME').code).type.toBe<CookieErrorCode>()
     expect(CookieError).type.not.toBeConstructableWith('x', 'NOPE')
     expect(DEFAULT_COOKIE_CONFIG).type.toBe<CookieConfig>()
     expect(CookieState.of({})).type.toBe<ResolvedCookieState | undefined>()
@@ -131,11 +123,12 @@ describe('route extension', () => {
   })
 
   test('option types', () => {
-    expect<'Lax'>().type.toBeAssignableTo<CookieSameSite>()
+    expect<'lax'>().type.toBeAssignableTo<CookieSameSite>()
+    expect<'Lax'>().type.not.toBeAssignableTo<CookieSameSite>()
     expect<'none'>().type.toBeAssignableTo<CookieSameSite>()
     expect<true>().type.toBeAssignableTo<CookieSameSite>()
     expect<'nope'>().type.not.toBeAssignableTo<CookieSameSite>()
-    expect<'High'>().type.toBeAssignableTo<CookiePriority>()
+    expect<'high'>().type.toBeAssignableTo<CookiePriority>()
     expect<'urgent'>().type.not.toBeAssignableTo<CookiePriority>()
   })
 

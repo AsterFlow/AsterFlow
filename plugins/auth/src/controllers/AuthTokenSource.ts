@@ -1,4 +1,5 @@
-import { CookieParser, type CookieSigner } from '@asterflow/cookie'
+import type { CookieSigner } from '@asterflow/cookie'
+import { parseCookie } from 'cookie'
 import { AuthChallenge } from '@asterflow/jwt'
 import type { AsterRequest } from '@asterflow/request'
 import { AuthErrorCodes } from './AuthError'
@@ -46,12 +47,12 @@ export class AuthTokenSource {
   }
 
   /**
-   * Cookie `name`, read with `CookieParser` (does not depend on the cookie plugin
+   * Cookie `name`, read with `parseCookie` (does not depend on the cookie plugin
    * mixin). With `signer`, a value without a valid signature throws `TOKEN_INVALID`.
    */
   static cookie(name: string, { signer }: { signer?: CookieSigner } = {}): AuthTokenSource {
     return new AuthTokenSource('cookie', name, (request) => {
-      const value = CookieParser.parse(request.getHeaders().cookie)[name]
+      const value = parseCookie(request.getHeaders().cookie ?? '')[name]
       if (!value) return undefined
       if (!signer) return value
       const verified = signer.verify(name, value)

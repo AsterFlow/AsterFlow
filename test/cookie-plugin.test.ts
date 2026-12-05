@@ -437,15 +437,6 @@ describe('response mixin', () => {
     expect(logs.error.mock.calls[0]?.[1]).toMatchObject({ name: 'CookieError', code: 'SECRET_MISSING' })
   })
 
-  test('signedCookie over 4096 bytes after signing answers 500', async () => {
-    logs.error.mockClear()
-    const app = makeApp({ secrets: SECRET }, route('/big', ({ response }) => response.signedCookie!('a', 'x'.repeat(4060)).success({})))
-    await listen(app)
-    const response = await call(app, '/big')
-    expect(response.getStatus()).toBe(500)
-    expect(logs.error.mock.calls[0]?.[1]).toMatchObject({ code: 'TOO_LARGE' })
-  })
-
   test('toServerResponse sends every Set-Cookie', async () => {
     const app = makeApp({}, route('/c', ({ response }) => response.cookie!('a', '1').cookie!('b', '2').success({})))
     await listen(app)
@@ -482,7 +473,7 @@ describe('response mixin', () => {
     expect(s).toContain('Max-Age=60')
     expect(signer.unsign('s', value(s))).toEqual({ value: 'v', rotated: false })
     expect(z).toBe('z=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
-    expect(n).toBe('n=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
+    expect(n).toBe('n=; Max-Age=-5; Path=/; HttpOnly; SameSite=Lax')
   })
 
   test('signedCookie with an elapsed expires clears the cookie', async () => {

@@ -1,7 +1,9 @@
 import signature from 'cookie-signature'
 import type { CookieSignerOptions, UnsignResult } from '../types/cookie'
 import { CookieError } from './CookieError'
-import { CookieSerializer } from './CookieSerializer'
+
+/** RFC 7230 `token`, the cookie-name grammar. */
+const NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
 /**
  * Cookie signing over `cookie-signature` (HMAC-SHA256, constant-time compare).
@@ -54,14 +56,14 @@ export class CookieSigner {
   }
 
   sign(name: string, value: string): string {
-    if (!valid(name)) throw new CookieError(`Invalid cookie name: ${JSON.stringify(name)}`, 'INVALID_NAME')
-    if (typeof value !== 'string') throw new CookieError('Cookie value must be a string', 'INVALID_VALUE')
+    // The MAC covers `name=value`: a name with `=` would collide with another name/value pair.
+    if (!NAME.test(name)) throw new CookieError(`Invalid cookie name: ${JSON.stringify(name)}`, 'INVALID_NAME')
     return signature.sign(`${name}=${value}`, this.#secrets[0]!).slice(name.length + 1)
   }
 
   /** Frozen result if the signature matches some secret; `undefined` otherwise. */
   unsign(name: string, signed: string): UnsignResult | undefined {
-    if (!valid(name) || typeof signed !== 'string') return undefined
+    if (!NAME.test(name)) return undefined
     for (const [index, secret] of this.#secrets.entries()) {
       const result = signature.unsign(`${name}=${signed}`, secret)
       if (result !== false) return Object.freeze({ value: result.slice(name.length + 1), rotated: index > 0 })
@@ -77,8 +79,4 @@ export class CookieSigner {
 
 function weak(secret: string): boolean {
   return Buffer.byteLength(secret) < CookieSigner.MIN_SECRET_BYTES
-}
-
-function valid(name: string): boolean {
-  return typeof name === 'string' && CookieSerializer.NAME.test(name)
 }

@@ -1,10 +1,10 @@
 import { Mixin } from '@asterflow/plugin'
+import { stringifySetCookie } from 'cookie'
 import { AsterResponse } from '@asterflow/response'
 import type { CookieOptions, CookieScope, UnsignResult } from '../types/cookie'
 import type { ResolvedCookieState } from '../types/cookieState'
 import type { CookieLine } from '../types/cookieStore'
-import { DEFAULT_COOKIE_OPTIONS } from './cookieDefaults'
-import { CookieSerializer } from './CookieSerializer'
+import { DEFAULT_COOKIE_OPTIONS, merge } from './cookieDefaults'
 import { CookieState } from './CookieState'
 import { CookieStore } from './CookieStore'
 
@@ -42,7 +42,8 @@ export class CookieResponse extends Mixin.of(AsterResponse) {
   signedCookie(name: string, value: string, options?: CookieOptions): this {
     const { state, options: resolved } = CookieResponse.#resolve(this, options)
     const signer = CookieState.requireSigner(state)
-    const expired = CookieSerializer.lifetime(resolved) === undefined && (resolved.maxAge !== undefined || resolved.expires !== undefined)
+    const { maxAge, expires } = resolved
+    const expired = maxAge === undefined ? expires !== undefined && expires.getTime() <= Date.now() : maxAge <= 0
     CookieResponse.#write(this, name, expired ? '' : signer.sign(name, value), resolved)
     return this
   }
@@ -89,8 +90,7 @@ export class CookieResponse extends Mixin.of(AsterResponse) {
   /**
    * Path of the scope key: absent, empty or without a leading `/` are the same
    * scope, the browser default-path (RFC 6265 §5.2.4/§5.1.4). It does not become `/`:
-   * the default-path depends on the request URL. (`cookie()` rejects an empty or
-   * relative path; only `setCookieLine` receives those scopes.)
+   * the default-path depends on the request URL.
    */
   static #scopePath(path: string | undefined): string {
     return path?.startsWith('/') ? path : ''
@@ -99,11 +99,11 @@ export class CookieResponse extends Mixin.of(AsterResponse) {
   /** App state (one prototype chain lookup) and options merged over the defaults. */
   static #resolve(response: object, options: CookieOptions | undefined): { state: ResolvedCookieState | undefined, options: CookieOptions } {
     const state = CookieState.of(response)
-    return { state, options: CookieSerializer.mergeOptions(state?.defaults ?? DEFAULT_COOKIE_OPTIONS, options) }
+    return { state, options: merge(state?.defaults ?? DEFAULT_COOKIE_OPTIONS, options) }
   }
 
   /** Serializes with already resolved options and registers the line in the name + Domain + Path scope. */
   static #write(response: CookieResponse, name: string, value: string, resolved: CookieOptions): void {
-    response.setCookieLine(name, CookieSerializer.serialize(name, value, resolved), resolved)
+    response.setCookieLine(name, stringifySetCookie({ ...resolved, name, value }), resolved)
   }
 }

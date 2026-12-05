@@ -5,7 +5,7 @@ import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, type AnyRouter, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
-import { CookieError, CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
+import { CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
 import defaultExport, {
   DEFAULT_SESSION_CONFIG,
   MemoryStore,
@@ -159,9 +159,7 @@ describe('plugin shape and config', () => {
       }
     }
     expect(() => SessionManager.resolve({ secrets: SECRET, store: {} as never })).toThrow(expect.objectContaining({ code: 'INVALID_OPTION', message: 'Invalid store: missing `get()`, `set()`, `touch()`, `destroy()`' }))
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookie: { sameSite: 'none' } })).toThrow(CookieError)
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: '__Host-sid' })).toThrow(CookieError)
-    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: 'bad name' })).toThrow(CookieError)
+    expect(() => SessionManager.resolve({ secrets: SECRET, cookieName: 'bad name' })).toThrow(TypeError)
     const ok = SessionManager.resolve({ secrets: [SECRET], absoluteTimeout: 0, cookieName: '__Host-sid', cookie: { secure: true, httpOnly: undefined } })
     expect(ok.absoluteTimeout).toBe(0)
     expect(ok.cookie.httpOnly).toBe(true)

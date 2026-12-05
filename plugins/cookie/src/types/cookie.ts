@@ -1,41 +1,24 @@
+import type { SetCookie } from 'cookie'
+
 /** Codes of `CookieError`. */
 export type CookieErrorCode =
   | 'INVALID_NAME'
-  | 'INVALID_VALUE'
-  | 'INVALID_OPTION'
-  | 'PREFIX_VIOLATION'
-  | 'TOO_LARGE'
   | 'SECRET_MISSING'
   | 'INVALID_SECRET'
   | 'SECRET_TOO_SHORT'
   | 'STATE_BOUND'
 
 /** Values accepted in `SameSite` (`true` means `Strict`). */
-export type CookieSameSite = 'strict' | 'lax' | 'none' | 'Strict' | 'Lax' | 'None' | boolean
+export type CookieSameSite = NonNullable<SetCookie['sameSite']>
 /** Values accepted in the `Priority` attribute (Chrome extension). */
-export type CookiePriority = 'low' | 'medium' | 'high' | 'Low' | 'Medium' | 'High'
+export type CookiePriority = NonNullable<SetCookie['priority']>
 
-/** `Set-Cookie` attributes (RFC 6265 / 6265bis). */
-export interface CookieOptions {
-  /** Seconds (safe integer). `<= 0` expires the cookie. Takes precedence over `expires`. */
-  maxAge?: number
-  /** Valid date between the years 1601 and 9999, emitted as IMF-fixdate. */
-  expires?: Date
-  /** `Domain` attribute. */
-  domain?: string
-  /** `Path` attribute. */
-  path?: string
-  /** `Secure` attribute. */
-  secure?: boolean
-  /** `HttpOnly` attribute. */
-  httpOnly?: boolean
-  /** CHIPS (`Partitioned`): requires `secure`. */
-  partitioned?: boolean
-  /** `true` means `Strict`; `'none'` requires `secure`. */
-  sameSite?: CookieSameSite
-  /** Chrome extension attribute. */
-  priority?: CookiePriority
-}
+/**
+ * `Set-Cookie` attributes, passed as is to `stringifySetCookie` from `cookie`, which
+ * validates names, domains, paths and dates. RFC 6265bis policies (prefixes, `Secure` for
+ * `SameSite=None`) are not checked: the browser drops a cookie that breaks them.
+ */
+export type CookieOptions = Omit<SetCookie, 'name' | 'value'>
 
 /** Plugin config (`app.use(cookiePlugin, config)`). */
 export interface CookieConfig extends CookieSignerOptions {

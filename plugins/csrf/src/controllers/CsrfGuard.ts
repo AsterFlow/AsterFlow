@@ -1,4 +1,4 @@
-import { CookieParser } from '@asterflow/cookie'
+import { parseCookie } from 'cookie'
 import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
 import { BodyTooLargeError, type AnyAsterRequest } from '@asterflow/request'
 import { CsrfFailures } from './CsrfError'
@@ -53,7 +53,7 @@ export class CsrfGuard {
 
   /** Value of the token cookie, if present. */
   static cookie(headers: CsrfGuardHeaders, settings: ResolvedCsrfSettings): string | undefined {
-    const value = CookieParser.parse(headers.cookie)[settings.cookieName]
+    const value = parseCookie(headers.cookie ?? '')[settings.cookieName]
     return value === '' ? undefined : value
   }
 
