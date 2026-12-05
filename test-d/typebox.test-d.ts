@@ -1,4 +1,3 @@
-import '@asterflow/router/typebox'
 import { Method, type InferSchema } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
 import { Type } from 'typebox'
@@ -64,5 +63,6 @@ describe('TypeBox schemas', () => {
 
   test('plain objects are still refused', () => {
     expect(new Method().schema).type.not.toBeCallableWith({ type: 'object' })
+    expect(new Method().params).type.not.toBeCallableWith({ foo: 1 })
   })
 })

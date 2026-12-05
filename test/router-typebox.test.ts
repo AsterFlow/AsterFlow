@@ -1,8 +1,6 @@
-import '@asterflow/router/typebox'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Adapter, Runtime } from '@asterflow/adapter'
 import { openapiPlugin } from '@asterflow/openapi'
@@ -77,29 +75,62 @@ describe('validate with TypeBox', () => {
     const failing = Type.Codec(Type.String()).Decode(() => { throw new Error('bad') }).Encode(String)
     expect(issuesOf(failing, 'x')).toEqual([{ path: [], message: 'bad', code: 'custom' }])
   })
+
+  test('a codec that throws keeps the path of its field', () => {
+    const failing = Type.Codec(Type.Number()).Decode(() => { throw new Error('bad age') }).Encode(Number)
+    const date = Type.Codec(Type.String()).Decode((value) => new Date(value)).Encode((value) => value.toISOString())
+    const schema = Type.Object({ user: Type.Object({ age: failing, name: Type.String() }), at: date })
+    expect(issuesOf(schema, { user: { age: 1, name: 'a' }, at: '2020-01-01' })).toEqual([{ path: ['user', 'age'], message: 'bad age', code: 'custom' }])
+    const strict = Type.Codec(Type.String()).Decode((value) => { if (value === 'x') throw new Error('no x'); return value }).Encode(String)
+    expect(issuesOf(Type.Object({ list: Type.Array(strict) }), { list: ['a', 'x'] })).toEqual([{ path: ['list', 1], message: 'no x', code: 'custom' }])
+    expect(issuesOf(Type.Tuple([Type.String(), strict]), ['x', 'x'])).toEqual([{ path: [1], message: 'no x', code: 'custom' }])
+    expect(issuesOf(Type.Object({ either: Type.Union([strict, Type.Number()]) }), { either: 'x' })).toEqual([{ path: ['either'], message: 'no x', code: 'custom' }])
+    const odd = Type.Codec(Type.String()).Decode(() => { throw 'odd' as unknown as Error }).Encode(String)
+    expect(issuesOf(Type.Object({ odd }), { odd: 'a' })).toEqual([{ path: ['odd'], message: 'Decode failed', code: 'custom' }])
+    expect(validate(Type.Object({ list: Type.Array(strict), at: date }), { list: ['a'], at: '2020-01-01T00:00:00.000Z' }))
+      .toEqual({ success: true, data: { list: ['a'], at: new Date('2020-01-01T00:00:00.000Z') } })
+  })
+
+  test('decoding never touches the input', () => {
+    const date = Type.Codec(Type.String()).Decode((value) => new Date(value)).Encode((value) => value.toISOString())
+    const input = { at: '2020-01-01T00:00:00.000Z', extra: true }
+    validate(Type.Object({ at: date, n: Type.Number({ default: 1 }) }), input)
+    expect(input).toEqual({ at: '2020-01-01T00:00:00.000Z', extra: true })
+  })
+
+  test('compiles each schema once', async () => {
+    const compile = await import('typebox/compile')
+    const schema = Type.Object({ once: Type.String() })
+    const spy = spyOn(compile, 'Compile')
+    try {
+      vendor(schema)
+      validate(schema, { once: 'a' })
+      validate(schema, { once: 'b' })
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })
 
-test('without the import, a TypeBox schema fails where the route is declared', () => {
-  const script = 'import { Method } from \'@asterflow/router\'; import { Type } from \'typebox\'; new Method().query(Type.Object({}))'
+test('works without any extra import, in a fresh process', () => {
+  const script = 'import { validate } from \'@asterflow/router\'; import { Type } from \'typebox\'; console.log(JSON.stringify(validate(Type.Object({ n: Type.Number() }), { n: \'2\' })))'
   const result = Bun.spawnSync([process.execPath, '-e', script], { cwd: join(import.meta.dir, '..') })
-  expect(result.exitCode).not.toBe(0)
-  expect(result.stderr.toString()).toContain('add import \'@asterflow/router/typebox\'')
+  expect(result.stderr.toString()).toBe('')
+  expect(JSON.parse(result.stdout.toString())).toEqual({ success: true, data: { n: 2 } })
 })
 
-test('without the import, a TypeBox schema is also a type error', () => {
-  const repo = join(import.meta.dir, '..')
-  // Inside the repository, so that `typebox` resolves from its node_modules.
-  const dir = mkdtempSync(join(repo, 'test/fixtures/typebox-'))
+test('without typebox installed, a TypeBox schema is a clear TypeError', async () => {
+  const real = { ...await import('typebox/compile') }
+  // The module is already loaded here, so the mock fails on its first use instead of on `require()`.
+  mock.module('typebox/compile', () => ({ get Compile(): never { throw new Error('Cannot find module \'typebox/compile\'') } }))
   try {
-    writeFileSync(join(dir, 'fixture.ts'), 'import { Method } from \'@asterflow/router\'\nimport { Type } from \'typebox\'\nnew Method().query(Type.Object({}))\n')
-    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ extends: join(repo, 'tsconfig.json'), files: [join(dir, 'fixture.ts')] }))
-    const result = Bun.spawnSync([join(repo, 'node_modules/.bin/tsc'), '--noEmit', '-p', join(dir, 'tsconfig.json')], { cwd: repo })
-    expect(result.exitCode).not.toBe(0)
-    expect(result.stdout.toString()).toContain('fixture.ts(3,')
+    expect(() => vendor(Type.Object({ missing: Type.String() }))).toThrow(new TypeError('TypeBox schema found but "typebox" is not installed: bun add typebox'))
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    mock.module('typebox/compile', () => real)
   }
-}, 60_000)
+  expect(validate(Type.Object({ n: Type.Number() }), { n: 1 })).toEqual({ success: true, data: { n: 1 } })
+})
 
 test('@sinclair/typebox schemas are refused with a clear message', () => {
   expect(() => vendor({ [Symbol.for('TypeBox.Kind')]: 'String', type: 'string' })).toThrow('@sinclair/typebox is not supported')
