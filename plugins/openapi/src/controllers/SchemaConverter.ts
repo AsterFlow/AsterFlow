@@ -14,7 +14,7 @@ const STRING_FORMATS: Record<string, string> = {
 }
 
 /**
- * Converts validation schemas (zod 3 and zod 4) into
+ * Converts validation schemas (zod 3, zod 4 and TypeBox) into
  * JSON Schema 2020-12, the OpenAPI 3.1 dialect. The schema describes the input:
  * effects, transforms and pipes are documented as what they accept.
  */
@@ -84,10 +84,29 @@ export class SchemaConverter {
     // Copy: the hook may return a cached/shared object and the builder changes it (multipart).
     if (custom.value) return structuredClone(custom.value)
     if (!SchemaConverter.isSchema(schema)) return this.#unsupported('Unknown schema type; pass `convertSchema` to document it')
+    if (vendor(schema) === 'typebox') return SchemaConverter.#typebox(schema) as JsonSchema
     const result = this.#zod(schema)
     // `z.describe()` of zod 4 writes to a registry that the `description` getter reads.
     const { description } = schema as { description?: string }
     return description ? { ...result, description } : result
+  }
+
+  /** A TypeBox schema is JSON Schema already: a copy without TypeBox's own `~` keys, as the input it accepts. */
+  static #typebox(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => SchemaConverter.#typebox(item))
+    if (typeof value !== 'object' || value === null) return value
+    const result = Object.fromEntries(Object.entries(value).filter(([key]) => !key.startsWith('~')).map(([key, item]) => [key, SchemaConverter.#typebox(item)]))
+    // A property with a default may be left out by the client: TypeBox fills it in.
+    const { properties, required } = result
+    if (Array.isArray(required) && typeof properties === 'object' && properties !== null) {
+      const filled = required.filter((key) => {
+        const property: unknown = typeof key === 'string' ? Reflect.get(properties, key) : undefined
+        return !(typeof property === 'object' && property !== null && 'default' in property)
+      })
+      if (filled.length > 0) result.required = filled
+      else delete result.required
+    }
+    return result
   }
 
   /**
