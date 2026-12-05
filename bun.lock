@@ -346,6 +346,7 @@
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "lru-cache": "^11.5.4",
       },
       "devDependencies": {
         "asterflow": "workspace:*",
@@ -362,6 +363,7 @@
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
+        "lru-cache": "^11.5.4",
       },
       "devDependencies": {
         "asterflow": "workspace:*",

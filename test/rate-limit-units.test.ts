@@ -25,7 +25,7 @@ const header = (response: AsterResponse, name: string) => (response.context.head
 describe('MemoryStore', () => {
   test('increments, expires, resets and clears', () => {
     let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100 })
+    const store = new MemoryStore({ clock: () => now })
     expect(store.increment('a', 50)).toBe(1)
     expect(store.increment('a', 50)).toBe(2)
     expect(store.get('a')).toBe(2)
@@ -44,51 +44,8 @@ describe('MemoryStore', () => {
     expect(store.size).toBe(0)
   })
 
-  test('expired keys are swept only after the sweep interval', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100 })
-    store.increment('old', 10)
-    store.increment('fresh', 1_000)
-    now = 60
-    expect(store.get('old')).toBeUndefined()
-    expect(store.size).toBe(2)
-    now = 100
-    expect(store.get('fresh')).toBe(1)
-    expect(store.size).toBe(1)
-  })
 
-  test('the sweep is incremental: at most sweepBatchSize entries per call', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 100, sweepBatchSize: 2 })
-    for (let i = 0; i < 5; i++) store.increment(`k${i}`, 10)
-    now = 100
-    store.get('x')
-    expect(store.size).toBe(3)
-    store.get('x')
-    expect(store.size).toBe(1)
-    // Last entry + end of the sweep; the next one only after another interval.
-    store.get('x')
-    expect(store.size).toBe(0)
-    store.increment('late', 10)
-    now = 150
-    store.get('x')
-    expect(store.size).toBe(1)
-    now = 200
-    store.get('x')
-    expect(store.size).toBe(0)
-  })
 
-  test('clear() drops an in-progress sweep', () => {
-    let now = 0
-    const store = new MemoryStore({ clock: () => now, sweepIntervalMs: 0, sweepBatchSize: 1 })
-    store.increment('a', 10)
-    store.increment('b', 10)
-    now = 20
-    store.get('x')
-    store.clear()
-    store.increment('c', 10)
-    expect(store.get('c')).toBe(1)
-  })
 
   test('maxKeys evicts the oldest key and the size never exceeds it', () => {
     let now = 0
@@ -117,7 +74,7 @@ describe('MemoryStore', () => {
 
   test('maxKeys evicts an expired entry before a live one', () => {
     let now = 0
-    const store = new MemoryStore({ clock: () => now, maxKeys: 3, sweepIntervalMs: 1_000_000 })
+    const store = new MemoryStore({ clock: () => now, maxKeys: 3 })
     store.increment('live-old', 10_000)
     store.increment('short', 100)
     store.increment('live', 10_000)
@@ -134,7 +91,7 @@ describe('MemoryStore', () => {
     let now = 0
     const max = MemoryStore.EVICTION_SCAN + 1
     const evicted: string[] = []
-    const store = new MemoryStore({ clock: () => now, maxKeys: max, sweepIntervalMs: 1_000_000, onLiveEviction: (key) => evicted.push(key) })
+    const store = new MemoryStore({ clock: () => now, maxKeys: max, onLiveEviction: (key) => evicted.push(key) })
     for (let i = 0; i < MemoryStore.EVICTION_SCAN; i++) store.increment(`live${i}`, 10_000)
     store.increment('short', 100)
     now = 500
@@ -176,18 +133,12 @@ describe('MemoryStore', () => {
   test('validates its options and the ttl', () => {
     const invalid: Record<string, unknown>[] = [
       { clock: 1 },
-      { sweepIntervalMs: Number.NaN },
-      { sweepIntervalMs: -1 },
-      { sweepIntervalMs: Infinity },
-      { sweepIntervalMs: '1' },
-      { sweepBatchSize: 0 },
-      { sweepBatchSize: 1.5 },
       { maxKeys: 0 },
       { maxKeys: Number.NaN },
       { onLiveEviction: 'x' }
     ]
     for (const options of invalid) expect(() => new MemoryStore(options as never)).toThrow(TypeError)
-    expect(() => new MemoryStore({ sweepIntervalMs: 0, sweepBatchSize: 1, maxKeys: 1 })).not.toThrow()
+    expect(() => new MemoryStore({ maxKeys: 1 })).not.toThrow()
 
     const store = new MemoryStore()
     for (const ttl of [Number.NaN, 0, -1, Infinity, '1']) expect(() => store.increment('k', ttl as number)).toThrow(TypeError)

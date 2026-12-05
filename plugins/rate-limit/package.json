@@ -40,7 +40,8 @@
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
-    "@asterflow/router": "workspace:*"
+    "@asterflow/router": "workspace:*",
+    "lru-cache": "^11.5.4"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"

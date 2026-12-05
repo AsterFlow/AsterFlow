@@ -12,14 +12,9 @@ export interface MemoryStoreEntry {
 export interface MemoryStoreOptions {
   /** Clock in ms (default `Date.now`). */
   clock?: () => number
-  /** Minimum interval between sweeps of expired keys (ms, finite >= 0). Default 60 000. */
-  sweepIntervalMs?: number
-  /** Maximum entries examined per call during a sweep (integer >= 1). Default 1 000. */
-  sweepBatchSize?: number
   /**
-   * Maximum stored keys (integer >= 1). Default 100 000. When reached, an
-   * expired one goes (if there is one among the oldest) or the oldest live one, whose
-   * quota starts over from zero.
+   * Maximum stored keys (integer >= 1). Default 100 000. When reached, the least
+   * recently counted key goes; if it was live, its quota starts over from zero.
    */
   maxKeys?: number
   /**
