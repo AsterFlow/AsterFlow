@@ -87,7 +87,7 @@ app.controller(report)
 | `encodings` | `['br', 'gzip', 'deflate']` | Server preference order. Add `'zstd'` to enable it. |
 | `threshold` | `1024` | Minimum size in bytes. Streams of unknown length are always compressed. |
 | `syncThreshold` | `16384` | Buffered bodies smaller than this are compressed with the `zlib.*Sync` calls on the event loop; larger ones go to the libuv threadpool (4 threads by default, shared with `fs`/`dns`). For a few KiB the hand-off and queueing cost more than the compression itself. Set `0` to always use the threadpool. |
-| `filter` | `CompressibleType.test` | `(contentType, response) => boolean`. Replaces the default test; to extend it, call it yourself (see below). |
+| `filter` | `Compressor.compressible` | `(contentType, response) => boolean`. Replaces the default test; to extend it, call it yourself (see below). |
 | `brotli.quality` | `4` | 0-11. |
 | `gzip.level` / `deflate.level` | `6` | -1-9 (-1 is the zlib default, 6). |
 | `zstd.level` | `3` | -131072-22. zstd needs a runtime whose `node:zlib` has it (Node 22.15+/23.8+, Bun); otherwise it is never offered and a warning is logged once at startup (global options) or on the route's first request (route options). |
@@ -101,17 +101,16 @@ Options are validated on `listen()` and when `.compression({...})` is called on 
 Extending the default filter:
 
 ```ts
-import { CompressibleType, compressionPlugin } from '@asterflow/compression'
+import { Compressor, compressionPlugin } from '@asterflow/compression'
 
 app.use(compressionPlugin, {
-  filter: (type) => CompressibleType.test(type) || type === 'application/x-custom'
+  filter: (type) => Compressor.compressible(type) || type === 'application/x-custom'
 })
 ```
 
 ### Classes
 
-- `CompressibleType.test(contentType)`
-- `Compressor` - `new Compressor(options).apply(request, response, router?, logger?)`, `Compressor.supports(encoding)`, `Compressor.validate(options)`
+- `Compressor` - `new Compressor(options).apply(request, response, router?, logger?)`, `Compressor.supports(encoding)`, `Compressor.validate(options)`, `Compressor.negotiate(header, available)` ([`negotiator`](https://github.com/jshttp/negotiator)) and `Compressor.compressible(contentType)` ([`compressible`](https://github.com/jshttp/compressible), mime-db, plus NDJSON, GraphQL and CSV)
 
 ## 🔒 Security: BREACH / CRIME
 

@@ -2,20 +2,25 @@ import path from 'node:path'
 import { Readable, pipeline, type Transform } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import zlib from 'node:zlib'
+import compressible from 'compressible'
+import Negotiator from 'negotiator'
 import { assertKnownOptions, mergeDefined, type HookRoute, type PluginLogger } from '@asterflow/plugin'
 import type { AnyAsterRequest } from '@asterflow/request'
-import { AcceptEncoding, MimeTypes, Outgoing, ResponseStream, type AsterResponse, type StreamBody } from '@asterflow/response'
+import { MimeTypes, Outgoing, ResponseStream, type AsterResponse, type StreamBody } from '@asterflow/response'
 import type { CompressionOptions, Encoding, RouteCompressionOptions } from '../types/compression'
 import type { BufferCompressor, EncodeContext, Options, ResolvedOptions, SyncBufferCompressor, ZlibParams } from '../types/compressor'
-import { CompressibleType } from './CompressibleType'
 
 const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/i
 const TEXT_MODE = /^text\/|[+/](?:json|xml|javascript)$/
+const UNFLAGGED = new Set(['application/x-ndjson', 'application/ndjson', 'application/graphql', 'application/csv'])
 const DIGITS = /^\d+$/
 const ROUTE_OPTIONS: readonly (keyof RouteCompressionOptions)[] = ['threshold', 'encodings', 'brotli', 'gzip', 'deflate', 'zstd']
 const OPTIONS: readonly (keyof CompressionOptions)[] = [...ROUTE_OPTIONS, 'syncThreshold', 'filter', 'compressStreams', 'weakenEtag']
 /** Names other compression libraries use. */
 const ALIASES: Readonly<Record<string, keyof CompressionOptions>> = { minSize: 'threshold', minLength: 'threshold', br: 'brotli', encoding: 'encodings' }
+
+/** `negotiator` 1.x takes `{ preferred }` (server order breaks q ties); `@types/negotiator` misses it. */
+type Negotiated = { encodings(available: readonly string[], options: { preferred: readonly string[] }): string[] }
 
 /**
  * Decides whether and how to compress an already final response (`onSend`) and replaces the body
@@ -173,8 +178,8 @@ export class Compressor {
 
     // Cheap size check first: small bodies never pay for the Accept-Encoding negotiation.
     if (size !== undefined && size < options.threshold) return
-    const chosen = AcceptEncoding.negotiate(request.getHeaders()['accept-encoding'], options.available)
-    if (chosen === null || chosen === 'identity') return
+    const chosen = Compressor.negotiate(request.getHeaders()['accept-encoding'], options.available)
+    if (chosen === undefined) return
     return this.encode(chosen, response, outgoing, { contentType, isHead, options, logger })
   }
 
@@ -227,8 +232,8 @@ export class Compressor {
     // As in `apply`: Vary goes on every eligible response, compressed or not.
     this.setVary(response, outgoing.get('vary'))
     // The negotiation only decides whether the ETag must be weakened.
-    const chosen = AcceptEncoding.negotiate(request.getHeaders()['accept-encoding'], options.available)
-    if (chosen === null || chosen === 'identity') return
+    const chosen = Compressor.negotiate(request.getHeaders()['accept-encoding'], options.available)
+    if (chosen === undefined) return
     const etag = outgoing.get('etag')
     if (!options.weakenEtag || !etag || etag.startsWith('W/')) return
     // A strong validator in If-None-Match = the client stored a 200 with a strong ETag
@@ -250,11 +255,29 @@ export class Compressor {
     if (encoding && encoding.trim().toLowerCase() !== 'identity') return false
     if (NO_TRANSFORM.test(outgoing.get('cache-control') ?? '')) return false
     try {
-      return options.filter ? options.filter(contentType, response) : CompressibleType.test(contentType)
+      return options.filter ? options.filter(contentType, response) : Compressor.compressible(contentType)
     } catch (err) {
       logger?.warn('Compression filter threw; sending the response uncompressed', { error: err })
       return false
     }
+  }
+
+  /** Best coding of `available` for `Accept-Encoding` (via `negotiator`); `undefined` to send without one. */
+  static negotiate(header: string | undefined, available: readonly Encoding[]): Encoding | undefined {
+    if (!header) return undefined
+    const list = [...available, 'identity']
+    const [chosen] = (new Negotiator({ headers: { 'accept-encoding': header } }) as Negotiated).encodings(list, { preferred: list })
+    return chosen === undefined || chosen === 'identity' ? undefined : chosen as Encoding
+  }
+
+  /**
+   * Default filter: `compressible` (mime-db), plus the text formats mime-db leaves unflagged
+   * (NDJSON, GraphQL, CSV). `text/event-stream` is excluded: SSE must flush immediately.
+   */
+  static compressible(contentType: string | undefined): boolean {
+    const essence = contentType?.split(';')[0]!.trim().toLowerCase()
+    if (!essence || essence === 'text/event-stream') return false
+    return compressible(essence) ?? UNFLAGGED.has(essence)
   }
 
   private static run(fn: (cb: (err: Error | null, out: Buffer) => void) => void): Promise<Buffer> {

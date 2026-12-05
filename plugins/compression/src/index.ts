@@ -6,7 +6,6 @@ import { Compressor } from './controllers/Compressor'
 import './types/asterflow.d.ts'
 import type { CompressionOptions } from './types/compression'
 
-export * from './controllers/CompressibleType'
 export * from './controllers/Compressor'
 export type * from './types/compression'
 

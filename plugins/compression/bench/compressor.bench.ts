@@ -8,7 +8,7 @@ import { bench, run, summary } from 'mitata'
 import { AsterFlow } from '../../../core/src/index'
 import { Adapter, Runtime } from '../../../packages/adapter/src/index'
 import { Request } from '../../../packages/request/src/index'
-import { AcceptEncoding, AsterResponse } from '../../../packages/response/src/index'
+import { AsterResponse } from '../../../packages/response/src/index'
 import { Compressor } from '../src/index'
 
 const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
@@ -39,7 +39,7 @@ async function apply(body: string): Promise<void> {
 summary(() => {
   bench(`apply ${JSON_BODY.length}B json (br)`, () => apply(JSON_BODY))
   bench('apply tiny json (below threshold)', () => apply(TINY))
-  bench('negotiate', () => AcceptEncoding.negotiate(HEADER, AVAILABLE))
+  bench('negotiate', () => Compressor.negotiate(HEADER, AVAILABLE))
 })
 
 await run()

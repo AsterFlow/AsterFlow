@@ -3,7 +3,6 @@ import type { PluginHookArgs } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
 import { Method } from '@asterflow/router'
 import compression, {
-  CompressibleType,
   Compressor,
   compressionPlugin,
   type CompressionOptions,
@@ -31,7 +30,7 @@ describe('compression types', () => {
   })
 
   test('classes', () => {
-    expect(CompressibleType.test('text/html')).type.toBe<boolean>()
+    expect(Compressor.compressible('text/html')).type.toBe<boolean>()
     expect(Compressor.supports('zstd')).type.toBe<boolean>()
     expect(Compressor.supports).type.not.toBeCallableWith('lz4')
   })

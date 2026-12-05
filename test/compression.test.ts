@@ -11,7 +11,6 @@ import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
 import defaultExport, {
-  CompressibleType,
   Compressor,
   compressionPlugin,
   type CompressionOptions
@@ -148,7 +147,7 @@ function decode(encoding: string | null, bytes: Uint8Array): string {
   }
 }
 
-describe('CompressibleType', () => {
+describe('Compressor.compressible', () => {
   test.each([
     ['application/json', true],
     ['text/html; charset=utf-8', true],
@@ -178,7 +177,7 @@ describe('CompressibleType', () => {
     ['', false],
     [undefined, false]
   ] as const)('%p → %p', (type, expected) => {
-    expect(CompressibleType.test(type)).toBe(expected)
+    expect(Compressor.compressible(type)).toBe(expected)
   })
 })
 
