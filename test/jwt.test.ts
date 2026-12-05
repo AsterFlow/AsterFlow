@@ -231,7 +231,7 @@ describe('JWT sign/verify', () => {
   })
 
   test('algorithm selection and key errors', async () => {
-    const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
+    const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair
     const jwkPrivate = await crypto.subtle.exportKey('jwk', pair.privateKey)
     const signer = new JWT({ privateKey: { ...jwkPrivate, alg: 'EdDSA' }, secret: SECRET, algorithm: 'EdDSA' })
     expect(await signer.algorithms()).toEqual(['HS256', 'EdDSA', 'Ed25519'])
@@ -257,7 +257,7 @@ describe('JWT sign/verify', () => {
     // No signing key is bound to `algorithm`.
     expect(await code(new JWT({ keys: [await JWTKey.fromSecret(SECRET)], algorithm: 'HS512' }).ready())).toBe('KEY_ALG_MISMATCH')
     // Verification only, with `algorithm`: no signer, no error at boot.
-    const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
+    const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair
     expect(await new JWT({ publicKey: pair.publicKey, algorithm: 'EdDSA' }).canVerify()).toBe(true)
     const hs384 = new JWT({ secret: 'x'.repeat(48), algorithm: 'HS384' })
     expect(JWT.decode(await hs384.sign({}, { expiresIn: 60 })).header.alg).toBe('HS384')
@@ -280,7 +280,7 @@ describe('JWT sign/verify', () => {
     expect(await new JWT().canVerify()).toBe(false)
     expect(await new JWT({ secret: SECRET }).canVerify()).toBe(true)
     expect(await new JWT({ jwks: { keys: [] } }).canVerify()).toBe(true)
-    const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']) as CryptoKeyPair
+    const pair = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']) as CryptoKeyPair
     // Non-extractable private key: signs, but has no public key to verify with.
     expect(await new JWT({ privateKey: pair.privateKey, algorithm: 'EdDSA' }).canVerify()).toBe(false)
     const signOnly = await JWTKey.fromCryptoKey(pair.privateKey, 'EdDSA')
