@@ -1,12 +1,10 @@
 import type { ProjectPlan } from './ProjectPlan'
 
 /** End of the exported chain. */
-const LISTEN_CALL = `listen({ port: Number(process.env.PORT ?? 3333) }, (err) => {
-    if (err) {
-      console.error(err)
-      process.exit(1)
-    }
-    console.log(\`Server listening on http://localhost:\${process.env.PORT ?? 3333}\`)
+const LISTEN_CALL = `listen({ port: Number(process.env.PORT ?? 3333) })
+  .then(() => console.log(\`Server listening on http://localhost:\${process.env.PORT ?? 3333}\`), (err: unknown) => {
+    console.error(err)
+    process.exit(1)
   })`
 
 /**
@@ -28,13 +26,12 @@ export class EntryGenerator {
   }
 
   render(plan: ProjectPlan): string {
-    const { adapter, ctx } = plan
+    const { ctx } = plan
     const controllers = ctx.fs ? [] : plan.examples
     const imports = [
       // First: it loads `.env` on Node, before any module reads `process.env`.
       ...EntryGenerator.envImport(plan),
       'import { AsterFlow } from \'asterflow\'',
-      'import { adapters } from \'@asterflow/adapter\'',
       ...plan.plugins.map((spec) => spec.importLine()),
       ...new Set(plan.plugins.flatMap((spec) => spec.entryImports(ctx))),
       // Routes last: the plugins above install the chain methods (`.cors()`, `.jwt()`...).
@@ -51,7 +48,7 @@ export class EntryGenerator {
 
     return `${imports.join('\n')}
 
-export default new AsterFlow({ driver: adapters.${adapter.id} })
+export default new AsterFlow()
   .${chain.join('\n  .')}
 `
   }

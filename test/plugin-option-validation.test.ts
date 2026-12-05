@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Method } from '../packages/router/src/index'
 import { compressionPlugin } from '../plugins/compression/src/index'
 import { corsPlugin } from '../plugins/cors/src/index'
@@ -13,6 +12,7 @@ import { rateLimitPlugin } from '../plugins/rate-limit/src/index'
 import { staticPlugin } from '../plugins/static/src/index'
 import { websocketPlugin } from '../plugins/websocket/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
 const root = tempDir('asterflow-option-validation-')
 writeFileSync(path.join(root, 'index.html'), '<h1>home</h1>')
@@ -25,7 +25,7 @@ interface LooseApp {
 }
 type LooseRoute = Record<'cors' | 'rateLimit' | 'compression' | 'multipart' | 'ws' | 'proxy', (options: unknown) => { handler(fn: unknown): unknown }>
 
-const create = () => new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) }) as unknown as LooseApp
+const create = () => offline(new AsterFlow()) as unknown as LooseApp
 const route = (pathname = '/x') => new Method({ path: pathname }) as unknown as LooseRoute
 
 /** Message `listen()` fails with, or `undefined` when it accepts the options. */

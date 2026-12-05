@@ -1,6 +1,6 @@
 /**
- * HTTP benchmark server: the shared bench app on the native adapter of the
- * current runtime (Bun -> `adapters.bun`, Node -> `adapters.node`).
+ * HTTP benchmark server: the shared bench app, served by the runtime of the
+ * process (Bun or Node.js).
  *
  * Control routes (outside the measured window):
  * - `POST /__bench/reset`: zeroes runtime counters and trace spans (after warm-up);
@@ -16,7 +16,6 @@
  * `--cpu-prof` profiles are flushed.
  */
 import { TraceCollector } from '../../dev/trace/src/index.ts'
-import { adapters } from '../../packages/adapter/src/index.ts'
 import type { AnyPlugin } from '../../packages/plugin/src/index.ts'
 import { Method } from '../../packages/router/src/index.ts'
 import { createKitchenSink } from '../apps/kitchen-sink/app.ts'
@@ -63,11 +62,6 @@ const shutdown = (): void => {
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
-if (typeof Bun !== 'undefined') {
-  const app = control(KITCHEN ? createKitchenSink({ adapter: 'bun' }).app : MATRIX ? createMatrixApp(adapters.bun, MATRIX, MATRIX_OPTIONS) : createBenchApp(adapters.bun))
-  await app.listen({ port: PORT, hostname: HOST })
-} else {
-  const app = control(KITCHEN ? createKitchenSink({ adapter: 'node' }).app : MATRIX ? createMatrixApp(adapters.node, MATRIX, MATRIX_OPTIONS) : createBenchApp(adapters.node))
-  await app.listen({ port: PORT, host: HOST })
-}
+const app = control(KITCHEN ? createKitchenSink().app : MATRIX ? createMatrixApp(MATRIX, MATRIX_OPTIONS) : createBenchApp())
+await app.listen({ port: PORT, hostname: HOST })
 console.log(`READY ${PORT}`)

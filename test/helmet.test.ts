@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test, type Mock }
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
-import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
+import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../core/src/index'
 import { MixinConflictError, Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
@@ -12,9 +11,10 @@ import { HelmetResponse } from '../plugins/helmet/src/controllers/HelmetResponse
 import { HelmetRuntime } from '../plugins/helmet/src/controllers/HelmetRuntime'
 import * as helmet from '../plugins/helmet/src/index'
 import defaultExport, { ContentSecurityPolicy, HelmetHeaders, HelmetPolicy, helmetPlugin, type HelmetOptions } from '../plugins/helmet/src/index'
+import { offline, standalone } from './helpers/runtime'
 
 // Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
-const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
+const driver = standalone('bun')
 
 let warn: Mock<Logger['warn']>
 let error: Mock<Logger['error']>
@@ -84,7 +84,7 @@ interface AppSetup {
   extra?: AnyRouter[]
 }
 function makeApp(options?: HelmetOptions, { before = [], after = [], extra = [] }: AppSetup = {}): AnyAsterflow {
-  const app: AnyAsterflow = new AsterFlow({ driver })
+  const app: AnyAsterflow = offline(new AsterFlow(), 'bun')
   for (const plugin of before) app.use(plugin)
   app.use(helmetPlugin, options)
   for (const plugin of after) app.use(plugin)
@@ -98,7 +98,7 @@ const listen = async (app: AnyAsterflow) => {
 }
 
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
-const driverOf = (app: AnyAsterflow) => app.driver as Adapter<Runtime.Bun>
+const driverOf = (app: AnyAsterflow) => app.adapter as Adapter
 
 function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
   const raw = new globalThis.Request(`http://local${path}`, init)
@@ -226,7 +226,7 @@ describe('helmet plugin: exports and registration', () => {
   })
 
   test('registering the plugin twice is a mixin conflict', async () => {
-    const app: AnyAsterflow = new AsterFlow({ driver })
+    const app: AnyAsterflow = offline(new AsterFlow(), 'bun')
     app.use(helmetPlugin).use(helmetPlugin).controller(ok)
     await expect(listen(app)).rejects.toThrow(MixinConflictError)
   })
@@ -239,7 +239,7 @@ describe('helmet plugin: exports and registration', () => {
 
   test('an app without the plugin, sharing the driver, is untouched', async () => {
     await listen(makeApp())
-    const plain = await listen(new AsterFlow({ driver }).controller(ok) as AnyAsterflow)
+    const plain = await listen(offline(new AsterFlow(), 'bun').controller(ok) as AnyAsterflow)
     const { headers, response } = await call(plain, '/hello')
     expect(headers.get('x-content-type-options')).toBeNull()
     expect(response.cspNonce).toBeUndefined()

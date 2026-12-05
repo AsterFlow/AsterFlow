@@ -1,4 +1,4 @@
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from '@asterflow/request'
 import type { AsterRequest } from '@asterflow/request'
 
 /** Request accepted by the proxy (any runtime); `getBody()` is `unknown`. */

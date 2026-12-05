@@ -48,11 +48,9 @@ export class ProjectPlan {
 
   /** npm packages that the new files import besides the plugins, sorted. */
   get extraDependencies(): string[] {
-    if (this.plugins.length === 0 && this.examples.length === 0) return []
     // The route manifest of fs imports the router even without examples.
     const usesRouter = this.examples.length > 0 || this.plugins.some((spec) => spec.id === 'fs')
     return [...new Set([
-      '@asterflow/adapter',
       ...usesRouter ? ['@asterflow/router'] : [],
       ...this.examples.flatMap((example) => example.dependencies)
     ])].sort()

@@ -3,10 +3,10 @@ import { createServer, IncomingMessage, request as httpRequest, type IncomingHtt
 import { Socket, type AddressInfo } from 'node:net'
 import { Analyze } from 'url-ast'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import type { RequestAbstract } from '../packages/request/src/types/request'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 /** Base that counts `getTarget()` calls. */
 function countingBase(target: string): RequestAbstract & { calls: number } {

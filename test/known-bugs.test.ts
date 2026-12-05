@@ -3,14 +3,14 @@ import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { Readable } from 'stream'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { ClassRegistry, Mixin, Plugin } from '../packages/plugin/src/index'
 import { AsterRequest } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { treePath } from '../packages/router/src/utils/path'
 import { RoutePath } from '../plugins/openapi/src/controllers/RoutePath'
+import { on, standalone } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -18,7 +18,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
@@ -26,11 +26,11 @@ afterEach(async () => {
 
 type Options = ConstructorParameters<typeof AsterFlow>[0]
 async function serve(runtime: 'node' | 'bun', build: (app: AsterFlow) => unknown, options: Options = {}): Promise<string> {
-  const app = build(new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })) as App
+  const app = build(on(new AsterFlow({ logger: new QuietLogger(), ...options }), runtime)) as App
   apps.push(app)
-  await Reflect.apply(app.listen, app, [runtime === 'bun' ? { port: 0, hostname: '127.0.0.1' } : { port: 0, host: '127.0.0.1' }])
-  if (runtime === 'bun') return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
-  return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+  await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+  if (runtime === 'bun') return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
+  return `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 describe('an async inject(before) on a synchronous method', () => {
@@ -213,7 +213,7 @@ for (const runtime of ['node', 'bun'] as const) {
     })
 
     test('limits invalid on an adapter used directly answer 500', async () => {
-      const driver = (adapters[runtime] as AnyAdapter).clone({ limits: { maxBodyBytes: '10mb' as never }, logger: new QuietLogger() })
+      const driver = standalone(runtime, { limits: { maxBodyBytes: '10mb' as never }, logger: new QuietLogger() })
       const request = new AsterRequest({} as never, { getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' } as never)
       expect(await driver.dispatch(request as never, (response) => response.getStatus())).toBe(500)
     })

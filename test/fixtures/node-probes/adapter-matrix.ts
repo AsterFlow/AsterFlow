@@ -1,9 +1,9 @@
 import { connect } from 'node:net'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../../../core/src/index'
-import { adapters, type AnyAdapter } from '../../../packages/adapter/src/index'
 import { AsterResponse } from '../../../packages/response/src/index'
 import { Method, Middleware } from '../../../packages/router/src/index'
+import { on, type RuntimeName } from '../../helpers/runtime'
 
 /** What a client sees for one request. */
 export interface MatrixRow {
@@ -21,9 +21,9 @@ class QuietLogger extends Logger {
 
 /** Runs the same app and the same requests on one adapter, so the results can be compared. */
 export class AdapterMatrix {
-  static #app(driver: AnyAdapter) {
+  static #app(runtime: RuntimeName) {
     const refuse = new Middleware({ name: 'refuse', onRun: () => new AsterResponse().unauthorized({ by: 'middleware' }) })
-    return new AsterFlow({ driver, logger: new QuietLogger() })
+    return on(new AsterFlow({ logger: new QuietLogger() }), runtime)
       .controller(new Method({ path: '/echo', type: ['post'] }).handler(({ schema, response }) => response.send({ type: typeof schema, value: schema })))
       .controller(new Method({ path: '/signup', type: ['post'] }).schema(z.object({ password: z.string() })).handler(({ response }) => response.status(201)))
       .controller(new Method({ path: '/silent' }).handler(({ response }) => response))
@@ -41,9 +41,9 @@ export class AdapterMatrix {
    * @returns The port and the function that stops the app.
    */
   static async listen(name: MatrixAdapter): Promise<{ port: number, close: () => Promise<void> }> {
-    const app = AdapterMatrix.#app(adapters[name])
+    const app = AdapterMatrix.#app(name)
     await Reflect.apply(app.listen, app, [{ port: 0 }])
-    const server = app.driver.server as unknown as { port?: number, address?: () => { port: number } }
+    const server = app.adapter.server as unknown as { port?: number, address?: () => { port: number } }
     return { port: server.port ?? server.address!().port, close: () => app.close({ force: true }) }
   }
 

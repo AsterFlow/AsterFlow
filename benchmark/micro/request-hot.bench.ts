@@ -4,9 +4,10 @@
  */
 import { bench, group } from 'mitata'
 import type { IncomingMessage } from 'node:http'
-import { createBunRequest, createNodeRequest } from '../../packages/request/src/index.ts'
 import { HeaderMap } from '../../packages/request/src/utils/HeaderMap.ts'
 import { ECHO_BODY } from '../shared/app.ts'
+import { request as createBunRequest } from '../../core/src/runtime/bun.ts'
+import { request as createNodeRequest } from '../../core/src/runtime/node.ts'
 
 const URL_WITH_QUERY = 'http://bench/users/42?page=2&sort=name'
 const HEADERS = { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'bench', authorization: 'Bearer x', cookie: 'a=1; b=2', host: 'bench', 'accept-encoding': 'gzip, br', connection: 'keep-alive' }

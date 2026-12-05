@@ -1,4 +1,3 @@
-import type { AnyAdapter } from '@asterflow/adapter'
 import type { InferPluginProps, UseConfigArgs } from '@asterflow/plugin'
 import type { MergeProps, Routes } from '@asterflow/router'
 import type { AsterFlowInstance } from '../controllers/Asterflow'
@@ -32,8 +31,8 @@ export type AsterFlowApp<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowIns
  * @typeParam Added - Paths and types of the routes being added (`RoutePairs`).
  */
 export type WithRoutes<Def extends AsterFlowDef, Added> =
-  Def extends { drive: infer D extends AnyAdapter, routes: Routes<infer Pairs>, extension: infer E extends object }
-    ? AsterFlowInstance<{ drive: D, routes: Routes<Pairs | Added>, extension: E }> & E
+  Def extends { routes: Routes<infer Pairs>, extension: infer E extends object }
+    ? AsterFlowInstance<{ routes: Routes<Pairs | Added>, extension: E }> & E
     : AsterFlowApp<MergeProps<Def, { routes: Routes<(Def['routes'] extends Routes<infer Pairs> ? Pairs : never) | Added> }>>
 
 /**
@@ -43,8 +42,8 @@ export type WithRoutes<Def extends AsterFlowDef, Added> =
  * @typeParam Ext - Plugin extension.
  */
 export type WithExtension<Def extends AsterFlowDef, Ext> =
-  Def extends { drive: infer D extends AnyAdapter, routes: infer R extends Routes, extension: infer E extends object }
-    ? AsterFlowApp<{ drive: D, routes: R, extension: E & Ext }>
+  Def extends { routes: infer R extends Routes, extension: infer E extends object }
+    ? AsterFlowApp<{ routes: R, extension: E & Ext }>
     : AsterFlowApp<MergeProps<Def, { extension: Def['extension'] & Ext }>>
 
 /**

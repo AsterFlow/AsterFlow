@@ -1,49 +1,40 @@
-import {
-  Adapter,
-  Runtime,
-  UpgradeRegistry,
-  adapters,
-  type CloseOptions,
-  type ServerHandle,
-  type UpgradeContext
-} from '@asterflow/adapter'
+import { Runtime, UpgradeRegistry, type Adapter, type CloseOptions, type ServerHandle, type UpgradeContext, AsterFlow } from 'asterflow'
 import { Plugin } from '@asterflow/plugin'
 import { AsterRequest, type Request, type RequestAbstract } from '@asterflow/request'
 import { AsterResponse, ResponseStreamError, type OutgoingResponse, type StreamBody } from '@asterflow/response'
-import { AsterFlow } from 'asterflow'
 import type { Server as BunServer } from 'bun'
 import type { IncomingMessage, Server as HttpServer } from 'http'
 import { describe, expect, test } from 'tstyche'
 
+declare const adapter: Adapter
+
 describe('Adapter server lifecycle types', () => {
   test('adapter.server is the runtime native server', () => {
-    expect(adapters.node.server).type.toBe<HttpServer | undefined>()
-    expect(adapters.bun.server).type.toBe<BunServer<unknown> | undefined>()
-    expect(adapters.node.handle).type.toBe<ServerHandle<Runtime.Node> | undefined>()
+    expect(adapter.server).type.toBe<BunServer<unknown> | HttpServer | undefined>()
+    expect(adapter.handle).type.toBe<ServerHandle | undefined>()
   })
 
   test('close() takes CloseOptions and resolves void', () => {
-    expect(adapters.node.close()).type.toBe<Promise<void>>()
-    expect(adapters.node.close).type.toBeCallableWith({ force: true })
-    expect(adapters.node.close).type.not.toBeCallableWith({ force: 'yes' })
+    expect(adapter.close()).type.toBe<Promise<void>>()
+    expect(adapter.close).type.toBeCallableWith({ force: true })
+    expect(adapter.close).type.not.toBeCallableWith({ force: 'yes' })
     expect(new AsterFlow().close).type.toBeCallableWith({ force: true } satisfies CloseOptions)
     expect(new AsterFlow().close()).type.toBe<Promise<void>>()
   })
 
-  test('onUpgrade handlers receive the runtime-specific context', () => {
-    adapters.node.onUpgrade((context) => {
-      expect(context.runtime).type.toBe<Runtime.Node>()
-      expect(context.raw).type.toBe<IncomingMessage>()
-      expect(context.head).type.toBe<Buffer>()
-      return true
-    })
-    adapters.bun.onUpgrade((context) => {
+  test('onUpgrade handlers narrow the context by runtime', () => {
+    adapter.onUpgrade((context) => {
+      if (context.runtime === Runtime.Node) {
+        expect(context.raw).type.toBe<IncomingMessage>()
+        expect(context.head).type.toBe<Buffer>()
+        return true
+      }
       expect(context.raw).type.toBe<globalThis.Request>()
       expect(context.server).type.toBe<BunServer<unknown>>()
       return context.server.upgrade(context.raw, { data: undefined })
     })
-    expect(adapters.node.onUpgrade(() => false)).type.toBe<() => void>()
-    expect(adapters.node.onUpgrade).type.not.toBeCallableWith(() => 'yes')
+    expect(adapter.onUpgrade(() => false)).type.toBe<() => void>()
+    expect(adapter.onUpgrade).type.not.toBeCallableWith(() => 'yes')
   })
 
   test('UpgradeContext is discriminated by runtime', () => {
@@ -52,17 +43,17 @@ describe('Adapter server lifecycle types', () => {
     expect<UpgradeContext['runtime']>().type.toBe<Runtime>()
   })
 
-  test('UpgradeRegistry is typed per runtime', () => {
-    const registry = new UpgradeRegistry<Runtime.Bun>()
+  test('UpgradeRegistry keeps the ws.data type of the socket handlers', () => {
+    const registry = new UpgradeRegistry()
     expect(registry.size).type.toBe<number>()
     expect(registry.run).type.toBeCallableWith({} as UpgradeContext<Runtime.Bun>)
-    expect(adapters.bun.upgrades).type.toBe<UpgradeRegistry<Runtime.Bun>>()
-    registry.setBunWebSocket<{ id: string }>({ message(ws) { expect(ws.data.id).type.toBe<string>() } })
+    expect(adapter.upgrades).type.toBe<UpgradeRegistry>()
+    registry.set<{ id: string }>({ message(ws) { expect(ws.data.id).type.toBe<string>() } })
   })
 
   test('onSend is a per-adapter callback', () => {
-    expect(new Adapter({ runtime: Runtime.Node, listen: () => {} }).onSend).type.toBe<
-      ((request: Request<Runtime.Node>, response: AsterResponse) => Promise<AsterResponse> | AsterResponse) | undefined
+    expect(adapter.onSend).type.toBe<
+      (request: Request<Runtime>, response: AsterResponse) => Promise<AsterResponse> | AsterResponse
     >()
   })
 })

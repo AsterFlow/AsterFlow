@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
@@ -15,6 +14,7 @@ import { rateLimitPlugin } from '../plugins/rate-limit/src/index'
 import { staticPlugin } from '../plugins/static/src/index'
 import { websocketPlugin } from '../plugins/websocket/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
 const root = tempDir('asterflow-plugin-options-')
 writeFileSync(path.join(root, 'index.html'), '<h1>home</h1>')
@@ -22,12 +22,12 @@ writeFileSync(path.join(root, 'a.txt'), 'plain')
 writeFileSync(path.join(root, 'a.txt.br'), 'br')
 writeFileSync(path.join(root, 'a.txt.gz'), 'gz')
 
-const create = () => new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
-type App = Pick<ReturnType<typeof create>, 'classes' | 'driver' | 'listen'>
+const create = () => offline(new AsterFlow())
+type App = Pick<ReturnType<typeof create>, 'classes' | 'adapter' | 'listen'>
 
 async function get(app: App, pathname: string, headers: Record<string, string> = {}): Promise<Response> {
   const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => pathname })
-  const response = await app.driver.dispatch(request, (sent: AsterResponse) => sent)
+  const response = await app.adapter.dispatch(request, (sent: AsterResponse) => sent)
   if (!response) throw new Error(`no response for ${pathname}`)
   return response.toResponse()
 }

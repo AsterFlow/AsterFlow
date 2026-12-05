@@ -1,7 +1,6 @@
-import { Adapter } from '@asterflow/adapter'
 import { Mixin, Plugin } from '@asterflow/plugin'
 import { Routes } from '@asterflow/router'
-import { AsterFlowInstance } from 'asterflow'
+import { Adapter, AsterFlowInstance } from 'asterflow'
 import type { SpanBucket, TraceSpanSummary } from './types/trace'
 
 /** Aggregates span durations in memory, bounded by a ring buffer per span. */

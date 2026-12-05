@@ -8,10 +8,7 @@ import { Duplex } from 'stream'
 import { WebSocket } from 'ws'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
-import { AsterFlow, ErrorLog, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime, type AnyAdapter } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, ErrorLog, Logger, type LogDetails, type LogLevel, Runtime } from '../core/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import {
@@ -34,6 +31,7 @@ import { RawResponse } from '../plugins/websocket/src/controllers/RawResponse'
 import type { WebSocketRouteMatch } from '../plugins/websocket/src/types/websocketRouter'
 import type { WebSocketTransport } from '../plugins/websocket/src/types/websocketTransport'
 import { WebSocketUpgrader } from '../plugins/websocket/src/controllers/WebSocketUpgrader'
+import { on, offline, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -174,20 +172,20 @@ function routes() {
   ]
 }
 
-function makeApp(driver: AnyAdapter, config: Partial<WebSocketConfig> = {}, logger = new MemoryLogger()) {
-  const app = new AsterFlow({ driver: driver as Adapter<Runtime.Node>, logger }).use(websocketPlugin, config)
+function makeApp(runtime: RuntimeName, config: Partial<WebSocketConfig> = {}, logger = new MemoryLogger()) {
+  const app = on(new AsterFlow({ logger }), runtime).use(websocketPlugin, config)
   for (const route of routes()) app.controller(route)
   apps.push(app)
   return app
 }
 type LooseApp = ReturnType<typeof makeApp>
 
-const portOf = (app: LooseApp) => ((app.driver.server as HttpServer).address() as AddressInfo).port
+const portOf = (app: LooseApp) => ((app.adapter.server as HttpServer).address() as AddressInfo).port
 
 describe('websocket on node', () => {
   test('open sees params, headers and upgrade data; JSON echo round trip with zod', async () => {
-    const app = makeApp(adapters.node)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = makeApp('node')
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/chat/lobby`, { headers: { 'x-test': 'yes', 'x-user': 'ana' } })
     expect(JSON.parse((await client.next())[0]!)).toEqual({ hello: 'lobby', user: 'ana', test: 'yes', id: 'string' })
     client.send(JSON.stringify({ text: 'hi' }))
@@ -200,8 +198,8 @@ describe('websocket on node', () => {
   })
 
   test('handshake errors and plain HTTP', async () => {
-    const app = makeApp(adapters.node)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = makeApp('node')
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     const port = portOf(app)
 
     const version = await raw(port, handshake('/chat/a', { 'Sec-WebSocket-Version': '8' }))
@@ -227,8 +225,8 @@ describe('websocket on node', () => {
   })
 
   test('typed path params: a valid id opens with a number; an invalid id gets 400 at the handshake', async () => {
-    const app = makeApp(adapters.node)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = makeApp('node')
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     const port = portOf(app)
     const client = new Client(`ws://127.0.0.1:${port}/n/5?q=1`)
     expect(JSON.parse((await client.next())[0]!)).toEqual({ id: 5, type: 'number' })
@@ -242,8 +240,8 @@ describe('websocket on node', () => {
   })
 
   test('unknown paths and routes without .ws() are not hijacked; non-GET upgrades get 400', async () => {
-    const app = makeApp(adapters.node)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = makeApp('node')
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     const port = portOf(app)
     // No handler takes over the upgrade: today the core answers 426 (Bun gives 404).
     // Accepts both so it does not break when the core starts answering 404.
@@ -260,12 +258,12 @@ describe('websocket on node', () => {
 })
 
 describe('websocket on node (behaviour)', () => {
-  const driver = adapters.node
-  const listen = (app: LooseApp) => app.listen({ port: 0, host: '127.0.0.1' })
+  const runtime = 'node'
+  const listen = (app: LooseApp) => app.listen({ port: 0, hostname: '127.0.0.1' })
 
   test('invalid messages, binary, payload limits and handler errors', async () => {
     const logger = new MemoryLogger()
-    const app = makeApp(driver, {}, logger)
+    const app = makeApp(runtime, {}, logger)
     await listen(app)
     const url = `ws://127.0.0.1:${portOf(app)}`
 
@@ -315,7 +313,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('invalidMessage: \'error\' sends an error frame and keeps the socket open', async () => {
-    const app = makeApp(driver, { invalidMessage: 'error' })
+    const app = makeApp(runtime, { invalidMessage: 'error' })
     await listen(app)
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/chat/a`)
     await client.next()
@@ -333,7 +331,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('rooms, publish exceptSelf and broadcast', async () => {
-    const app = makeApp(driver)
+    const app = makeApp(runtime)
     await listen(app)
     const url = `ws://127.0.0.1:${portOf(app)}`
     const [a, b, c] = [new Client(`${url}/chat/red`), new Client(`${url}/chat/red`), new Client(`${url}/chat/blue`)]
@@ -354,7 +352,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('subprotocol negotiation picks the first server-supported protocol', async () => {
-    const app = makeApp(driver, { protocols: ['v2', 'v1'] })
+    const app = makeApp(runtime, { protocols: ['v2', 'v1'] })
     await listen(app)
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/hybrid`, { protocols: ['v1', 'v2'] })
     await client.opened
@@ -371,7 +369,7 @@ describe('websocket on node (behaviour)', () => {
       original.call(this)
     }
     try {
-      const app = makeApp(driver, { heartbeatInterval: 20 })
+      const app = makeApp(runtime, { heartbeatInterval: 20 })
       await listen(app)
       // A raw TCP client does the handshake and never answers the pings; `raw`
       // only resolves when the server closes the socket (there is no client timeout).
@@ -385,7 +383,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('async open finishes before messages, and messages run in order', async () => {
-    const app = makeApp(driver)
+    const app = makeApp(runtime)
     await listen(app)
     resetSlowGate()
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/slow`)
@@ -403,7 +401,7 @@ describe('websocket on node (behaviour)', () => {
     // does not return to 0 and which does not call every write callback: here
     // the real send and the transport are checked with a fake `ws` socket. The drain
     // with the real `ws` on Node is in test/websocket-node.test.ts.
-    const app = makeApp(driver)
+    const app = makeApp(runtime)
     await listen(app)
     bigSends.length = 0
     const client = new Client(`ws://127.0.0.1:${portOf(app)}/big`)
@@ -468,7 +466,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('route maxPayload is enforced by ws while receiving (one server per limit)', async () => {
-    const app = makeApp(driver)
+    const app = makeApp(runtime)
     await listen(app)
     const url = `ws://127.0.0.1:${portOf(app)}`
     const small = new Client(`${url}/raw`)
@@ -482,7 +480,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('origin policies: trustProxy and a predicate after allowMissingOrigin', async () => {
-    const app = makeApp(driver, { trustProxy: true, allowMissingOrigin: false })
+    const app = makeApp(runtime, { trustProxy: true, allowMissingOrigin: false })
     await listen(app)
     const port = portOf(app)
     const proxied = new Client(`ws://127.0.0.1:${port}/hybrid`, { headers: { Origin: 'https://public.example', 'X-Forwarded-Host': 'public.example, inner' } })
@@ -493,7 +491,7 @@ describe('websocket on node (behaviour)', () => {
   })
 
   test('app.close() sends 1001; stragglers are terminated after closeTimeout; listen again works', async () => {
-    const app = makeApp(driver, { closeTimeout: 50 })
+    const app = makeApp(runtime, { closeTimeout: 50 })
     await listen(app)
     const a = new Client(`ws://127.0.0.1:${portOf(app)}/hybrid`)
     const b = new Client(`ws://127.0.0.1:${portOf(app)}/hybrid`)
@@ -506,7 +504,7 @@ describe('websocket on node (behaviour)', () => {
     await listen(app)
     const again = new Client(`ws://127.0.0.1:${portOf(app)}/hybrid`)
     expect(await again.next()).toEqual(['ws'])
-    expect(app.driver.upgrades.size).toBe(1)
+    expect(app.adapter.upgrades.size).toBe(1)
     await app.close()
     expect((await again.closed).code).toBe(1001)
   })
@@ -944,7 +942,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
   })
 
   test('WebSocketRouter.match uses app.routes.match and resolve() maps bad typed params to 400', () => {
-    const app = new AsterFlow({ driver: adapters.node as Adapter<Runtime.Node> })
+    const app = on(new AsterFlow(), 'node')
     for (const route of routes()) app.controller(route)
     const request = (pathname: string) => WebSocketTestHelpers.request(pathname)
     const router = new WebSocketRouter(app)
@@ -982,7 +980,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
   })
 
   test('upgrader start/stop is idempotent and attach/release track one upgrader per app', () => {
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = offline(new AsterFlow())
     Reflect.apply(app.listen, app, [{}])
     const upgrader = new WebSocketUpgrader(app, { ...DEFAULT_CONFIG, heartbeatInterval: 0 }, new WebSocketHub())
     upgrader.start()
@@ -1006,7 +1004,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
     const gate = new Promise<void>((resolve) => { release = resolve })
     let entered!: () => void
     const hookEntered = new Promise<void>((resolve) => { entered = resolve })
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = offline(new AsterFlow())
       .use(websocketPlugin, { heartbeatInterval: 0 })
       .controller(new Method({ path: '/pending' }).ws({ async upgrade() { entered(); await gate; return {} } }))
     Reflect.apply(app.listen, app, [{}])
@@ -1032,7 +1030,7 @@ describe('WebSocketConnection and WebSocketHub (fakes)', () => {
   })
 
   test('a client reset while the Node rejection is written destroys the socket without throwing', async () => {
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = offline(new AsterFlow())
       .use(websocketPlugin, { heartbeatInterval: 0 })
       .controller(new Method({ path: '/reset' }).ws({}))
     Reflect.apply(app.listen, app, [{}])

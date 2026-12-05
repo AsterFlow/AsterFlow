@@ -254,7 +254,7 @@ describe('plugin registration and the class registry', () => {
 
   /** Runs `listen()` without opening a port. */
   const start = (app: AsterFlow) => {
-    Object.assign(app.driver, { listen: async () => {} })
+    Object.assign(app.adapter, { listen: async () => {} })
     return app.listen({ port: 0 })
   }
 

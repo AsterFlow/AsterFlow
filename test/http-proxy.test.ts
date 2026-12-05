@@ -4,10 +4,7 @@ import { EventEmitter } from 'events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { gzipSync } from 'zlib'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter } from '../core/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, RouteInspector } from '../packages/router/src/index'
@@ -17,6 +14,7 @@ import { HopByHop } from '../plugins/http-proxy/src/controllers/HopByHop'
 import { HttpProxy } from '../plugins/http-proxy/src/controllers/HttpProxy'
 import { ProxyRouter } from '../plugins/http-proxy/src/controllers/ProxyRouter'
 import * as publicApi from '../plugins/http-proxy/src/index'
+import { on, offline, type RuntimeName } from './helpers/runtime'
 import defaultExport, {
   ProxyError,
   ProxyErrorCodes,
@@ -160,16 +158,16 @@ interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
   controller(route: unknown): LooseApp
-  driver: Adapter<Runtime.Node>
+  adapter: Adapter
 }
 
 /** Boots a real app with the plugin and returns the base URL. */
 async function proxyApp(config: HttpProxyConfig, ...routes: unknown[]): Promise<{ url: string }> {
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes: Infinity }).use(httpProxyPlugin, config) as unknown as LooseApp
+  const app = on(new AsterFlow({ logger: new QuietLogger(), maxBodyBytes: Infinity }), 'node').use(httpProxyPlugin, config) as unknown as LooseApp
   for (const route of routes) app.controller(route)
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
-  const server = app.driver.server as unknown as Server
+  const server = app.adapter.server as unknown as Server
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
 }
 
@@ -629,10 +627,10 @@ describe('plugin over a real Node app', () => {
   })
 
   test('forwarding headers are ignored without trustForwarded, even when the app trusts its proxy', async () => {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), trustProxy: true }).use(httpProxyPlugin, { routes: { '/api': upstreamUrl } })
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = on(new AsterFlow({ logger: new QuietLogger(), trustProxy: true }), 'node').use(httpProxyPlugin, { routes: { '/api': upstreamUrl } })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     cleanup.push(() => app.close({ force: true }))
-    const { port } = (app.driver.server as unknown as Server).address() as AddressInfo
+    const { port } = (app.adapter.server as unknown as Server).address() as AddressInfo
     const echo = await json(await fetch(`http://127.0.0.1:${port}/api/x`, { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'evil.example' } }))
     expect(echo.headers['x-forwarded-proto']).toBe('http')
     expect(echo.headers['x-forwarded-host']).toBe(`127.0.0.1:${port}`)
@@ -882,10 +880,10 @@ describe('plugin over a real Node app', () => {
 
   test('invalid config makes listen() reject (target, protocol, regex, .proxy() route)', async () => {
     const attempt = async (config: HttpProxyConfig, ...routes: unknown[]) => {
-      const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).use(httpProxyPlugin, config) as unknown as LooseApp
+      const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(httpProxyPlugin, config) as unknown as LooseApp
       for (const route of routes) app.controller(route)
       try {
-        await app.listen({ port: 0, host: '127.0.0.1' })
+        await app.listen({ port: 0, hostname: '127.0.0.1' })
       } finally {
         await app.close({ force: true }).catch(() => {})
       }
@@ -961,32 +959,32 @@ describe('plugin over a real Node app', () => {
 
 interface AdapterTarget {
   name: string
-  driver: Adapter<Runtime.Node> | Adapter<Runtime.Bun>
+  runtime: RuntimeName
   listen(app: LooseApp): Promise<string>
 }
 
 const adapterTargets: AdapterTarget[] = [
   {
     name: 'node',
-    driver: adapters.node,
+    runtime: 'node',
     async listen(app) {
-      await app.listen({ port: 0, host: '127.0.0.1' })
-      return `http://127.0.0.1:${((app.driver.server as unknown as Server).address() as AddressInfo).port}`
+      await app.listen({ port: 0, hostname: '127.0.0.1' })
+      return `http://127.0.0.1:${((app.adapter.server as unknown as Server).address() as AddressInfo).port}`
     }
   },
   {
     name: 'bun',
-    driver: adapters.bun,
+    runtime: 'bun',
     async listen(app) {
       await app.listen({ port: 0, hostname: '127.0.0.1' })
-      return (app.driver.server as unknown as { url: URL }).url.origin
+      return (app.adapter.server as unknown as { url: URL }).url.origin
     }
   }
 ]
 
 describe.each(adapterTargets)('plugin over $name', (target) => {
   async function start(): Promise<string> {
-    const app = new AsterFlow({ driver: target.driver as unknown as Adapter<Runtime.Node>, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime)
       .use(httpProxyPlugin, { routes: { '/api': upstreamUrl } }) as unknown as LooseApp
     const url = await target.listen(app)
     cleanup.push(() => app.close({ force: true }))
@@ -1020,7 +1018,7 @@ describe.each(adapterTargets)('plugin over $name', (target) => {
 
 describe('plugin through dispatch (fetch Request raw)', () => {
   async function dispatchApp() {
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }), logger: new QuietLogger() }).use(httpProxyPlugin, { routes: { '/api': upstreamUrl } })
+    const app = offline(new AsterFlow({ logger: new QuietLogger() })).use(httpProxyPlugin, { routes: { '/api': upstreamUrl } })
     await Reflect.apply(app.listen, app, [{}])
     const make = (path: string, signal?: AbortSignal) => new (app.classes.get(Request))(new globalThis.Request(`http://client.test${path}`, { signal }) as never, {
       getBody: () => ({ a: 1 }),
@@ -1029,7 +1027,7 @@ describe('plugin through dispatch (fetch Request raw)', () => {
       getMethod: () => 'POST',
       getTarget: () => path
     })
-    const send = async (path: string, signal?: AbortSignal) => await app.driver.dispatch(make(path, signal) as never, (r) => r) as AsterResponse
+    const send = async (path: string, signal?: AbortSignal) => await app.adapter.dispatch(make(path, signal) as never, (r) => r) as AsterResponse
     return { send }
   }
 

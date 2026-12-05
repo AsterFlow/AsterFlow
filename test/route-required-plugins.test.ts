@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { adapters, Runtime } from '@asterflow/adapter'
 import { authPlugin, ApiKeyStrategy } from '@asterflow/auth'
 import { cookiePlugin } from '@asterflow/cookie'
 import { csrfPlugin } from '@asterflow/csrf'
@@ -8,6 +7,7 @@ import type { AsterResponse } from '@asterflow/response'
 import { type AnyRouter, Method, RouteInspector } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { z } from 'zod'
+import { on } from './helpers/runtime'
 
 const SECRET = 's'.repeat(64)
 const ok = ({ response }: { response: AsterResponse }) => response.success({ secret: 1 })
@@ -15,7 +15,7 @@ const path = () => new Method({ path: '/x' })
 const open: { close(): Promise<void> }[] = []
 
 function create() {
-  const app = new AsterFlow({ driver: adapters[Runtime.Node] })
+  const app = on(new AsterFlow(), 'node')
   open.push(app)
   return app
 }

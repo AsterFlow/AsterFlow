@@ -1,5 +1,4 @@
 import { AsterFlow } from 'asterflow'
-import { adapters } from '@asterflow/adapter'
 import { corsPlugin } from '@asterflow/cors'
 import { helmetPlugin } from '@asterflow/helmet'
 import { rateLimitPlugin } from '@asterflow/rate-limit'
@@ -26,7 +25,7 @@ const r5 = route('/r5')
 
 describe('CLI generated entry depth', () => {
   test('a long .use()/.controller() chain compiles without TS2589', () => {
-    const app = new AsterFlow({ driver: adapters.bun })
+    const app = new AsterFlow()
       .use(corsPlugin, { origin: ['http://localhost'] })
       .use(helmetPlugin)
       .use(rateLimitPlugin, { limit: 100, window: 60_000 })

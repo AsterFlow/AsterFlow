@@ -16,7 +16,6 @@ export class PackageGenerator {
     const { adapter, plugins, usesFs } = plan
     const asterflowPackages = [
       'asterflow',
-      '@asterflow/adapter',
       // Route files import `Method` from `@asterflow/router`. Undeclared, the bundler would inline a
       // second copy of the class and plugins that extend the real one would stop working.
       ...usesFs || plan.examples.length > 0 ? ['@asterflow/router'] : [],

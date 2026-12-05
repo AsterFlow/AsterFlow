@@ -236,7 +236,7 @@ describe('commands', () => {
     const pkg = PackageManifest.parse(JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8')))
     expect(pkg.scripts).toEqual({ prebuild: 'rm -rf dist', predev: 'asterflow generate' })
     // routes.gen.ts imports the router and the reference entry imports the adapter.
-    expect(pkg.dependencies).toEqual({ '@asterflow/adapter': OWN_RANGE, '@asterflow/fs': OWN_RANGE, '@asterflow/router': OWN_RANGE, asterflow: OWN_RANGE })
+    expect(pkg.dependencies).toEqual({ '@asterflow/fs': OWN_RANGE, '@asterflow/router': OWN_RANGE, asterflow: OWN_RANGE })
     expect(pkg.devDependencies).toEqual({ '@asterflow/cli': OWN_RANGE })
     expect(await readFile(join(dir, '.gitignore'), 'utf-8')).toBe('dist\nsrc/routes.gen.ts\nsrc/routes.types.gen.ts\n')
   })

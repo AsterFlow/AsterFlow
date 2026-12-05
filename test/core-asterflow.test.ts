@@ -2,9 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
-import { Runtime } from '../packages/adapter/src/types/adapter'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { AsterFlow } from '../core/src/index'
+import { Runtime, AsterFlow } from '../core/src/index'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import type { Responders } from '../packages/response/src/types/response'
@@ -15,15 +13,9 @@ import { c } from 'kfg'
 
 function makeApp() {
   const listenCalls: unknown[][] = []
-  const driver = new Adapter({
-    runtime: Runtime.Node,
-    listen: (...args) => {
-      listenCalls.push(args)
-    }
-  })
-  const app = new AsterFlow({ driver })
-  // The app works on its own driver (inherits from `driver` without changing it).
-  return { app, driver: app.driver, listen: listenCalls }
+  const app = new AsterFlow()
+  Object.assign(app.adapter, { runtime: Runtime.Node, listen: async (...args: unknown[]) => { listenCalls.push(args) } })
+  return { app, driver: app.adapter, listen: listenCalls }
 }
 
 function makeRequest(path = '/hello', body: unknown = {}, method = 'GET'): AsterRequest {
@@ -279,5 +271,18 @@ describe('AsterFlow route introspection', () => {
       { path: '/v1/b', methods: ['post', 'put'], route: b }
     ])
     expect(app.routes.find('put', '/v1/b')).toBe(app.routes.list()[1])
+  })
+})
+
+describe('runtime', () => {
+  test('the app runs on the runtime of the process and exposes its server while listening', async () => {
+    const app = new AsterFlow()
+    expect(app.runtime).toBe(Runtime.Bun)
+    expect(app.server).toBeUndefined()
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    expect(app.server).toBe(app.adapter.server)
+    expect((app.server as Bun.Server<unknown>).port).toBeGreaterThan(0)
+    await app.close()
+    expect(app.server).toBeUndefined()
   })
 })

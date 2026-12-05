@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values exist only for tstyche */
 // Generated for TS2589: long .use()/.controller() chains must compile and keep exact types.
 import { AsterFlow, type AsterFlowDef, type AsterFlowInstance, type DefaultAsterFlowDef, type InferRoutesContext } from 'asterflow'
-import { adapters } from '@asterflow/adapter'
 import { Plugin } from '@asterflow/plugin'
 import { Method } from '@asterflow/router'
 import { describe, expect, test } from 'tstyche'
@@ -9,7 +8,7 @@ import { describe, expect, test } from 'tstyche'
 // Strict equality (tells a flat literal apart from `Omit<...> & {...}`, unlike `toBe`).
 type StrictEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type DefOf<App> = App extends AsterFlowInstance<infer Def> ? Def : never
-type IsFlatDef<App> = StrictEqual<DefOf<App>, { drive: DefOf<App>['drive'], routes: DefOf<App>['routes'], extension: DefOf<App>['extension'] }>
+type IsFlatDef<App> = StrictEqual<DefOf<App>, { routes: DefOf<App>['routes'], extension: DefOf<App>['extension'] }>
 
 type ContextOf<App> = App extends { routes: infer Table } ? InferRoutesContext<Table> : never
 
@@ -115,9 +114,9 @@ const r48 = new Method({ path: '/r48', type: ['get'] }).handler(({ response }) =
 const r49 = new Method({ path: '/r49', type: ['get'] }).handler(({ response }) => response.success({ n: 49 }))
 
 describe('TS2589 depth', () => {
-  test('AsterFlowDef keeps exactly drive/routes/extension (WithRoutes/WithExtension rebuild only these)', () => {
-    expect<keyof AsterFlowDef>().type.toBe<'drive' | 'routes' | 'extension'>()
-    expect<keyof DefaultAsterFlowDef>().type.toBe<'drive' | 'routes' | 'extension'>()
+  test('AsterFlowDef keeps exactly routes/extension (WithRoutes/WithExtension rebuild only these)', () => {
+    expect<keyof AsterFlowDef>().type.toBe<'routes' | 'extension'>()
+    expect<keyof DefaultAsterFlowDef>().type.toBe<'routes' | 'extension'>()
   })
 
   // Pins the `infer` branch of WithRoutes/WithExtension: if the pattern stops matching, the
@@ -132,17 +131,6 @@ describe('TS2589 depth', () => {
     expect<IsFlatDef<typeof routed>>().type.toBe<true>()
     expect<IsFlatDef<typeof both>>().type.toBe<true>()
     expect(used.ext0).type.toBe<() => number>()
-  })
-
-  // Non-default driver (Bun): the `infer` pattern must also match, without falling into the MergeProps fallback.
-  test('non-default drive (Bun) also takes the flat infer branch', () => {
-    const bun = new AsterFlow({ driver: adapters.bun })
-    const chain = bun.use(p0).controller(r0).use(p1)
-    expect<IsFlatDef<typeof bun>>().type.toBe<true>()
-    expect<IsFlatDef<typeof chain>>().type.toBe<true>()
-    // `.driver` (not DefOf: inference via intersection with the extension widens to AnyAdapter).
-    expect(chain.driver).type.toBe<typeof bun.driver>()
-    expect(chain.ext1).type.toBe<() => number>()
   })
 
   test('10 plugins + 10 controllers in one chain keep exact types', () => {

@@ -1,15 +1,13 @@
 import { describe, expect, spyOn, test } from 'bun:test'
-import { AsterFlow } from '../core/src/index'
+import { AsterFlow, Adapter } from '../core/src/index'
 import { Match } from '../packages/router/src/controllers/Match'
 import { stripQuery } from '../packages/router/src/utils/path'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime } from '../packages/adapter/src/types/adapter'
 import { HookRunner, Plugin } from '../packages/plugin/src/index'
-import { createBunRequest } from '../packages/request/src/index'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse, HttpErrorBody, isAsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { standalone, bunServer } from './helpers/runtime'
 
 const app = new AsterFlow()
 
@@ -116,12 +114,10 @@ describe('HookRunner fast paths and thenables', () => {
 
 describe('Adapter.dispatch plumbing', () => {
   /**
-   * @returns A standalone Bun adapter clone.
+   * @returns A standalone Bun adapter.
    */
-  function driver(): Adapter<Runtime.Bun> {
-    const adapter: Adapter<Runtime.Bun> = Object.create(adapters.bun)
-    adapter.logger = undefined
-    return adapter
+  function driver(): Adapter {
+    return standalone('bun')
   }
 
   test('sync onRequest/onSend/send values are used without awaiting', async () => {
@@ -145,7 +141,7 @@ describe('Adapter.dispatch plumbing', () => {
     adapter.onFinal = () => { called++ }
     await adapter.dispatch(createBunRequest(new Request('http://t/'), AsterRequest), (response) => response)
     expect(called).toBe(1)
-    expect(error.mock.calls.map((call) => call[0]).filter((message) => message === 'onFinal failed:')).toEqual(['onFinal failed:', 'onFinal failed:'])
+    expect(error.mock.calls.map((call) => call[0]).filter((message) => message === 'onFinal failed')).toEqual(['onFinal failed', 'onFinal failed'])
     error.mockRestore()
   })
 })
@@ -153,16 +149,16 @@ describe('Adapter.dispatch plumbing', () => {
 describe('core plumbing', () => {
   test('onFinal is skipped without hooks but runs a replaced final', async () => {
     let custom = 0
-    const build = () => new AsterFlow({ driver: adapters.bun }).controller(new Method({ path: '/a' }).type(Method.GET).handler(({ response }) => response.success(1)))
+    const build = () => new AsterFlow().controller(new Method({ path: '/a' }).type(Method.GET).handler(({ response }) => response.success(1)))
     const plain = build()
     const observed = build()
     // Stands for a mixin/subclass that replaced the protected `final`.
     Reflect.set(observed, 'final', async () => { custom++ })
-    const first = await plain.driver.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
-    const second = await observed.driver.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
+    const first = await plain.adapter.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
+    const second = await observed.adapter.dispatch(createBunRequest(new Request('http://t/a'), AsterRequest), (response) => response.toResponse())
     expect([first?.status, second?.status]).toEqual([200, 200])
     expect(custom).toBe(1)
-    expect(plain.driver.onFinal!(createBunRequest(new Request('http://t/a'), AsterRequest), new AsterResponse())).toBeUndefined()
+    expect(plain.adapter.onFinal!(createBunRequest(new Request('http://t/a'), AsterRequest), new AsterResponse())).toBeUndefined()
   })
 
   test('routes.match accepts any method casing and strips query and fragment', () => {
@@ -180,9 +176,9 @@ describe('core plumbing', () => {
 
   test('handler args with and without middleware context', async () => {
     const seen: Array<Record<string, unknown>> = []
-    const routed = new AsterFlow({ driver: adapters.bun })
+    const routed = new AsterFlow()
       .controller(new Method({ path: '/plain' }).type(Method.GET).handler((args) => { seen.push({ ...args }); return args.response.success(1) }))
-    const res = await routed.driver.dispatch(createBunRequest(new Request('http://t/plain'), AsterRequest), (response) => response.toResponse())
+    const res = await routed.adapter.dispatch(createBunRequest(new Request('http://t/plain'), AsterRequest), (response) => response.toResponse())
     expect(res?.status).toBe(200)
     expect(Object.keys(seen[0]!).sort()).toEqual(['instance', 'plugins', 'request', 'response', 'schema', 'url'])
   })
@@ -190,10 +186,10 @@ describe('core plumbing', () => {
 
 describe('bun adapter send cache', () => {
   test('serves many distinct methods (cache stays bounded)', async () => {
-    const server = new AsterFlow({ driver: adapters.bun }).controller(new Method({ path: '/m' }).type(Method.GET).handler(({ response }) => response.success(1)))
+    const server = new AsterFlow().controller(new Method({ path: '/m' }).type(Method.GET).handler(({ response }) => response.success(1)))
     await server.listen({ port: 0 })
     try {
-      const port = server.driver.server!.port
+      const port = bunServer(server).port
       const statuses: number[] = []
       for (let index = 0; index < 40; index++) statuses.push((await fetch(`http://127.0.0.1:${port}/m`, { method: `X${index}` })).status)
       statuses.push((await fetch(`http://127.0.0.1:${port}/m`)).status)

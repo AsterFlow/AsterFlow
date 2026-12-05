@@ -1,4 +1,3 @@
-import type { Adapter, Runtime } from '@asterflow/adapter'
 import { AsterResponse } from '@asterflow/response'
 import { MiddlewareRunner, type RouteDefinition } from '@asterflow/router'
 import type { WebSocketRequest } from '../types/websocket'
@@ -33,16 +32,14 @@ export class UpgradeGuards {
    * @returns The refusal, or the context collected by the middlewares.
    */
   static async run(app: WebSocketApp, route: Pick<RouteDefinition, 'middlewares'>, request: WebSocketRequest): Promise<GuardResult> {
-    const driver = app.driver as Adapter<Runtime>
-    const ResponseClass = driver.classes.get(AsterResponse)
-    if (driver.onRequest) {
-      UpgradeGuards.#checking.add(request)
-      try {
-        const answer = await driver.onRequest(request, new ResponseClass())
-        if (UpgradeGuards.#checking.has(request)) return { refusal: answer }
-      } finally {
-        UpgradeGuards.#checking.delete(request)
-      }
+    const adapter = app.adapter
+    const ResponseClass = adapter.classes.get(AsterResponse)
+    UpgradeGuards.#checking.add(request)
+    try {
+      const answer = await adapter.onRequest(request, new ResponseClass())
+      if (UpgradeGuards.#checking.has(request)) return { refusal: answer }
+    } finally {
+      UpgradeGuards.#checking.delete(request)
     }
     const { response: refusal, context } = await MiddlewareRunner.run(route, { request, response: new ResponseClass() })
     return refusal ? { refusal } : { context }

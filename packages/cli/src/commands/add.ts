@@ -84,7 +84,7 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
   const removed = REMOVED_ADAPTERS.filter((name) => deps[name])
   const adapter = detectAdapter(pkg, removed)
   // Not an error: the project may keep its old server next to the app while it migrates.
-  if (removed.length > 0) log.warn(`This project depends on ${removed.join(' and ')}, which AsterFlow 3 has no adapter for: the generated entry uses adapters.${adapter.id}. See ${MIGRATION_GUIDE}`)
+  if (removed.length > 0) log.warn(`This project depends on ${removed.join(' and ')}, which AsterFlow 3 has no adapter for: the generated scripts run on ${adapter.label}. See ${MIGRATION_GUIDE}`)
 
   const plan = new ProjectPlan({ adapter, pluginIds: requested, existingPluginIds: existing, examples })
   const alreadyPresent = requested.filter((id) => existing.includes(id))

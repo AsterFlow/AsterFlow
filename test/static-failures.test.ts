@@ -3,13 +3,13 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, renameSync
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { StaticFile } from '../plugins/static/src/controllers/StaticFile'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on, bunServer, nodeServer } from './helpers/runtime'
 
 const root = tempDir('asterflow-static-failures-')
 const REQUESTS = 10
@@ -40,16 +40,16 @@ async function openFiles(): Promise<number> {
 const extra = (hook?: AnyPlugin) => hook ?? Plugin.create({ name: 'none' })
 const servers = {
   async node(config: Partial<StaticConfig>, hook?: AnyPlugin) {
-    const app = new AsterFlow({ driver: adapters.node }).use(staticPlugin, { root, ...config })
-    app.use(extra(hook))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    return { url: `http://127.0.0.1:${(app.driver.server!.address() as AddressInfo).port}`, close: () => app.close({ force: true }) }
-  },
-  async bun(config: Partial<StaticConfig>, hook?: AnyPlugin) {
-    const app = new AsterFlow({ driver: adapters.bun }).use(staticPlugin, { root, ...config })
+    const app = on(new AsterFlow(), 'node').use(staticPlugin, { root, ...config })
     app.use(extra(hook))
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    return { url: `http://127.0.0.1:${app.driver.server!.port}`, close: () => app.close({ force: true }) }
+    return { url: `http://127.0.0.1:${(nodeServer(app).address() as AddressInfo).port}`, close: () => app.close({ force: true }) }
+  },
+  async bun(config: Partial<StaticConfig>, hook?: AnyPlugin) {
+    const app = new AsterFlow().use(staticPlugin, { root, ...config })
+    app.use(extra(hook))
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    return { url: `http://127.0.0.1:${bunServer(app).port}`, close: () => app.close({ force: true }) }
   }
 }
 

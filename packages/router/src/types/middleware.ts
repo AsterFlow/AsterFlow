@@ -1,4 +1,4 @@
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from '@asterflow/request'
 import type { Request } from '@asterflow/request'
 import type { AsterResponse, BaseContext, BodyMap, Responders } from '@asterflow/response'
 import type { Middleware } from '../controllers/Middleware'

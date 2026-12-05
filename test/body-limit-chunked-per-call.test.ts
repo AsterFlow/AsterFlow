@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { request, type Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { BodyTooLargeError } from '../packages/request/src/index'
 import { Method, RouteInspector } from '../packages/router/src/index'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -13,7 +13,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const RUNTIMES = ['node', 'bun'] as const
 const apps: App[] = []
 afterEach(async () => {
@@ -21,14 +21,14 @@ afterEach(async () => {
 })
 
 async function serve(runtime: typeof RUNTIMES[number], route: Parameters<AsterFlow['controller']>[0], maxBodyBytes?: number): Promise<string> {
-  const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), maxBodyBytes }).controller(route) as unknown as App
+  const app = on(new AsterFlow({ logger: new QuietLogger(), maxBodyBytes }), runtime).controller(route) as unknown as App
   apps.push(app)
-  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
+  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+  return `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 // Truly chunked body (no Content-Length), via node:http.

@@ -1,15 +1,12 @@
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, test } from 'bun:test'
-import type { Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import { Runtime, type NodeUpgradeContext, type UpgradeContext } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, type Adapter, UpgradeRegistry, Runtime, type NodeUpgradeContext, type UpgradeContext } from '../core/src/index'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { Method } from '../packages/router/src/index'
+import { on, bunServer, nodeServer } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -63,21 +60,21 @@ const tagRequests = () => Plugin.create({ name: 'tag' }).mixin(Mixin.into(AsterR
 
 describe('upgrade on node', () => {
   function makeApp(logger = new MemoryLogger()) {
-    const app = new AsterFlow({ driver: adapters.node, logger })
+    const app = on(new AsterFlow({ logger }), 'node')
     apps.push(app)
     return app
   }
-  const port = (app: { driver: { server?: HttpServer } }) => (app.driver.server!.address() as AddressInfo).port
+  const port = (app: { adapter: Adapter }) => (nodeServer(app).address() as AddressInfo).port
 
   test('a handler registered in beforeInitialize receives the app Request class', async () => {
     const app = makeApp()
       .use(tagRequests())
       .use(Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
-        instance.driver.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext))
+        instance.adapter.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext))
       }))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
-    expect(app.driver.server!.listenerCount('upgrade')).toBe(1)
+    expect(nodeServer(app).listenerCount('upgrade')).toBe(1)
     const reply = await rawUpgrade(port(app), 'hello:')
     expect(reply).toStartWith('HTTP/1.1 101')
     expect(reply).toContain('hello:mixed:/socket:node')
@@ -85,12 +82,12 @@ describe('upgrade on node', () => {
 
   test('no handler means no upgrade listener; a later registration attaches exactly once', async () => {
     const app = makeApp()
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const server = app.driver.server!
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const server = nodeServer(app)
     expect(server.listenerCount('upgrade')).toBe(0)
 
-    app.driver.onUpgrade(() => false)
-    app.driver.onUpgrade((ctx) => accept(ctx))
+    app.adapter.onUpgrade(() => false)
+    app.adapter.onUpgrade((ctx) => accept(ctx as NodeUpgradeContext))
     expect(server.listenerCount('upgrade')).toBe(1)
     expect(await rawUpgrade(port(app), 'hello:')).toContain('hello:plain')
   })
@@ -98,24 +95,24 @@ describe('upgrade on node', () => {
   test('an unclaimed upgrade answers 426 and closes; a failing handler is logged and destroys the socket', async () => {
     const logger = new MemoryLogger()
     const app = makeApp(logger)
-    const off = app.driver.onUpgrade(() => false)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const off = app.adapter.onUpgrade(() => false)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
     const refused = await rawUpgrade(port(app))
     expect(refused).toStartWith('HTTP/1.1 426 Upgrade Required\r\n')
     expect(refused).toContain('Connection: close')
 
     off()
-    app.driver.onUpgrade(async () => { throw new Error('upgrade failed') })
+    app.adapter.onUpgrade(async () => { throw new Error('upgrade failed') })
     expect(await rawUpgrade(port(app))).toBe('')
     expect(logger.lines).toContain('error:Upgrade handler failed (upgrade failed)')
   })
 
   test('close() detaches the upgrade listener', async () => {
     const app = makeApp()
-    app.driver.onUpgrade(() => true)
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const server = app.driver.server!
+    app.adapter.onUpgrade(() => true)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const server = nodeServer(app)
     await app.close({ force: true })
     expect(server.listenerCount('upgrade')).toBe(0)
   })
@@ -123,12 +120,12 @@ describe('upgrade on node', () => {
 
 describe('upgrade on bun', () => {
   function makeApp() {
-    const app = new AsterFlow({ driver: adapters.bun, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/socket' }).handler(({ response }) => response.status(426).send('Upgrade Required')))
     apps.push(app)
     return app
   }
-  const wsUrl = (app: { driver: { server?: Bun.Server<unknown> } }) => `ws://127.0.0.1:${app.driver.server!.port}/socket`
+  const wsUrl = (app: { adapter: Adapter }) => `ws://127.0.0.1:${bunServer(app).port}/socket`
 
   function exchange(url: string, message: string): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -142,15 +139,15 @@ describe('upgrade on bun', () => {
     })
   }
 
-  test('setBunWebSocket + onUpgrade: a real WebSocket client exchanges messages', async () => {
+  test('upgrades.set() + onUpgrade: a real WebSocket client exchanges messages', async () => {
     const seen: string[] = []
     const app = makeApp()
       .use(tagRequests())
       .use(Plugin.create({ name: 'ws' }).on('beforeInitialize', ({ instance }) => {
-        instance.driver.upgrades.setBunWebSocket<{ path: string }>({
+        instance.adapter.upgrades.set<{ path: string }>({
           message(ws, message) { ws.send(`echo:${message}:${ws.data.path}`) }
         })
-        instance.driver.onUpgrade((ctx) => {
+        instance.adapter.onUpgrade((ctx) => {
           const { raw, server, request, runtime } = ctx as UpgradeContext<Runtime.Bun>
           seen.push(`${runtime}:${(request as unknown as { tagged(): string }).tagged()}`)
           return server.upgrade(raw, { data: { path: request.getTarget() } })
@@ -164,79 +161,30 @@ describe('upgrade on bun', () => {
 
   test('a declined upgrade falls through to normal routing (426)', async () => {
     const app = makeApp()
-    app.driver.upgrades.setBunWebSocket({ message() {} })
-    app.driver.onUpgrade(() => false)
+    app.adapter.upgrades.set({ message() {} })
+    app.adapter.onUpgrade(() => false)
     await app.listen({ port: 0, hostname: '127.0.0.1' })
 
-    const sent = await fetch(`http://127.0.0.1:${app.driver.server!.port}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
+    const sent = await fetch(`http://127.0.0.1:${bunServer(app).port}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
     expect(sent.status).toBe(426)
   })
 
   test('a websocket handler registered after listen() reloads the server', async () => {
     const app = makeApp()
-    app.driver.onUpgrade((ctx) => {
+    app.adapter.onUpgrade((ctx) => {
       const { raw, server } = ctx as UpgradeContext<Runtime.Bun>
       return server.upgrade(raw, { data: undefined })
     })
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`late:${message}`) } })
+    app.adapter.upgrades.set({ message(ws, message) { ws.send(`late:${message}`) } })
 
     expect(await exchange(wsUrl(app), 'x')).toBe('late:x')
-  })
-
-  test('params.websocket plus setBunWebSocket is a conflict: the callback gets it and listen() rejects', async () => {
-    const app = makeApp()
-    app.driver.upgrades.setBunWebSocket({ message() {} })
-    const errors: Array<Error | null> = []
-    await expect(app.listen({ port: 0, hostname: '127.0.0.1', websocket: { message() {} } } as never, (err) => errors.push(err))).rejects.toThrow('use only one')
-
-    expect(errors[0]?.message).toContain('websocket handler was passed to listen()')
-    expect(app.driver.server).toBeUndefined()
-  })
-
-  test('a late setBunWebSocket never replaces a params.websocket handler', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ driver: adapters.bun, logger })
-    apps.push(app)
-    app.driver.onUpgrade((ctx) => {
-      const { raw, server } = ctx as UpgradeContext<Runtime.Bun>
-      return server.upgrade(raw, { data: undefined })
-    })
-    await app.listen({ port: 0, hostname: '127.0.0.1', websocket: { message(ws: Bun.ServerWebSocket<unknown>, message: string | Buffer) { ws.send(`first:${message}`) } } } as never)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`second:${message}`) } })
-
-    expect(logger.lines.some((line) => line.startsWith('error:A websocket handler was registered after listen()'))).toBe(true)
-    expect(await exchange(wsUrl(app), 'z')).toBe('first:z')
-
-    const errors: unknown[] = []
-    const original = console.error
-    console.error = (...args: unknown[]) => { errors.push(args[0]) }
-    try {
-      const standalone = Object.create(adapters.bun) as typeof adapters.bun
-      Object.assign(standalone, { upgrades: new UpgradeRegistry(), handle: undefined, logger: undefined })
-      standalone.listen({ port: 0, hostname: '127.0.0.1', websocket: { message() {} } } as never)
-      standalone.upgrades.setBunWebSocket({ message() {} })
-      expect(String(errors[0])).toContain('already received one')
-      await standalone.close({ force: true })
-    } finally {
-      console.error = original
-    }
-  })
-
-  test('params.websocket alone is passed to Bun.serve', async () => {
-    const app = makeApp()
-    app.driver.onUpgrade((ctx) => {
-      const { raw, server } = ctx as UpgradeContext<Runtime.Bun>
-      return server.upgrade(raw, { data: undefined })
-    })
-    await app.listen({ port: 0, hostname: '127.0.0.1', websocket: { message(ws: Bun.ServerWebSocket<unknown>, message: string | Buffer) { ws.send(`own:${message}`) } } } as never)
-    expect(await exchange(wsUrl(app), 'y')).toBe('own:y')
   })
 })
 
 describe('UpgradeRegistry', () => {
   test('runs handlers in order until one claims the request; unregister is idempotent', async () => {
-    const registry = new UpgradeRegistry<Runtime.Node>()
+    const registry = new UpgradeRegistry()
     const calls: string[] = []
     const offA = registry.add(() => { calls.push('a'); return false })
     registry.add(async () => { calls.push('b'); return true })
@@ -255,44 +203,30 @@ describe('UpgradeRegistry', () => {
     stop()
   })
 
-  test('returns false when nobody claims it and rejects a second Bun websocket handler', async () => {
+  test('returns false when nobody claims it; a second Bun websocket handler replaces the first', async () => {
     const registry = new UpgradeRegistry()
     expect(await registry.run({} as never)).toBe(false)
-    expect(registry.bunWebSocket).toBeUndefined()
+    expect(registry.socket).toBeUndefined()
     const handler = { message() {} }
-    registry.setBunWebSocket(handler)
-    expect(registry.bunWebSocket).toBe(handler)
-    expect(() => registry.setBunWebSocket({ message() {} })).toThrow('already registered')
-  })
-
-  test('a standalone adapter falls back to console for upgrade failures', async () => {
-    const errors: unknown[] = []
-    const original = console.error
-    console.error = (...args: unknown[]) => { errors.push(args[0]) }
-    try {
-      const driver = Object.create(adapters.node) as typeof adapters.node
-      Object.assign(driver, { upgrades: new UpgradeRegistry(), handle: undefined, logger: undefined })
-      driver.onUpgrade(() => { throw new Error('x') })
-      await driver.listen({ port: 0, host: '127.0.0.1' })
-      const port = (driver.server!.address() as AddressInfo).port
-      expect(await rawUpgrade(port)).toBe('')
-      expect(errors).toContain('Upgrade handler failed:')
-      await driver.close({ force: true })
-    } finally {
-      console.error = original
-    }
+    registry.set(handler)
+    expect(registry.socket).toBe(handler)
+    const next = { message() {} }
+    registry.set(next)
+    expect(registry.socket).toBe(next)
+    registry.set(undefined)
+    expect(registry.socket).toBeUndefined()
   })
 })
 
 describe('upgrade socket errors', () => {
   test('are handled from the moment the socket arrives, before any handler answers', async () => {
-    const app = new AsterFlow({ driver: adapters.node, logger: new MemoryLogger() })
+    const app = on(new AsterFlow({ logger: new MemoryLogger() }), 'node')
     let release: (handled: boolean) => void = () => {}
-    app.driver.onUpgrade(() => new Promise<boolean>((resolve) => { release = resolve }))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    app.adapter.onUpgrade(() => new Promise<boolean>((resolve) => { release = resolve }))
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     try {
       const socket = new PassThrough()
-      app.driver.server!.emit('upgrade', Object.assign(new PassThrough(), { method: 'GET', url: '/ws', headers: { upgrade: 'websocket' } }), socket, Buffer.alloc(0))
+      nodeServer(app).emit('upgrade', Object.assign(new PassThrough(), { method: 'GET', url: '/ws', headers: { upgrade: 'websocket' } }), socket, Buffer.alloc(0))
       expect(socket.listenerCount('error')).toBe(1)
       socket.emit('error', new Error('read ECONNRESET'))
       expect(socket.destroyed).toBe(true)

@@ -1,4 +1,3 @@
-import { Adapter, Runtime } from '@asterflow/adapter'
 import { AsterFlow } from 'asterflow'
 import { AsterRequest } from '@asterflow/request'
 import { cookiePlugin, CookieState, type CookieSigner, type ResolvedCookieState } from '@asterflow/cookie'
@@ -68,11 +67,11 @@ describe('config and stores', () => {
   })
 
   test('secrets is optional in .use() (it may come from cookiePlugin); listen() checks SECRET_MISSING', () => {
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = new AsterFlow()
     // The presence of `cookiePlugin` cannot be typed: without secrets in either one, `listen()` throws SECRET_MISSING.
     expect(app.use(sessionPlugin)).type.not.toRaiseError()
     expect(app.use(sessionPlugin, { cookieName: 'sid' })).type.not.toRaiseError()
-    expect(new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    expect(new AsterFlow()
       .use(cookiePlugin, { secrets: 's' })
       .use(sessionPlugin, {})).type.not.toRaiseError()
     expect(CookieState.for(app)).type.toBe<ResolvedCookieState | undefined>()

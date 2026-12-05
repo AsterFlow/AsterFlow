@@ -1,41 +1,51 @@
-import { Adapter, Runtime, adapters, type AnyAdapter, type OptionsDriver } from '@asterflow/adapter'
+import { AsterFlow, Runtime, type Adapter, type ListenOptions } from 'asterflow'
+import * as request from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
+import type { Server as BunServer } from 'bun'
+import type { Server as HttpServer } from 'http'
 import { describe, expect, test } from 'tstyche'
 
-declare const request: Parameters<Adapter<Runtime.Node>['dispatch']>[0]
+declare const adapter: Adapter
+declare const incoming: Parameters<Adapter['dispatch']>[0]
 
-describe('Adapter types', () => {
-  test('Adapter keeps the runtime', () => {
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-
-    expect(adapter.runtime).type.toBe<Runtime.Node>()
-    expect(adapter).type.toBeAssignableTo<AnyAdapter>()
+describe('runtime chosen by the process', () => {
+  test('the app exposes its runtime and native server', () => {
+    const app = new AsterFlow()
+    expect(app.runtime).type.toBe<Runtime>()
+    expect(app.server).type.toBe<BunServer<unknown> | HttpServer | undefined>()
+    expect(app.adapter).type.toBe<Adapter>()
   })
 
-  test('listen driver is callable with the runtime params', () => {
-    type Listen = OptionsDriver<Runtime.Node>['listen']
-
-    expect<Listen>().type.toBeCallableWith({ port: 0 })
+  test('there is no driver option', () => {
+    expect(AsterFlow).type.not.toBeConstructableWith({ driver: {} })
+    expect(AsterFlow).type.toBeConstructableWith({ maxBodyBytes: 1 })
   })
 
+  test('listen() takes the options of every runtime', () => {
+    const app = new AsterFlow()
+    expect(app.listen).type.toBeCallableWith({ port: 0, hostname: '127.0.0.1' } satisfies ListenOptions)
+    expect(app.listen).type.toBeCallableWith()
+    expect(app.listen).type.not.toBeCallableWith({ port: 0 }, () => {})
+    expect(app.listen).type.not.toBeCallableWith({ port: '80' })
+    expect(app.listen({ port: 0 })).type.toBe<Promise<void>>()
+  })
+
+  test('the request package has no runtime code', () => {
+    expect(request).type.not.toHaveProperty('createBunRequest')
+    expect(request).type.not.toHaveProperty('createNodeRequest')
+    expect(request.Runtime.Bun).type.toBe<Runtime.Bun>()
+  })
+})
+
+describe('Adapter', () => {
   test('dispatch resolves to what the runtime sender returns', () => {
-    const node = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-
-    expect(node.dispatch(request, (response: AsterResponse) => response.toResponse())).type.toBe<Promise<Response | undefined>>()
-    expect(node.dispatch(request, async () => 'sent')).type.toBe<Promise<string | undefined>>()
+    expect(adapter.dispatch(incoming, (response: AsterResponse) => response.toResponse())).type.toBe<Promise<Response | undefined>>()
+    expect(adapter.dispatch(incoming, async () => 'sent')).type.toBe<Promise<string | undefined>>()
   })
 
-  test('listen sees the Adapter as `this`', () => {
-    new Adapter({
-      runtime: Runtime.Node,
-      listen() {
-        expect(this).type.toBe<Adapter<Runtime.Node>>()
-      }
-    })
-  })
-
-  test('built-in adapters are runtime-specific', () => {
-    expect(adapters.bun).type.toBe<Adapter<Runtime.Bun>>()
-    expect(adapters.node).type.toBe<Adapter<Runtime.Node>>()
+  test('runtime is read-only', () => {
+    expect(adapter).type.toHaveProperty('runtime')
+    // @ts-expect-error -- the runtime is picked by the process
+    adapter.runtime = Runtime.Node
   })
 })

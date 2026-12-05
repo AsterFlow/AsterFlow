@@ -3,12 +3,14 @@ import { createServer, request as httpRequest, type IncomingHttpHeaders, type In
 import { connect, type AddressInfo } from 'net'
 import { Readable } from 'stream'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { ClassRegistry, Mixin, Plugin, PluginConfigError } from '../packages/plugin/src/index'
-import { BodyTooLargeError, createBunRequest, createNodeRequest, Request } from '../packages/request/src/index'
+import { BodyTooLargeError, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { on, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -25,7 +27,7 @@ class MemoryLogger extends Logger {
 }
 
 type Runtime = 'node' | 'bun'
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 
 const apps: App[] = []
 const servers: HttpServer[] = []
@@ -39,12 +41,12 @@ const RUNTIMES: Runtime[] = ['node', 'bun']
 async function listen(app: unknown, runtime: Runtime): Promise<string> {
   const target = app as App
   apps.push(target)
-  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
+  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
-    return (target.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (target.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
+  return `http://127.0.0.1:${((target.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 /** Pedido HTTP: `chunks` sem Content-Length vira chunked. */
@@ -76,11 +78,11 @@ function rawHttp(url: string, head: string): Promise<string> {
   })
 }
 
-const makeApp = (driver: AnyAdapter, maxBodyBytes?: number) => new AsterFlow({ driver, logger: new MemoryLogger(), maxBodyBytes })
+const makeApp = (runtime: RuntimeName, maxBodyBytes?: number) => on(new AsterFlow({ logger: new MemoryLogger(), maxBodyBytes }), runtime)
 
 describe('per-call body limit does not poison the shared read', () => {
   test.each(RUNTIMES)('%s: chunked getBody({ maxBytes }) rejects only that call', async (runtime) => {
-    const app = makeApp(adapters[runtime] as AnyAdapter, 1000).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => {
+    const app = makeApp(runtime, 1000).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => {
       // Concurrent: the plain `getBody()` does not inherit the lower limit.
       const [tight, plain] = await Promise.allSettled([request.getBody({ maxBytes: 4 }), request.getBody()])
       const after = await request.getBody()
@@ -98,7 +100,7 @@ describe('per-call body limit does not poison the shared read', () => {
   })
 
   test('the global limit still fails for everyone', async () => {
-    const app = makeApp(adapters.node as AnyAdapter, 4).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody({ maxBytes: 2 }) as never)))
+    const app = makeApp('node', 4).controller(new Method({ path: '/b', type: ['post'] }).handler(async ({ request, response }) => response.success(await request.getBody({ maxBytes: 2 }) as never)))
     const url = await listen(app, 'node')
     const res = await send(`${url}/b`, { method: 'POST', headers: { 'transfer-encoding': 'chunked' }, chunks: ['123456'] })
     expect(res.status).toBe(413)
@@ -132,7 +134,7 @@ describe('header lines', () => {
   })
 
   test.each(RUNTIMES)('%s: Set-Cookie lines reach the client separately', async (runtime) => {
-    const app = makeApp(adapters[runtime] as AnyAdapter).controller(new Method({ path: '/c', type: ['get'] }).handler(({ response }) => {
+    const app = makeApp(runtime).controller(new Method({ path: '/c', type: ['get'] }).handler(({ response }) => {
       response.setCookie('sid', 'a', { path: '/' })
       response.setCookie('sid', 'b', { path: '/admin', domain: 'example.com' })
       response.setCookie('sid', 'c', { path: '/' })
@@ -150,13 +152,13 @@ describe('duplicate Cookie header lines on the wire', () => {
   const route = () => new Method({ path: '/h', type: ['get'] }).handler(({ request, response }) => response.success({ all: request.getHeaderAll('cookie') }))
 
   test('node keeps one value per line', async () => {
-    const app = makeApp(adapters.node as AnyAdapter).controller(route())
+    const app = makeApp('node').controller(route())
     const body = await rawHttp(await listen(app, 'node'), head)
     expect(JSON.parse(body)).toEqual({ all: ['a=1', 'b=2'] })
   })
 
   test('bun: merged by the runtime, split back to the cookie pairs', async () => {
-    const app = makeApp(adapters.bun as AnyAdapter).controller(route())
+    const app = makeApp('bun').controller(route())
     const body = await rawHttp(await listen(app, 'bun'), head)
     const all = (JSON.parse(body) as { all: string[] }).all
     // Bun 1.4 joins with '; ' (one value); standard Fetch with ', ' (split again).
@@ -194,12 +196,12 @@ describe('plugins on every adapter', () => {
     const logger = new MemoryLogger()
     const a = Plugin.create({ name: 'a' }).config({ secret: 'a' })
     const b = Plugin.create({ name: 'b' }).config({ secret: 'b' })
-    const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger }).use(a).use(b)
+    const app = on(new AsterFlow({ logger }), runtime).use(a).use(b)
     await listen(app, runtime)
     expect(logger.lines.filter((line) => line.startsWith('warn:Plugin context key collision'))).toHaveLength(1)
 
     const session = Plugin.create({ name: 'session' }).config<{ secrets?: string[] }>({}).optionalDependency('cookie', { requiresWhenAbsent: ['secrets'] })
-    const lonely = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new MemoryLogger() }).use(session)
+    const lonely = on(new AsterFlow({ logger: new MemoryLogger() }), runtime).use(session)
     await expect(listen(lonely, runtime)).rejects.toBeInstanceOf(PluginConfigError)
   })
 })

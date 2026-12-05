@@ -1,22 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { request as httpRequest, type IncomingHttpHeaders, type Server as HttpServer } from 'http'
+import { request as httpRequest, type IncomingHttpHeaders, type Server as HttpServer, IncomingMessage } from 'http'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { BodyTooLargeError } from '../packages/request/src/controllers/BodyReadError'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
 import { Method, RouteInspector } from '../packages/router/src/index'
-import { IncomingMessage } from 'http'
 import { Socket } from 'net'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { on, standalone, type RuntimeName } from './helpers/runtime'
 
 /** Waits (via loop events, no fixed deadline) until `check()` holds; fails after 2s. */
 async function until(check: () => boolean, timeoutMs = 2000): Promise<void> {
@@ -44,7 +42,7 @@ class MemoryLogger extends Logger {
 type App = {
   listen: (...args: never[]) => Promise<void>
   close(): Promise<void>
-  driver: AnyAdapter
+  adapter: Adapter
 }
 
 const apps: App[] = []
@@ -56,23 +54,23 @@ const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as
 
 const runtimes = {
   node: {
-    driver: adapters.node,
+    runtime: 'node',
     async listen(app: App) {
-      await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-      return httpUrl(app.driver.server as HttpServer)
+      await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+      return httpUrl(app.adapter.server as HttpServer)
     }
   },
   bun: {
-    driver: adapters.bun,
+    runtime: 'bun',
     async listen(app: App) {
       await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-      return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+      return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
     }
   }
 } as const
 
-function makeApp(driver: AnyAdapter, options: { logger?: Logger, maxBodyBytes?: number } = {}) {
-  return new AsterFlow({ driver, logger: options.logger ?? new MemoryLogger(), maxBodyBytes: options.maxBodyBytes })
+function makeApp(runtime: RuntimeName, options: { logger?: Logger, maxBodyBytes?: number } = {}) {
+  return on(new AsterFlow({ logger: options.logger ?? new MemoryLogger(), maxBodyBytes: options.maxBodyBytes }), runtime)
 }
 
 async function start(app: unknown, runtime: keyof typeof runtimes = 'node'): Promise<string> {
@@ -98,7 +96,7 @@ function raw(url: string, options: { method?: string, headers?: Record<string, s
 describe.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('HEAD routing on %s', (runtime) => {
   test('HEAD falls back to GET, explicit HEAD wins, no GET is 404', async () => {
     const seen: Array<string | undefined> = []
-    const app = makeApp(runtimes[runtime].driver)
+    const app = makeApp(runtimes[runtime].runtime)
       .use(Plugin.create({ name: 'spy' }).on('onSend', ({ router }) => { seen.push(router?.path) }))
       .controller(new Method({ path: '/item' }).handler(({ response }) => response.setHeader('X-Item', '1').success({ ok: true })))
       .controller(new Method({ path: '/explicit' }).handler(({ response }) => response.success('get')))
@@ -130,7 +128,7 @@ describe.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('HEAD routi
 
 describe('routes.find and all-method routes', () => {
   test('specific verb wins over all; all matches any verb', async () => {
-    const app = makeApp(adapters.node)
+    const app = makeApp('node')
       .controller(new Method({ path: '/any', type: ['all'] }).handler(({ request, response }) => response.success(`all:${request.getMethod()}`)))
       .controller(new Method({ path: '/mixed' }).handler(({ response }) => response.success('get')))
       .controller(new Method({ path: '/mixed', type: ['all'] }).handler(({ response }) => response.success('all')))
@@ -167,7 +165,7 @@ describe('hook ordering', () => {
       .on('onSend', record('c:send:first2'), { order: 'first', priority: 5 })
       .on('beforeInitialize', record('c:init:first'), { order: 'first' })
       .on('onFinal', record('c:final'))
-    const app = makeApp(adapters.node).use(a).use(b)
+    const app = makeApp('node').use(a).use(b)
       .controller(new Method({ path: '/x' }).handler(({ response }) => response.success('x')))
     // `use()` after a `collectHooks` (via listen) invalidates the cache.
     app.use(c)
@@ -205,7 +203,7 @@ describe('final-response guarantee', () => {
       }, { final: true, order: 'last' })
       .on('onFinal', ({ response }) => { finals.push({ status: Number(response.getStatus()), cors: response.getHeader('X-Cors') }) })
       .on('onFinal', () => { throw new Error('onFinal boom') })
-    const app = makeApp(adapters.node, { logger }).use(plugin)
+    const app = makeApp('node', { logger }).use(plugin)
       .controller(new Method({ path: '/swap' }).handler(({ response }) => response.success('a')))
       .controller(new Method({ path: '/boom' }).handler(({ response }) => response.success('a')))
       .controller(new Method({ path: '/final-boom' }).handler(({ response }) => response.success('a')))
@@ -228,50 +226,37 @@ describe('final-response guarantee', () => {
 
   test('dispatch calls onFinal once with the fallback 500, the stream error, and logs its failure', async () => {
     const make = () => {
-      const driver = Object.create(adapters.node) as Adapter<never>
-      driver.logger = new MemoryLogger()
       const finals: Array<{ status: number, error: unknown }> = []
-      driver.onFinal = (_request, response, error) => { finals.push({ status: Number(response.getStatus()), error }) }
-      return { driver, finals }
+      const adapter = standalone('node', {
+        logger: new MemoryLogger(),
+        onFinal: (_request, response, error) => { finals.push({ status: Number(response.getStatus()), error }) }
+      })
+      return { adapter, finals }
     }
     const request = new AsterRequest(new IncomingMessage(new Socket()), { getBody: () => ({}), getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/' }) as never
 
     const failing = make()
-    failing.driver.onRequest = () => { throw new Error('handler') }
-    expect(await failing.driver.dispatch(request, (response) => response.getStatus())).toBe(500)
+    failing.adapter.onRequest = () => { throw new Error('handler') }
+    expect(await failing.adapter.dispatch(request, (response) => response.getStatus())).toBe(500)
     expect(failing.finals).toEqual([{ status: 500, error: undefined }])
 
     const streaming = make()
-    streaming.driver.onRequest = () => new AsterResponse().success('ok')
+    streaming.adapter.onRequest = () => new AsterResponse().success('ok')
     const streamErr = new ResponseStreamError('abort', { cause: new Error('abort'), aborted: true })
-    expect(await streaming.driver.dispatch(request, () => { throw streamErr })).toBeUndefined()
+    expect(await streaming.adapter.dispatch(request, () => { throw streamErr })).toBeUndefined()
     expect(streaming.finals).toEqual([{ status: 200, error: streamErr }])
 
     const fatal = make()
-    fatal.driver.onRequest = () => new AsterResponse().success('ok')
+    fatal.adapter.onRequest = () => new AsterResponse().success('ok')
     const sendErr = new Error('send')
-    expect(await fatal.driver.dispatch(request, () => { throw sendErr })).toBeUndefined()
+    expect(await fatal.adapter.dispatch(request, () => { throw sendErr })).toBeUndefined()
     expect(fatal.finals).toEqual([{ status: 500, error: sendErr }])
 
     const throwing = make()
-    throwing.driver.onRequest = () => new AsterResponse().success('ok')
-    throwing.driver.onFinal = () => { throw new Error('final') }
-    expect(await throwing.driver.dispatch(request, (response) => response.getStatus())).toBe(200)
-    expect((throwing.driver.logger as MemoryLogger).lines).toContain('error:onFinal failed')
-
-    const bare = Object.create(adapters.node) as Adapter<never>
-    bare.logger = undefined
-    bare.onRequest = () => new AsterResponse().success('ok')
-    bare.onFinal = () => { throw new Error('final') }
-    const original = console.error
-    const printed: unknown[] = []
-    console.error = (...args: unknown[]) => { printed.push(args[0]) }
-    try {
-      expect(await bare.dispatch(request, (response) => response.getStatus())).toBe(200)
-    } finally {
-      console.error = original
-    }
-    expect(printed).toEqual(['onFinal failed:'])
+    throwing.adapter.onRequest = () => new AsterResponse().success('ok')
+    throwing.adapter.onFinal = () => { throw new Error('final') }
+    expect(await throwing.adapter.dispatch(request, (response) => response.getStatus())).toBe(200)
+    expect((throwing.adapter.logger as MemoryLogger).lines).toContain('error:onFinal failed')
   })
 })
 
@@ -282,7 +267,7 @@ describe('plugin contexts and locals', () => {
       .on('onRequest', ({ instance, request }) => {
         Object.assign(request.locals, { jwtSecret: instance.plugin('jwt')?.secret })
       })
-    const app = makeApp(adapters.node).use(jwt).use(auth)
+    const app = makeApp('node').use(jwt).use(auth)
       .controller(new Method({ path: '/ctx' }).handler(({ request, response, plugins }) =>
         response.success({ locals: request.locals, flat: plugins.secret })))
     expect(app.plugin(jwt)?.secret).toBe('jwt-secret')
@@ -301,13 +286,13 @@ describe('plugin contexts and locals', () => {
     const sameLogger = new MemoryLogger()
     const sameA = Plugin.create({ name: 'same-a' }).config({ shared: 'v1' })
     const sameB = Plugin.create({ name: 'same-b' }).config({ shared: 'v1' })
-    await start(makeApp(adapters.node, { logger: sameLogger }).use(sameA).use(sameB))
+    await start(makeApp('node', { logger: sameLogger }).use(sameA).use(sameB))
     expect(collisions(sameLogger)).toEqual([])
 
     const diffLogger = new MemoryLogger()
     const diffA = Plugin.create({ name: 'diff-a' }).config({ shared: 'v1' })
     const diffB = Plugin.create({ name: 'diff-b' }).config({ shared: 'v2' })
-    const app = makeApp(adapters.node, { logger: diffLogger }).use(diffA).use(diffB)
+    const app = makeApp('node', { logger: diffLogger }).use(diffA).use(diffB)
     await start(app)
     expect(collisions(diffLogger)).toHaveLength(1)
     expect(collisions(diffLogger)[0]).toStartWith('warn:')
@@ -320,7 +305,7 @@ describe('maxBodyBytes', () => {
     .handler(({ response, schema }) => response.success(schema))
 
   test.each(['node', 'bun'] as const)('%s: 413 for declared and chunked bodies, at-limit is allowed', async (runtime) => {
-    const app = makeApp(runtimes[runtime].driver, { maxBodyBytes: 16 }).controller(schemaRoute())
+    const app = makeApp(runtimes[runtime].runtime, { maxBodyBytes: 16 }).controller(schemaRoute())
     const url = await start(app, runtime)
 
     const ok = await raw(`${url}/echo`, { method: 'POST', headers: { 'content-type': 'application/json' }, chunks: ['{"a":"1234567"}'] })
@@ -343,7 +328,7 @@ describe('maxBodyBytes', () => {
       }
     })
     for (const runtime of ['node', 'bun'] as const) {
-      const url = await start(makeApp(runtimes[runtime].driver, { maxBodyBytes: 8 }).controller(route), runtime)
+      const url = await start(makeApp(runtimes[runtime].runtime, { maxBodyBytes: 8 }).controller(route), runtime)
       expect((await raw(`${url}/raw`, { method: 'POST', chunks: ['1234'] })).body).toBe('1234')
       expect((await raw(`${url}/raw`, { method: 'POST', chunks: ['12345', '67890'] })).body).toBe('too large')
       expect((await raw(`${url}/raw`, { method: 'POST', headers: { 'content-length': '10' }, chunks: ['1234567890'] })).body).toBe('too large')
@@ -411,7 +396,7 @@ describe('maxBodyBytes', () => {
 
 describe('getMethod is upper-case on every adapter', () => {
   test.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('%s', async (runtime) => {
-    const app = makeApp(runtimes[runtime].driver)
+    const app = makeApp(runtimes[runtime].runtime)
       .controller(new Method({ path: '/m', type: ['patch'] }).handler(({ request, response }) => response.success(request.getMethod())))
     const url = await start(app, runtime)
     expect(await (await fetch(`${url}/m`, { method: 'PATCH' })).text()).toBe('PATCH')
@@ -432,7 +417,7 @@ describe('response null-body statuses', () => {
     expect(new AsterResponse().payloadTooLarge({ big: true }).getStatus()).toBe(413)
 
     for (const runtime of ['node', 'bun'] as const) {
-      const app = makeApp(runtimes[runtime].driver)
+      const app = makeApp(runtimes[runtime].runtime)
         .controller(new Method({ path: '/etag' }).handler(({ response }) => response.setHeader('ETag', '"1"').notModified()))
         .controller(new Method({ path: '/empty' }).handler(({ response }) => response.noContent(undefined)))
       const url = await start(app, runtime)

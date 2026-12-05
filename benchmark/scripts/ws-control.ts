@@ -11,7 +11,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { adapters } from '../../packages/adapter/src/index.ts'
 import { Method } from '../../packages/router/src/index.ts'
 import { createMatrixApp } from '../shared/plugin-apps.ts'
 
@@ -61,10 +60,10 @@ async function serve(target: Target): Promise<void> {
     console.log(`READY ${server.port}`)
     return
   }
-  const app = createMatrixApp(adapters.bun, 'websocket')
+  const app = createMatrixApp('websocket')
     .controller(new Method({ path: '/cpu' }).type(Method.GET).handler(({ response }) => response.json({ cpu: cpuTime() })))
   await app.listen({ port: 0, hostname: '127.0.0.1' })
-  console.log(`READY ${app.driver.server?.port}`)
+  console.log(`READY ${(app.server as Bun.Server<unknown>).port}`)
 }
 
 /**

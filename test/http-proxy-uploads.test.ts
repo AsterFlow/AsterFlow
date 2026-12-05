@@ -2,11 +2,11 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { UpstreamTimer } from '../plugins/http-proxy/src/controllers/UpstreamTimer'
 import { Method } from '../packages/router/src/index'
 import { multipartPlugin } from '../plugins/multipart/src/index'
 import { httpProxyPlugin, type HttpProxyConfig, type ProxyTransport } from '../plugins/http-proxy/src/index'
+import { on, bunServer } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -37,10 +37,10 @@ async function upstream(delay = 0): Promise<string> {
 }
 
 async function proxy(config: HttpProxyConfig, maxBodyBytes?: number): Promise<number> {
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes }).use(httpProxyPlugin, config)
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  const app = on(new AsterFlow({ logger: new QuietLogger(), maxBodyBytes }), 'node').use(httpProxyPlugin, config)
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
-  return ((app.driver.server as Server).address() as AddressInfo).port
+  return ((app.adapter.server as Server).address() as AddressInfo).port
 }
 
 /** Opens a connection, writes the headers and collects the answer. */
@@ -78,10 +78,10 @@ describe('requests without a body', () => {
     let port: number
     if (name === 'node') port = await proxy({ routes: { '/api': url } })
     else {
-      const app = new AsterFlow({ driver: adapters.bun, logger: new QuietLogger() }).use(httpProxyPlugin, { routes: { '/api': url } })
+      const app = new AsterFlow({ logger: new QuietLogger() }).use(httpProxyPlugin, { routes: { '/api': url } })
       await app.listen({ port: 0, hostname: '127.0.0.1' })
       cleanup.push(() => app.close({ force: true }))
-      port = app.driver.server!.port!
+      port = bunServer(app).port!
     }
     const send = (method: string, headers: string) => new Promise<string>((resolve) => {
       const socket = connect(port, '127.0.0.1', () => socket.write(`${method} /api/d HTTP/1.1\r\nHost: h\r\nConnection: close\r\n${headers}\r\n`))
@@ -146,12 +146,12 @@ test.each(['node', 'fetch'] as ProxyTransport[])('maxBodyBytes of a target repla
 
 test('multipart uploads are forwarded untouched when the multipart plugin is registered first', async () => {
   const target = await upstream()
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
     .use(multipartPlugin).use(httpProxyPlugin, { routes: { '/api': target } })
     .controller(new Method({ path: '/route', type: ['post'] }).proxy(target).handler(({ response }) => response.success({})))
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
-  const { port } = (app.driver.server as Server).address() as AddressInfo
+  const { port } = (app.adapter.server as Server).address() as AddressInfo
   const body = '--b\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n'
   for (const path of ['/api/x', '/route']) {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=b' }, body })

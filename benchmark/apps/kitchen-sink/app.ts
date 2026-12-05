@@ -5,13 +5,12 @@
  * the 8 hook events and the error paths).
  *
  * It is the target of the integration suite (`test/kitchen-sink.test.ts`) and
- * can be served by the HTTP benchmark (`createKitchenSink({ adapter })`).
+ * can be served by the HTTP benchmark (`createKitchenSink()`).
  */
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../../../core/src/index.ts'
-import { adapters } from '../../../packages/adapter/src/index.ts'
 import { Mixin, Plugin } from '../../../packages/plugin/src/index.ts'
 import { AsterResponse } from '../../../packages/response/src/index.ts'
 import { Method, RouteInspector } from '../../../packages/router/src/index.ts'
@@ -52,13 +51,8 @@ export const KITCHEN_EVENTS = ['beforeInitialize', 'afterInitialize', 'onRequest
 /** Name of one hook event recorded by the `kitchen` plugin. */
 export type KitchenEvent = typeof KITCHEN_EVENTS[number]
 
-/** Runtime that serves the kitchen sink (native adapters only). */
-export type KitchenRuntime = 'bun' | 'node'
-
 /** Options of {@link createKitchenSink}. */
 export interface KitchenSinkOptions {
-  /** Native adapter that serves the app. */
-  adapter: KitchenRuntime
   /** Upstream origin for `/proxy/*` (`@asterflow/http-proxy`); defaults to an unreachable port so the proxy answers 502. */
   proxyTarget?: string
   /** Folder with `public/` and `routes/`; defaults to the one of this file. */
@@ -148,19 +142,18 @@ const rawUpload = RouteInspector.extend(new Method({ path: '/stream/upload' }).t
   })
 
 /**
- * Builds the kitchen-sink app on the given native adapter.
+ * Builds the kitchen-sink app, served by the runtime of the process.
  *
  * @param options - Adapter, proxy upstream and logger.
  * @returns The app plus its hook counters.
  */
-export function createKitchenSink(options: KitchenSinkOptions) {
+export function createKitchenSink(options: KitchenSinkOptions = {}) {
   const events = new KitchenEvents()
   const jwt = new JWT({ secret: KITCHEN_JWT_SECRET, sign: { expiresIn: '15m' } })
-  const driver = options.adapter === 'bun' ? adapters.bun : adapters.node
   const directory = options.directory ?? HERE
   const store = new Map<number, z.infer<typeof itemSchema>>()
 
-  const app = new AsterFlow({ driver, logger: options.logger ?? new SilentLogger() })
+  const app = new AsterFlow({ logger: options.logger ?? new SilentLogger() })
     .use(kitchenPlugin(events))
     .use(helmetPlugin)
     .use(corsPlugin, { origin: ['https://app.kitchen.test'], credentials: true, exposedHeaders: ['x-kitchen-hooks'] })

@@ -77,7 +77,7 @@ describe('add', () => {
     await runAdd({ names: ['multipart', 'cors'], directory: dir })
     expect(await calls()).toEqual([command])
     const { dependencies } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'))
-    expect(Object.keys(dependencies)).toEqual(['@asterflow/adapter', '@asterflow/cors', '@asterflow/multipart', '@asterflow/router'])
+    expect(Object.keys(dependencies)).toEqual(['@asterflow/cors', '@asterflow/multipart', '@asterflow/router'])
     expect(new Set(Object.values(dependencies)).size).toBe(1)
     expect(process.exitCode).toBe(0)
   })
@@ -150,7 +150,7 @@ describe('a machine without Bun', () => {
     expect(text).toContain('npm run dev')
     const { scripts } = JSON.parse(await readFile(join(root, 'viaNpx/package.json'), 'utf-8')) as { scripts: Record<string, string> }
     for (const script of Object.values(scripts)) expect(script).not.toMatch(/\bbun\b/)
-    expect(await readFile(join(root, 'viaNpx/src/index.ts'), 'utf-8')).toContain('adapters.node')
+    expect(await readFile(join(root, 'viaNpx/src/index.ts'), 'utf-8')).toContain('new AsterFlow()')
     const readme = await readFile(join(root, 'viaNpx/README.md'), 'utf-8')
     expect(readme).toContain('npm run dev')
     expect(readme).not.toContain('bun run')

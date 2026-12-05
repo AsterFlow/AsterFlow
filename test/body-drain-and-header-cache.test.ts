@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { Readable } from 'node:stream'
 import { AsterFlow, ErrorLog, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { AsterRequest, BodyTooLargeError, createNodeRequest } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Match, Method } from '../packages/router/src/index'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -13,7 +12,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-const app = () => new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new QuietLogger() })
+const app = () => new AsterFlow({ logger: new QuietLogger() })
   .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
   .controller(new Method({ path: '/static', type: ['get'] }).handler(({ response }) => response.success('ok')))
 

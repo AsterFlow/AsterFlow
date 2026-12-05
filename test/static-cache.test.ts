@@ -3,13 +3,13 @@ import type { Stats } from 'node:fs'
 import { mkdir, rename, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { AsterFlow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
 import { DEFAULT_CACHE, StaticBodyCache, TtlMap, resolveCacheOptions } from '../plugins/static/src/controllers/StaticCache'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
 let base: string
 let root: string
@@ -28,7 +28,7 @@ beforeAll(async () => {
 
 
 async function ready(config: Partial<StaticConfig>) {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) }).use(staticPlugin, { root, ...config })
+  const app = offline(new AsterFlow()).use(staticPlugin, { root, ...config })
   await Reflect.apply(app.listen, app, [{}])
   return app
 }
@@ -37,7 +37,7 @@ type App = Awaited<ReturnType<typeof ready>>
 async function call(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const Ctor = app.classes.get(Request)
   const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => method, getTarget: () => url })
-  const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
+  const response = await app.adapter.dispatch(request, (r: AsterResponse) => r)
   if (!(response instanceof AsterResponse)) throw new Error(`no response for ${url}`)
   const web = response.toResponse({ method })
   return { status: web.status, text: await web.text(), header: (name: string) => web.headers.get(name) }

@@ -124,7 +124,7 @@ async function main(): Promise<void> {
 
   // `publish/node_modules/<pkg>` -> `publish/<dir>`. The project reaches `publish/<pkg>`
   // through a symlink, and imports are resolved from the real path of the importing file.
-  // Without these links, `publish/adapter/dist/...` would find `@asterflow/request` in the
+  // Without these links, `publish/router/dist/...` would find `@asterflow/request` in the
   // root `node_modules`, which points to the source, without `dist/`. The build keeps this folder.
   rmSync(modulesDir, { recursive: true, force: true })
   for (const { path, manifest } of packages) {

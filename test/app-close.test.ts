@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime, type AnyAdapter } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter } from '../core/src/index'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { Method } from '../packages/router/src/index'
+import { on, standalone, nodeServer, type RuntimeName } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   readonly lines: string[] = []
@@ -37,19 +35,19 @@ const streamed = () => new Method({ path: '/stream' }).handler(({ response }) =>
  */
 function closeRecorder(events: string[]) {
   return Plugin.create({ name: 'close-recorder' })
-    .on('beforeClose', ({ instance }) => { events.push(`beforeClose:${instance.driver.server ? 'up' : 'down'}`) })
-    .on('onClose', ({ instance }) => { events.push(`onClose:${instance.driver.server ? 'up' : 'down'}`) })
+    .on('beforeClose', ({ instance }) => { events.push(`beforeClose:${instance.adapter.server ? 'up' : 'down'}`) })
+    .on('onClose', ({ instance }) => { events.push(`onClose:${instance.adapter.server ? 'up' : 'down'}`) })
 }
 
 /** App seen without the concrete runtime (the tests go through both adapters). */
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
-  driver: Adapter<Runtime.Node>
+  adapter: Adapter
 }
 
 interface Target {
   name: string
-  driver: AnyAdapter
+  runtime: RuntimeName
   /** Boots the app and returns the base URL. */
   listen(app: LooseApp): Promise<string>
 }
@@ -59,18 +57,18 @@ const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as
 const targets: Target[] = [
   {
     name: 'node',
-    driver: adapters.node,
+    runtime: 'node',
     async listen(app) {
-      await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
+      await app.listen({ port: 0, hostname: '127.0.0.1' })
+      return httpUrl(app.adapter.server as HttpServer)
     }
   },
   {
     name: 'bun',
-    driver: adapters.bun,
+    runtime: 'bun',
     async listen(app) {
       await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-      return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+      return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
     }
   }
 ]
@@ -78,11 +76,11 @@ const targets: Target[] = [
 describe.each(targets)('app.close() on $name', (target) => {
   test('beforeClose, server stop and onClose run in order; the port stops answering', async () => {
     const events: string[] = []
-    const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger: new QuietLogger() }).use(closeRecorder(events)).controller(hello()).controller(streamed())
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime).use(closeRecorder(events)).controller(hello()).controller(streamed())
     const url = await target.listen(app as unknown as LooseApp)
     cleanup.push(() => app.close({ force: true }))
 
-    expect(app.driver.server).toBeDefined()
+    expect(app.adapter.server).toBeDefined()
     expect(await (await fetch(`${url}/hello`)).json()).toEqual({ hello: true })
     const stream = await fetch(`${url}/stream`)
     expect(stream.headers.get('content-type')).toStartWith('text/plain')
@@ -90,13 +88,13 @@ describe.each(targets)('app.close() on $name', (target) => {
 
     await app.close({ force: true })
     expect(events).toEqual(['beforeClose:up', 'onClose:down'])
-    expect(app.driver.server).toBeUndefined()
+    expect(app.adapter.server).toBeUndefined()
     await expect(fetch(`${url}/hello`)).rejects.toThrow()
   })
 
   test('listen → close → listen → close stops both servers', async () => {
     const events: string[] = []
-    const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger: new QuietLogger() }).use(closeRecorder(events)).controller(hello())
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime).use(closeRecorder(events)).controller(hello())
     cleanup.push(() => app.close({ force: true }))
 
     const first = await target.listen(app as unknown as LooseApp)
@@ -106,26 +104,26 @@ describe.each(targets)('app.close() on $name', (target) => {
     const second = await target.listen(app as unknown as LooseApp)
     expect((await fetch(`${second}/hello`)).status).toBe(200)
     await app.close({ force: true })
-    expect(app.driver.server).toBeUndefined()
+    expect(app.adapter.server).toBeUndefined()
     await expect(fetch(`${second}/hello`)).rejects.toThrow()
     expect(events).toEqual(['beforeClose:up', 'onClose:down', 'beforeClose:up', 'onClose:down'])
   })
 
   test('listen() twice without close() throws and keeps the first server', async () => {
-    const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger: new QuietLogger() }).controller(hello())
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime).controller(hello())
     cleanup.push(() => app.close({ force: true }))
     const url = await target.listen(app as unknown as LooseApp)
-    const server = app.driver.server
+    const server = app.adapter.server
 
     await expect(target.listen(app as unknown as LooseApp)).rejects.toThrow('already listening')
-    expect(app.driver.server).toBe(server)
+    expect(app.adapter.server).toBe(server)
     expect((await fetch(`${url}/hello`)).status).toBe(200)
   })
 
   test('close() while listen() is still starting stops the server it brings up', async () => {
     let unblock = () => {}
     const gate = new Promise<void>((resolve) => { unblock = resolve })
-    const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime)
       .use(Plugin.create({ name: 'slow-start' }).on('beforeInitialize', () => gate))
       .controller(hello())
     cleanup.push(() => app.close({ force: true }))
@@ -135,22 +133,22 @@ describe.each(targets)('app.close() on $name', (target) => {
     unblock()
     await closing
     await listening
-    expect(app.driver.server).toBeUndefined()
+    expect(app.adapter.server).toBeUndefined()
   })
 })
 
 describe('app.close() semantics', () => {
   test('before listen(): the hooks still run and the driver close is a no-op', async () => {
     const events: string[] = []
-    const app = new AsterFlow({ logger: new QuietLogger() }).use(closeRecorder(events))
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(closeRecorder(events))
     await app.close()
     expect(events).toEqual(['beforeClose:down', 'onClose:down'])
   })
 
   test('concurrent calls share one promise; a later call runs the cycle again', async () => {
     const events: string[] = []
-    const app = new AsterFlow({ logger: new QuietLogger() }).use(closeRecorder(events))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(closeRecorder(events))
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
     const first = app.close()
     expect(app.close()).toBe(first)
@@ -162,24 +160,24 @@ describe('app.close() semantics', () => {
   })
 
   test('a throwing beforeClose still stops the server and rejects close()', async () => {
-    const app = new AsterFlow({ logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .use(Plugin.create({ name: 'bad' }).on('beforeClose', () => { throw new Error('beforeClose failed') }))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
     await expect(app.close()).rejects.toThrow('beforeClose failed')
-    expect(app.driver.server).toBeUndefined()
+    expect(app.adapter.server).toBeUndefined()
   })
 
   test('a close() that failed once can be retried', async () => {
     let calls = 0
     const events: string[] = []
-    const app = new AsterFlow({ logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .use(Plugin.create({ name: 'flaky' }).on('beforeClose', () => {
         calls++
         if (calls === 1) throw new Error('first close failed')
       }))
       .use(closeRecorder(events))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
     await expect(app.close()).rejects.toThrow('first close failed')
     await app.close()
@@ -191,13 +189,13 @@ describe('app.close() semantics', () => {
     let release = () => {}
     let entered = () => {}
     const inside = new Promise<void>((resolve) => { entered = resolve })
-    const app = new AsterFlow({ logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .controller(new Method({ path: '/hang' }).handler(({ response }) => new Promise((resolve) => {
         release = () => resolve(response.success({}))
         entered()
       })))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const url = httpUrl(app.driver.server!)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const url = httpUrl(nodeServer(app))
 
     const pending = fetch(`${url}/hang`).then(() => undefined, (err: unknown) => err)
     await inside
@@ -211,15 +209,15 @@ describe('app.close() semantics', () => {
   })
 
   test('closing one app leaves another app on the same singleton running', async () => {
-    const one = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).controller(hello())
-    const two = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).controller(hello())
-    await one.listen({ port: 0, host: '127.0.0.1' })
-    await two.listen({ port: 0, host: '127.0.0.1' })
+    const one = on(new AsterFlow({ logger: new QuietLogger() }), 'node').controller(hello())
+    const two = on(new AsterFlow({ logger: new QuietLogger() }), 'node').controller(hello())
+    await one.listen({ port: 0, hostname: '127.0.0.1' })
+    await two.listen({ port: 0, hostname: '127.0.0.1' })
     cleanup.push(() => two.close({ force: true }))
 
     await one.close({ force: true })
-    expect(one.driver.server).toBeUndefined()
-    expect((await fetch(`${httpUrl(two.driver.server!)}/hello`)).status).toBe(200)
+    expect(one.adapter.server).toBeUndefined()
+    expect((await fetch(`${httpUrl(nodeServer(two))}/hello`)).status).toBe(200)
   })
 
   test('Adapter mixins on close() and dispatch() apply only in the app that used them', async () => {
@@ -235,34 +233,32 @@ describe('app.close() semantics', () => {
           return proceed(...args)
         })
     )
-    const withMixin = new AsterFlow({ logger: new QuietLogger() }).use(traced).controller(hello())
-    const without = new AsterFlow({ logger: new QuietLogger() }).controller(hello())
-    await withMixin.listen({ port: 0, host: '127.0.0.1' })
-    await without.listen({ port: 0, host: '127.0.0.1' })
+    const withMixin = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(traced).controller(hello())
+    const without = on(new AsterFlow({ logger: new QuietLogger() }), 'node').controller(hello())
+    await withMixin.listen({ port: 0, hostname: '127.0.0.1' })
+    await without.listen({ port: 0, hostname: '127.0.0.1' })
 
-    await fetch(`${httpUrl(withMixin.driver.server!)}/hello`)
-    await fetch(`${httpUrl(without.driver.server!)}/hello`)
+    await fetch(`${httpUrl(nodeServer(withMixin))}/hello`)
+    await fetch(`${httpUrl(nodeServer(without))}/hello`)
     await without.close({ force: true })
     await withMixin.close({ force: true })
     expect(calls).toEqual(['dispatch', 'close'])
   })
 
   test('a standalone adapter close() without listen is a no-op', async () => {
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+    const adapter = standalone('node')
     expect(adapter.server).toBeUndefined()
     await adapter.close()
   })
 
-  test('listen errors reject, reach the callback and leave no handle', async () => {
-    const busy = new AsterFlow({ logger: new QuietLogger() })
-    await busy.listen({ port: 0, host: '127.0.0.1' })
+  test('listen errors reject and leave no handle', async () => {
+    const busy = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
+    await busy.listen({ port: 0, hostname: '127.0.0.1' })
     cleanup.push(() => busy.close({ force: true }))
-    const port = (busy.driver.server!.address() as AddressInfo).port
+    const port = (nodeServer(busy).address() as AddressInfo).port
 
-    const node = new AsterFlow({ logger: new QuietLogger() })
-    const errors: Array<Error | null> = []
-    await expect(node.listen({ port, host: '127.0.0.1' }, (err) => errors.push(err))).rejects.toThrow()
-    expect(errors[0]).toBeInstanceOf(Error)
-    expect(node.driver.server).toBeUndefined()
+    const node = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
+    await expect(node.listen({ port, hostname: '127.0.0.1' })).rejects.toThrow()
+    expect(node.adapter.server).toBeUndefined()
   })
 })

@@ -5,13 +5,13 @@ import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { Readable } from 'stream'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { BodyTooLargeError } from '../packages/request/src/index'
 import { AsterResponse, FileBody } from '../packages/response/src/index'
 import { Method, RouteInspector } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -19,22 +19,22 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
 })
 
 async function serve(runtime: 'node' | 'bun', build: (app: AsterFlow) => unknown, options: { maxBodyBytes?: number, body?: { drainCap?: number } } = {}): Promise<{ url: string, app: App }> {
-  const base = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })
+  const base = on(new AsterFlow({ logger: new QuietLogger(), ...options }), runtime)
   const app = (build(base) ?? base) as unknown as App
   apps.push(app)
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return { url: (app.driver.server as unknown as Bun.Server<unknown>).url.origin, app }
+    return { url: (app.adapter.server as unknown as Bun.Server<unknown>).url.origin, app }
   }
-  await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  return { url: `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`, app }
+  await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+  return { url: `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`, app }
 }
 
 describe('stream bodies that will never be sent are released', () => {

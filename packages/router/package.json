@@ -40,7 +40,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/adapter": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "reminist": "^2.0.0",

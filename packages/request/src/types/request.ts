@@ -95,7 +95,7 @@ export interface GetBodyStreamOptions {
   maxBytes?: number
 }
 
-/** The part of `Bun.Server` used by `createBunRequest()`. */
+/** The part of `Bun.Server` used to read the client IP on Bun. */
 export interface BunServerAddress {
   requestIP(request: Request): { address: string } | null
 }

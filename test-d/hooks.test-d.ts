@@ -196,7 +196,7 @@ describe('Props survive a long chain mixing hooks and builder methods', () => {
 /** Strict equality (tells a flat literal apart from `Omit<...> & {...}`). */
 type StrictEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type DefOf<App> = App extends AsterFlowInstance<infer Def> ? Def : never
-type IsFlatDef<App> = StrictEqual<DefOf<App>, { drive: DefOf<App>['drive'], routes: DefOf<App>['routes'], extension: DefOf<App>['extension'] }>
+type IsFlatDef<App> = StrictEqual<DefOf<App>, { routes: DefOf<App>['routes'], extension: DefOf<App>['extension'] }>
 
 describe('use() checks the declared plugin instance', () => {
   test('a plugin declaring an app with another extension is rejected', () => {

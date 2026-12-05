@@ -3,14 +3,14 @@ import { EventEmitter } from 'events'
 import { createServer, type IncomingMessage, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
 import { ClassRegistry, Mixin, Plugin, PluginConfigError } from '../packages/plugin/src/index'
-import { BodyTooLargeError, createBunRequest, createNodeRequest, Request } from '../packages/request/src/index'
+import { BodyTooLargeError, Request } from '../packages/request/src/index'
 import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal'
 import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import { AsterResponse, CookieError, CookieSerializer } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -177,7 +177,7 @@ describe('plugins', () => {
     expect(c.flattened).toBe(false)
     expect(d.flattened).toBe(false)
     let seen: unknown
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger })
+    const app = new AsterFlow({ logger })
       .use(a).use(b).use(c).use(d)
       .controller(new Method({ path: '/p', type: ['get'] }).handler(({ response, plugins }) => {
         seen = plugins
@@ -185,7 +185,7 @@ describe('plugins', () => {
       }))
     await app.listen({ port: 0, hostname: '127.0.0.1' } as never)
     try {
-      await app.driver.dispatch(createBunRequest(new globalThis.Request('http://x/p'), app.classes.get(Request)) as never, (r) => r)
+      await app.adapter.dispatch(createBunRequest(new globalThis.Request('http://x/p'), app.classes.get(Request)) as never, (r) => r)
     } finally {
       await app.close({ force: true })
     }
@@ -200,7 +200,7 @@ describe('plugins', () => {
     const logger = new MemoryLogger()
     const a = Plugin.create({ name: 'a' }).decorate('creator', 'me').decorate('version', '1.0.0').config({ secret: 'a' })
     const b = Plugin.create({ name: 'b' }).decorate('creator', 'me').decorate('version', '1.0.0').config({ secret: 'b' })
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger }).use(a).use(b)
+    const app = new AsterFlow({ logger }).use(a).use(b)
     await app.listen({ port: 0, hostname: '127.0.0.1' } as never)
     await app.close({ force: true })
     const warns = logger.lines.filter((line) => line.startsWith('warn:Plugin context key collision'))
@@ -219,11 +219,11 @@ describe('plugins', () => {
     const cookie = Plugin.create({ name: 'cookie' })
     const session = Plugin.create({ name: 'session' }).config<{ secrets?: string[] }>({}).optionalDependency(cookie, { requiresWhenAbsent: ['secrets'] })
     expect(session.dependencies).toEqual([{ plugin: 'cookie', requiresWhenAbsent: ['secrets'] }])
-    const lonely = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() }).use(session)
+    const lonely = new AsterFlow({ logger: new MemoryLogger() }).use(session)
     await expect(lonely.listen({ port: 0 } as never)).rejects.toBeInstanceOf(PluginConfigError)
     expect(() => PluginConfigError.check([{ name: 's', context: { secrets: ['x'] }, dependencies: [{ plugin: 'cookie', requiresWhenAbsent: ['secrets'] }] }])).not.toThrow()
     expect(() => PluginConfigError.check([{ name: 's', context: {} }])).not.toThrow()
-    const both = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() }).use(cookie).use(session.optionalDependency('other', { requiresWhenAbsent: [] }))
+    const both = new AsterFlow({ logger: new MemoryLogger() }).use(cookie).use(session.optionalDependency('other', { requiresWhenAbsent: [] }))
     await both.listen({ port: 0, hostname: '127.0.0.1' } as never)
     await both.close({ force: true })
   })
@@ -234,11 +234,11 @@ describe('plugins', () => {
     const owner = base.mixin(Mixin.into(AsterResponse).inject('success', 'before', function () {
       fromMixin = Mixin.context(this, base)
     }))
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() }).use(owner)
+    const app = new AsterFlow({ logger: new MemoryLogger() }).use(owner)
       .controller(new Method({ path: '/m', type: ['get'] }).handler(({ response }) => response.success('ok')))
     await app.listen({ port: 0, hostname: '127.0.0.1' } as never)
     try {
-      await app.driver.dispatch(createBunRequest(new globalThis.Request('http://x/m'), app.classes.get(Request)) as never, (r) => r)
+      await app.adapter.dispatch(createBunRequest(new globalThis.Request('http://x/m'), app.classes.get(Request)) as never, (r) => r)
     } finally {
       await app.close({ force: true })
     }
@@ -278,9 +278,9 @@ describe('DisconnectSignal abort listeners', () => {
 
 describe('eager param parse', () => {
   test('a bad typed param answers 400, not 500', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
-    const response = await app.driver.dispatch(createBunRequest(new globalThis.Request('http://x/n/abc'), app.classes.get(Request)) as never, (r) => r) as AsterResponse
+    const response = await app.adapter.dispatch(createBunRequest(new globalThis.Request('http://x/n/abc'), app.classes.get(Request)) as never, (r) => r) as AsterResponse
     expect(response.getStatus()).toBe(400)
   })
 })

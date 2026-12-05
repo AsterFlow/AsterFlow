@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../../core/src/index'
-import { adapters } from '../../packages/adapter/src/index'
-import type { AnyAdapter } from '../../packages/adapter/src/types/adapter'
+import type { Adapter } from '../../core/src/index'
+import { on } from './runtime'
 
 /** Adapters an app can be served with. */
 export const ADAPTER_NAMES = ['bun', 'node'] as const
@@ -13,8 +13,8 @@ export class SilentLogger extends Logger {
   protected override write(): void {}
 }
 
-type AppOptions = Omit<NonNullable<ConstructorParameters<typeof AsterFlow>[0]>, 'driver' | 'logger'>
-type ListeningApp = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type AppOptions = Omit<NonNullable<ConstructorParameters<typeof AsterFlow>[0]>, 'adapter' | 'logger'>
+type ListeningApp = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 
 /**
  * Serves an app on an ephemeral port of 127.0.0.1.
@@ -25,11 +25,11 @@ type ListeningApp = { listen: (...args: never[]) => Promise<void>, close(options
  * @returns Port, base URL and `close()` (which drops the open connections).
  */
 export async function serveApp(name: AdapterName, setup: (app: AsterFlow) => unknown, options: AppOptions = {}) {
-  const app = new AsterFlow({ ...options, driver: adapters[name] as never, logger: new SilentLogger() })
+  const app = on(new AsterFlow({ ...options, logger: new SilentLogger() }), name)
   setup(app as never)
   const target = app as unknown as ListeningApp
-  await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1', hostname: '127.0.0.1' }])
-  const server = target.driver.server as unknown as { port?: number, address?: () => AddressInfo }
+  await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
+  const server = target.adapter.server as unknown as { port?: number, address?: () => AddressInfo }
   const port = typeof server.address === 'function' ? server.address().port : server.port!
   return { port, url: `http://127.0.0.1:${port}`, close: () => target.close({ force: true }) }
 }

@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- values used only by tstyche */
 
-import { Adapter, Runtime } from '@asterflow/adapter'
 import { Method, type PropsOf, type RouteEntry } from '@asterflow/router'
 import {
   AsterFlow,
@@ -15,7 +14,6 @@ import {
 } from 'asterflow'
 import { describe, expect, test } from 'tstyche'
 
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const route = new Method({
   path: '/users',
   type: ['get', 'post']
@@ -23,10 +21,10 @@ const route = new Method({
 
 describe('AsterFlow types', () => {
   test('constructor accepts AsterFlowOptions', () => {
-    const options: AsterFlowOptions<typeof driver> = { driver }
+    const options: AsterFlowOptions = { maxBodyBytes: 1024 }
     const app = new AsterFlow(options)
 
-    expect(options.driver).type.toBe<typeof driver | undefined>()
+    expect(options.maxBodyBytes).type.toBe<number | undefined>()
     expect(app).type.toBeAssignableTo<AnyAsterflow>()
     expect(app).type.toBeAssignableTo<ExtendedAsterflow<typeof app>>()
   })

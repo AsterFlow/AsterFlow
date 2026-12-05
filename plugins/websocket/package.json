@@ -37,7 +37,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@asterflow/adapter": "workspace:*",
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",

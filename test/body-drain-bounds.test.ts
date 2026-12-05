@@ -2,11 +2,10 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { connect } from 'node:net'
 import { PassThrough } from 'node:stream'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { BodyTooLargeError, createNodeRequest } from '../packages/request/src/index'
+import { BodyTooLargeError } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Method, RouteInspector } from '../packages/router/src/index'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -27,9 +26,9 @@ async function bunApp(maxBodyBytes: number): Promise<{ host: string, port: numbe
       return response.status(413).send(BodyTooLargeError.is(err) ? 'too large' : 'other')
     }
   })
-  const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new QuietLogger(), maxBodyBytes }).controller(route)
+  const app = new AsterFlow({ logger: new QuietLogger(), maxBodyBytes }).controller(route)
   await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-  const server = app.driver.server as unknown as Bun.Server<unknown>
+  const server = app.adapter.server as unknown as Bun.Server<unknown>
   servers.push(server)
   return { host: '127.0.0.1', port: server.port as number }
 }

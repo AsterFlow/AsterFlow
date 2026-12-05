@@ -4,7 +4,6 @@ import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { AsterRequest, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Plugin } from '../packages/plugin/src/index'
@@ -21,16 +20,16 @@ import * as cookieModule from '../plugins/cookie/src/index'
 import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
 import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
 import { CookieStore } from '../plugins/cookie/src/controllers/CookieStore'
+import { offline } from './helpers/runtime'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'
 const OLD_SECRET = 'an-older-secret-with-at-least-32-bytes!!'
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 
 type App = ReturnType<typeof makeApp>
 type Handler = (args: { request: InstanceType<typeof AsterRequest>, response: AsterResponse }) => AsterResponse
 
 function makeApp(config?: Partial<CookieConfig>, ...routes: AnyRouter[]) {
-  const app = new AsterFlow({ driver }).use(cookiePlugin, config)
+  const app = offline(new AsterFlow()).use(cookiePlugin, config)
   for (const route of routes) app.controller(route)
   return app
 }
@@ -49,7 +48,7 @@ function makeRequest(app: App, path: string, cookie?: string, headers?: () => Re
 }
 
 async function call(app: App, path: string, cookie?: string, headers?: () => Record<string, string>) {
-  const response = await app.driver.dispatch(makeRequest(app, path, cookie, headers) as never, (r) => r)
+  const response = await app.adapter.dispatch(makeRequest(app, path, cookie, headers) as never, (r) => r)
   return response as AsterResponse
 }
 
@@ -353,14 +352,14 @@ describe('response mixin', () => {
   })
 
   test('CookieState.for(app) shares the app state with other plugins, in any hook order', async () => {
-    const plain = new AsterFlow({ driver })
+    const plain = offline(new AsterFlow())
     expect(CookieState.for(plain)).toBeUndefined()
     let early: ReturnType<typeof CookieState.for>
     // Plugin registered before cookie: resolves the state before cookie's hook, which reuses the same one.
     const reader = Plugin.create({ name: 'reader' }).on('beforeInitialize', ({ instance }) => {
       early = CookieState.for(instance)
     })
-    const app = new AsterFlow({ driver }).use(reader).use(cookiePlugin, { secrets: SECRET, defaults: { secure: true } })
+    const app = offline(new AsterFlow()).use(reader).use(cookiePlugin, { secrets: SECRET, defaults: { secure: true } })
     await listen(app)
     expect(early!).toBe(CookieState.of(makeRequest(app, '/'))!)
     expect(early!.signer?.size).toBe(1)
@@ -369,7 +368,7 @@ describe('response mixin', () => {
   })
 
   test('CookieState.for rejects a context that is not a CookieConfig', () => {
-    const classes = new AsterFlow({ driver }).classes
+    const classes = offline(new AsterFlow()).classes
     for (const bad of [{ secrets: 5 }, { defaults: null }, { defaults: 'x' }]) {
       expect(CookieState.for({ classes, plugin: () => bad })).toBeUndefined()
     }

@@ -1,4 +1,4 @@
-import type { Runtime } from '../packages/adapter/src/types/adapter'
+import type { Runtime } from '../core/src/index'
 import type { IncomingMessage } from 'http'
 import { AsterRequest } from '../packages/request/src/index'
 import type { BunSocketData } from '../plugins/websocket/src/types/websocketUpgrader'

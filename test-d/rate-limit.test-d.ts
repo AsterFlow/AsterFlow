@@ -1,4 +1,4 @@
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from 'asterflow'
 import { AsterFlow } from 'asterflow'
 import type { AsterRequest } from '@asterflow/request'
 import { Method, type MethodClass, type RouteDefinition } from '@asterflow/router'

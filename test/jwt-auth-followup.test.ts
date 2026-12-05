@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode, type JWTErrorResponseOptions } from '../plugins/jwt/src/index'
+import { offline } from './helpers/runtime'
 
 const header = (r: AsterResponse) => r.context.header['WWW-Authenticate']
 const run = (code: JWTErrorCode, options: Partial<JWTErrorResponseOptions> = {}) =>
@@ -153,8 +153,7 @@ describe('AuthChallenge.parse', () => {
 
 describe('follow-up 2 through an app', () => {
   test('challenge:false, applyHeaders with own body and AuthChallenge.parse', async () => {
-    const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-    const app = new AsterFlow({ driver })
+    const app = offline(new AsterFlow())
       .use(jwtPlugin, { secret: 'plugin-test-secret-with-at-least-32-bytes' })
       .controller(new Method({ path: '/forbid' }).handler(({ response }) =>
         new JWTError('x', 'INSUFFICIENT_SCOPE').toResponse(response, { realm: 'shop', challenge: false })))
@@ -178,7 +177,7 @@ describe('follow-up 2 through an app', () => {
         getMethod: () => 'GET',
         getTarget: () => path
       })
-      return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      return await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
     }
 
     const forbid = await call('/forbid')

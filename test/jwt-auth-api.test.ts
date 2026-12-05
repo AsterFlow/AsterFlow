@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { AuthChallenge, BearerToken, JWTError, JWTErrorCodes, jwtPlugin, type JWTErrorCode } from '../plugins/jwt/src/index'
+import { offline } from './helpers/runtime'
 
 const expectInvalidRequest = (value: string) => {
   try {
@@ -127,8 +127,7 @@ describe('JWTError.toPublic and toResponse challenge', () => {
 
 describe('auth APIs through an app', () => {
   test('handler builds its own 401 with toPublic and AuthChallenge', async () => {
-    const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-    const app = new AsterFlow({ driver })
+    const app = offline(new AsterFlow())
       .use(jwtPlugin, { secret: 'plugin-test-secret-with-at-least-32-bytes' })
       .controller(new Method({ path: '/custom' }).handler(({ request, response }) => {
         try {
@@ -152,7 +151,7 @@ describe('auth APIs through an app', () => {
         getMethod: () => 'GET',
         getTarget: () => '/custom'
       })
-      return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      return await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
     }
 
     const missing = await call({ authorization: 'Basic x' })

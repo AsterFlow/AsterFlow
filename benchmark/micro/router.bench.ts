@@ -2,11 +2,10 @@
  * Route lookup cost: static hit, typed dynamic hit (with param parsing) and miss.
  */
 import { bench, group } from 'mitata'
-import { adapters } from '../../packages/adapter/src/index.ts'
 import { Method } from '../../packages/router/src/index.ts'
 import { createBenchApp } from '../shared/app.ts'
 
-const app = createBenchApp(adapters.bun)
+const app = createBenchApp()
 
 group('router', () => {
   bench('match static /ping', () => app.routes.match('GET', '/ping'))
@@ -15,7 +14,7 @@ group('router', () => {
 })
 
 /** App with 200 static and 200 dynamic routes, to see how lookup scales. */
-const large = createBenchApp(adapters.bun)
+const large = createBenchApp()
 for (let index = 0; index < 200; index++) {
   large.controller(new Method({ path: `/static/r${index}` }).type(Method.GET).handler(({ response }) => response.success({ index })))
   large.controller(new Method({ path: `/dyn${index}/:id/items/:item` }).type(Method.GET).handler(({ response }) => response.success({ index })))

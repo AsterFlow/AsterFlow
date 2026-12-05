@@ -2,8 +2,8 @@ import { createReadStream } from 'node:fs'
 import { connect } from 'node:net'
 import { Readable } from 'node:stream'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../../../core/src/index'
-import { adapters } from '../../../packages/adapter/src/index'
 import { Method, RouteInspector } from '../../../packages/router/src/index'
+import { on } from '../../helpers/runtime'
 
 /** Text of every error thrown by the routes: it must not reach a client in production. */
 export const SECRET = 'secret-db-password'
@@ -77,7 +77,7 @@ export class StreamFailures {
     const logger = new Recorder()
     let release: () => void = () => undefined
     const released = new Promise<boolean>((resolve) => { release = () => resolve(true) })
-    const app = new AsterFlow({ driver: adapters[name] as typeof adapters.node, logger, maxBodyBytes: 64 * 1024 })
+    const app = on(new AsterFlow({ logger, maxBodyBytes: 64 * 1024 }), name)
     for (const [path, source] of Object.entries(SOURCES)) app.controller(new Method({ path: `/${path}` as '/x' }).handler(({ response }) => response.stream(source())))
     let opened: () => void = () => undefined
     const open = new Promise<void>((resolve) => { opened = resolve })
@@ -97,7 +97,7 @@ export class StreamFailures {
     app.controller(new Method({ path: '/events' }).handler(({ response }) => response.stream(new ReadableStream({ pull: () => new Promise<void>(() => undefined) }), { contentType: 'text/event-stream' })))
     app.controller(new Method({ path: '/failed-events' }).handler(({ response }) => response.stream(throwingLater(), { immediate: true })))
     await app.listen({ port: 0 })
-    const server = app.driver.server as unknown as { port?: number, address?: () => { port: number } }
+    const server = app.adapter.server as unknown as { port?: number, address?: () => { port: number } }
     const port = server.port ?? server.address!().port
     const rows: Record<string, FailureRow> = {}
     const call = async (path: string, init?: RequestInit): Promise<void> => {

@@ -7,9 +7,9 @@
  */
 import type { AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../../../core/src/index'
-import { adapters } from '../../../packages/adapter/src/index'
 import { Method } from '../../../packages/router/src/index'
 import { multipartPlugin } from '../../../plugins/multipart/src/index'
+import { on, bunServer, nodeServer } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -37,13 +37,13 @@ const uploads: Record<string, string> = {
 async function start(name: 'node' | 'bun'): Promise<{ origin: string, close: () => Promise<void> }> {
   const route = new Method({ path: '/upload' }).type(Method.POST).handler(({ request, response }) => response.success({ files: request.files?.length }))
   if (name === 'bun') {
-    const app = new AsterFlow({ driver: adapters.bun, logger: new QuietLogger() }).use(multipartPlugin).controller(route)
+    const app = new AsterFlow({ logger: new QuietLogger() }).use(multipartPlugin).controller(route)
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    return { origin: `http://127.0.0.1:${app.driver.server!.port}`, close: () => app.close({ force: true }) }
+    return { origin: `http://127.0.0.1:${bunServer(app).port}`, close: () => app.close({ force: true }) }
   }
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).use(multipartPlugin).controller(route)
-  await app.listen({ port: 0, host: '127.0.0.1' })
-  return { origin: `http://127.0.0.1:${(app.driver.server!.address() as AddressInfo).port}`, close: () => app.close({ force: true }) }
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(multipartPlugin).controller(route)
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
+  return { origin: `http://127.0.0.1:${(nodeServer(app).address() as AddressInfo).port}`, close: () => app.close({ force: true }) }
 }
 
 /** Status of an upload. The client keeps connections alive: one left with unread bytes would hold the next request. */

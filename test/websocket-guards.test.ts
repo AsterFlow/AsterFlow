@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import type { AsterRequest } from '../packages/request/src/index'
 import { Method, Middleware } from '../packages/router/src/index'
@@ -10,6 +9,7 @@ import { authPlugin, AuthResult, AuthStrategy } from '../plugins/auth/src/index'
 import { httpProxyPlugin } from '../plugins/http-proxy/src/index'
 import { rateLimitPlugin } from '../plugins/rate-limit/src/index'
 import { websocketPlugin } from '../plugins/websocket/src/index'
+import { on, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   constructor(scope?: string, readonly lines: string[] = []) { super(scope) }
@@ -23,22 +23,22 @@ interface TestApp {
   controller(route: unknown): TestApp
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
-  driver: { server?: unknown }
+  adapter: { server?: unknown }
 }
 
 const apps: TestApp[] = []
 afterEach(async () => { for (const app of apps.splice(0)) await app.close({ force: true }) })
 
-function create(driver: AnyAdapter, options: object = {}): { app: TestApp, logger: MemoryLogger } {
+function create(runtime: RuntimeName, options: object = {}): { app: TestApp, logger: MemoryLogger } {
   const logger = new MemoryLogger()
-  const app = new AsterFlow({ driver: driver as typeof adapters.node, logger, ...options }) as unknown as TestApp
+  const app = on(new AsterFlow({ logger, ...options }), runtime) as unknown as TestApp
   apps.push(app)
   return { app, logger }
 }
 
 /** Sends a handshake; resolves with what arrives until the socket closes, or with the 101. */
 function handshake(app: TestApp, path: string, headers: Record<string, string> = {}): Promise<string> {
-  const server = app.driver.server as Server & { port?: number }
+  const server = app.adapter.server as Server & { port?: number }
   const port = server.port ?? (server.address() as AddressInfo).port
   return new Promise((resolve, reject) => {
     const extra = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('')
@@ -56,9 +56,9 @@ function handshake(app: TestApp, path: string, headers: Record<string, string> =
 }
 const status = (answer: string) => Number(answer.slice(9, 12))
 
-const targets: Array<{ name: string, driver: AnyAdapter, args: () => unknown[] }> = [
-  { name: 'node', driver: adapters.node, args: () => [{ port: 0, host: '127.0.0.1' }] },
-  { name: 'bun', driver: adapters.bun, args: () => [{ port: 0, hostname: '127.0.0.1' }] }
+const targets: Array<{ name: string, runtime: RuntimeName, args: () => unknown[] }> = [
+  { name: 'node', runtime: 'node', args: () => [{ port: 0, hostname: '127.0.0.1' }] },
+  { name: 'bun', runtime: 'bun', args: () => [{ port: 0, hostname: '127.0.0.1' }] }
 ]
 
 /** Identifies the user by the `x-user` header. */
@@ -71,7 +71,7 @@ class HeaderStrategy extends AuthStrategy<{ id: string }> {
   }
 }
 
-describe.each(targets)('guards of the handshake on $name', ({ driver, args }) => {
+describe.each(targets)('guards of the handshake on $name', ({ runtime, args }) => {
   test('a route middleware refuses the upgrade, or passes its context on', async () => {
     const opened: unknown[] = []
     const account = new Middleware({
@@ -81,7 +81,7 @@ describe.each(targets)('guards of the handshake on $name', ({ driver, args }) =>
         return user ? next({ user, room: request.url.getParams() }) : response.status(401).setCookie('a', '1').setCookie('b', '2').json({ code: 'NO_USER' })
       }
     })
-    const { app } = create(driver)
+    const { app } = create(runtime)
     app.use(websocketPlugin).controller(new Method({ path: '/chat/:room' }).use([account]).ws({
       upgrade: (_request, context) => context,
       open(conn) { opened.push(conn.data) }
@@ -97,7 +97,7 @@ describe.each(targets)('guards of the handshake on $name', ({ driver, args }) =>
   })
 
   test('auth and rate limit of the route apply once per handshake, whatever the plugin order', async () => {
-    const { app } = create(driver)
+    const { app } = create(runtime)
     let sent = 0
     const marker = Plugin.create({ name: 'marker' }).on('onSend', ({ response }) => { sent++; return response.setHeader('X-Sent', 'yes') })
     app.use(httpProxyPlugin, { routes: { '/private': 'http://127.0.0.1:1' } })
@@ -116,7 +116,7 @@ describe.each(targets)('guards of the handshake on $name', ({ driver, args }) =>
 
   test('only `true` or an object returned by the upgrade hook accepts', async () => {
     const results: Record<string, unknown> = { true: true, object: {}, false: false, undefined: undefined, null: null, number: 1, string: 'yes' }
-    const { app } = create(driver)
+    const { app } = create(runtime)
     app.use(websocketPlugin).controller(new Method({ path: '/:result' }).ws({ upgrade: (request) => results[request.url.getPathname().slice(1)] as boolean }))
     await app.listen(...args())
     const answers: Record<string, number> = {}
@@ -125,7 +125,7 @@ describe.each(targets)('guards of the handshake on $name', ({ driver, args }) =>
   })
 
   test('a guard that throws answers 500 and opens nothing', async () => {
-    const { app, logger } = create(driver)
+    const { app, logger } = create(runtime)
     app.use(websocketPlugin).use(Plugin.create({ name: 'broken' }).on('onRequest', ({ request }) => {
       if (request.url.getPathname() === '/hook') throw new Error('store down')
     }))
@@ -140,9 +140,9 @@ describe.each(targets)('guards of the handshake on $name', ({ driver, args }) =>
 
 test('the hooks of a handshake see the app trustProxy', async () => {
   const origins: unknown[] = []
-  const { app } = create(adapters.node, { trustProxy: true })
+  const { app } = create('node', { trustProxy: true })
   app.use(websocketPlugin).controller(new Method({ path: '/origin' }).ws({ upgrade: (request) => { origins.push(request.getOrigin()?.toString()); return true } }))
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   await handshake(app, '/origin', { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'public.example' })
   expect(String(origins[0])).toStartWith('https://public.example')
 })

@@ -5,14 +5,12 @@
  * Usage: `bun run plugins/compression/bench/compressor.bench.ts`
  */
 import { bench, run, summary } from 'mitata'
-import { AsterFlow } from '../../../core/src/index'
-import { Adapter, Runtime } from '../../../packages/adapter/src/index'
+import { AsterFlow, Runtime } from '../../../core/src/index'
 import { Request } from '../../../packages/request/src/index'
 import { AcceptEncoding, AsterResponse } from '../../../packages/response/src/index'
 import { Compressor } from '../src/index'
 
-const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
-const app = new AsterFlow({ driver })
+const app = new AsterFlow()
 const JSON_BODY = JSON.stringify({ items: Array.from({ length: 120 }, (_, i) => ({ id: i, name: `item-${i}`, ok: i % 2 === 0 })) })
 const TINY = JSON.stringify({ ok: true })
 const HEADER = 'gzip, deflate, br, zstd'

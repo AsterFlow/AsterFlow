@@ -1,4 +1,4 @@
-import type { AdapterLogger } from '@asterflow/adapter'
+import type { AdapterLogger } from 'asterflow'
 import type { Analyze, AnalyzeInstance } from 'url-ast'
 import type { Method } from '../controllers/Method'
 import type { RouteDefinition, RouteProps, PropsOf } from './inspect'

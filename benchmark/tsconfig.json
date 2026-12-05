@@ -5,7 +5,6 @@
     "skipLibCheck": true,
     "paths": {
       "asterflow": ["../core/src/index.ts"],
-      "@asterflow/adapter": ["../packages/adapter/src/index.ts"],
       "@asterflow/request": ["../packages/request/src/index.ts"],
       "@asterflow/response": ["../packages/response/src/index.ts"],
       "@asterflow/router": ["../packages/router/src/index.ts"],

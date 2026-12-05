@@ -3,13 +3,13 @@ import { createServer, type Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters, type AnyAdapter } from '../packages/adapter/src/index'
 import type { AsterRequest } from '../packages/request/src/index'
 import { Match, Method, Middleware } from '../packages/router/src/index'
 import { authPlugin, AuthResult, AuthStrategy } from '../plugins/auth/src/index'
 import { httpProxyPlugin } from '../plugins/http-proxy/src/index'
 import { multipartPlugin } from '../plugins/multipart/src/index'
 import { rateLimitPlugin } from '../plugins/rate-limit/src/index'
+import { on, type RuntimeName } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -21,7 +21,7 @@ interface TestApp {
   controller(route: unknown): TestApp
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
-  driver: { server?: unknown }
+  adapter: { server?: unknown }
 }
 
 let reached: string[] = []
@@ -42,19 +42,19 @@ beforeEach(() => { reached = [] })
 const apps: TestApp[] = []
 afterEach(async () => { for (const app of apps.splice(0)) await app.close({ force: true }) })
 
-function create(driver: AnyAdapter = adapters.node): TestApp {
-  const app = new AsterFlow({ driver: driver as typeof adapters.node, logger: new QuietLogger() }) as unknown as TestApp
+function create(runtime: RuntimeName = 'node'): TestApp {
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), runtime) as unknown as TestApp
   apps.push(app)
   return app
 }
 
 const portOf = (app: TestApp): number => {
-  const server = app.driver.server as Server & { port?: number }
+  const server = app.adapter.server as Server & { port?: number }
   return server.port ?? (server.address() as AddressInfo).port
 }
 
 async function listen(app: TestApp): Promise<string> {
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   return `http://127.0.0.1:${portOf(app)}`
 }
 
@@ -72,14 +72,14 @@ class HeaderStrategy extends AuthStrategy<{ id: string }> {
 }
 const route = (path: string) => new Method({ path, type: ['get', 'post', 'delete'] })
 
-const targets: Array<{ name: string, driver: AnyAdapter, args: () => unknown[] }> = [
-  { name: 'node', driver: adapters.node, args: () => [{ port: 0, host: '127.0.0.1' }] },
-  { name: 'bun', driver: adapters.bun, args: () => [{ port: 0, hostname: '127.0.0.1' }] }
+const targets: Array<{ name: string, runtime: RuntimeName, args: () => unknown[] }> = [
+  { name: 'node', runtime: 'node', args: () => [{ port: 0, hostname: '127.0.0.1' }] },
+  { name: 'bun', runtime: 'bun', args: () => [{ port: 0, hostname: '127.0.0.1' }] }
 ]
 
-describe.each(targets)('middlewares of a .proxy() route on $name', ({ driver, args }) => {
+describe.each(targets)('middlewares of a .proxy() route on $name', ({ runtime, args }) => {
   test('a refusal is answered without reaching the upstream', async () => {
-    const app = create(driver).use(httpProxyPlugin).controller(route('/secure').use([key]).proxy(target).handler(({ response }) => response.success({})))
+    const app = create(runtime).use(httpProxyPlugin).controller(route('/secure').use([key]).proxy(target).handler(({ response }) => response.success({})))
     await app.listen(...args())
     const url = `http://127.0.0.1:${portOf(app)}/secure`
     const refused = await fetch(url)

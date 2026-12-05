@@ -1,6 +1,6 @@
 /**
  * Runtimes an `AsterRequest` can come from. Declared here, at the bottom of the
- * dependency graph, and re-exported by `@asterflow/adapter`.
+ * dependency graph, and re-exported by `asterflow`.
  */
 export enum Runtime {
   Bun = 'bun',

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- valores usados apenas pelo tstyche */
 
-import { Runtime } from '@asterflow/adapter'
+import { Runtime } from 'asterflow'
 import {
   Middleware,
   type AnyMiddleware,

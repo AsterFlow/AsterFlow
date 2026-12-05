@@ -7,23 +7,23 @@ import {
   KITCHEN_API_KEY,
   KITCHEN_EVENTS,
   KITCHEN_JWT_SECRET,
-  type KitchenRuntime,
   type KitchenSinkApp
 } from '../benchmark/apps/kitchen-sink/app'
 import { JWT } from '../plugins/jwt/src/index'
 import { KitchenNodeProcess } from './helpers/kitchen-node'
+import { on, type RuntimeName } from './helpers/runtime'
 
 type Listening = { listen: (options: object) => Promise<void> }
 
 /** Starts the kitchen sink on `runtime` (port 0) and returns its origin. */
-async function start(app: KitchenSinkApp, runtime: KitchenRuntime): Promise<string> {
-  const listen = (app as unknown as Listening).listen.bind(app)
+async function start(app: KitchenSinkApp, runtime: RuntimeName): Promise<string> {
+  const listen = (on(app, runtime) as unknown as Listening).listen.bind(app)
   if (runtime === 'bun') {
     await listen({ port: 0, hostname: '127.0.0.1' })
-    return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  await listen({ port: 0, host: '127.0.0.1' })
-  return `http://127.0.0.1:${((app.driver.server as unknown as HttpServer).address() as AddressInfo).port}`
+  await listen({ port: 0, hostname: '127.0.0.1' })
+  return `http://127.0.0.1:${((app.adapter.server as unknown as HttpServer).address() as AddressInfo).port}`
 }
 
 const upstream = Bun.serve({
@@ -34,12 +34,12 @@ const upstream = Bun.serve({
 afterAll(() => upstream.stop(true))
 
 /** Starts the app in this process or in a Node one. Returns its origin and how to stop it. */
-async function serve(target: KitchenRuntime | 'node process'): Promise<{ origin: string, stop: () => Promise<unknown> }> {
+async function serve(target: RuntimeName | 'node process'): Promise<{ origin: string, stop: () => Promise<unknown> }> {
   if (target === 'node process') {
     const server = await KitchenNodeProcess.start(upstream.url.origin)
     return { origin: server.origin, stop: async () => expect(await server.stop()).toBe(0) }
   }
-  const { app } = createKitchenSink({ adapter: target, proxyTarget: upstream.url.origin })
+  const { app } = createKitchenSink({ proxyTarget: upstream.url.origin })
   return { origin: await start(app, target), stop: () => app.close({ force: true }) }
 }
 
@@ -206,7 +206,7 @@ for (const target of ['bun', 'node', 'node process'] as const) {
 describe('kitchen sink lifecycle', () => {
   test('all 8 hook events fire across start, a request and close', async () => {
     for (const runtime of ['bun', 'node'] as const) {
-      const kitchen = createKitchenSink({ adapter: runtime })
+      const kitchen = createKitchenSink()
       const base = await start(kitchen.app, runtime)
       expect((await fetch(`${base}/ping`)).status).toBe(200)
       const proxyDown = await fetch(`${base}/proxy/x`)

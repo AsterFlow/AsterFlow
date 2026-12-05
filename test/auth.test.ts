@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request, type AsterRequest } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Method, RouteInspector, type AnyRouter } from '../packages/router/src/index'
@@ -21,9 +20,9 @@ import defaultExport, {
   type AuthPluginConfig
 } from '../plugins/auth/src/index'
 import { AuthSecret } from '../plugins/auth/src/controllers/AuthSecret'
+import { offline, type RuntimeName } from './helpers/runtime'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const jwt = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })
 const rawJwt = new JWT({ secret: SECRET, verify: { requiredClaims: [] } })
 const cookieSigner = new CookieSigner('cookie-secret-with-at-least-32-bytes!!')
@@ -53,11 +52,11 @@ const bearer = new BearerStrategy({ jwt })
 const apiKey = new ApiKeyStrategy<User>({ keys: { 'key-one-0123456789': { id: 'svc', roles: ['service'] } } })
 
 function makeApp(config: Partial<AuthPluginConfig>, ...routes: AnyRouter[]) {
-  return makeAppOn(driver, config, ...routes)
+  return makeAppOn('node', config, ...routes)
 }
 
-function makeAppOn(adapter: Adapter<Runtime.Node> | Adapter<Runtime.Bun>, config: Partial<AuthPluginConfig>, ...routes: AnyRouter[]) {
-  const app = new AsterFlow({ driver: adapter as typeof driver }).use(authPlugin, config)
+function makeAppOn(runtime: RuntimeName, config: Partial<AuthPluginConfig>, ...routes: AnyRouter[]) {
+  const app = offline(new AsterFlow(), runtime).use(authPlugin, config)
   for (const route of routes) app.controller(route)
   return app
 }
@@ -76,7 +75,7 @@ function makeRequest(app: App | undefined, path: string, headers: Record<string,
 }
 
 async function call(app: App, path: string, headers: Record<string, string> = {}) {
-  return await app.driver.dispatch(makeRequest(app, path, headers) as never, (r) => r) as AsterResponse
+  return await app.adapter.dispatch(makeRequest(app, path, headers) as never, (r) => r) as AsterResponse
 }
 
 async function ready(config: Partial<AuthPluginConfig>, ...routes: AnyRouter[]) {
@@ -151,11 +150,11 @@ describe('builder style (fs mount, no path)', () => {
     const optional = new Method().type(Method.GET).auth({ optional: true }).handler(({ response }) => response.success({}))
     RouteInspector.mount(required, '/doc/required')
     RouteInspector.mount(optional, '/doc/optional')
-    const app = new AsterFlow({ driver }).use(authPlugin, { strategies: [bearer] }).use(openapiPlugin)
+    const app = offline(new AsterFlow()).use(authPlugin, { strategies: [bearer] }).use(openapiPlugin)
     app.controller(required)
     app.controller(optional)
     await Reflect.apply(app.listen, app, [{}])
-    const response = await app.driver.dispatch(makeRequest(undefined, '/openapi.json'), (r) => r) as AsterResponse
+    const response = await app.adapter.dispatch(makeRequest(undefined, '/openapi.json'), (r) => r) as AsterResponse
     const doc = (typeof response.body === 'string' ? JSON.parse(response.body) : response.body) as OpenAPIObject
     expect(doc.paths['/doc/required']?.get?.security).toEqual([{ bearerAuth: ['users:read'] }])
     expect(doc.paths['/doc/optional']?.get?.security).toEqual([{ bearerAuth: [] }, {}])
@@ -786,12 +785,9 @@ describe('units', () => {
 })
 
 describe('runtimes', () => {
-  const drivers = [new Adapter({ runtime: Runtime.Node, listen: () => {} }), new Adapter({ runtime: Runtime.Bun, listen: () => {} })] as const
-  test.each([0, 1])('bearer and api-key query on driver %d', async (index) => {
-    const adapter = drivers[index]!
-    const runtime = adapter.runtime
+  test.each(['node', 'bun'] as const)('bearer and api-key query on %s', async (runtime) => {
     const strategy = new ApiKeyStrategy<User>({ name: 'q', header: false, query: 'api_key', keys: { secret: { id: 'q' } } })
-    const app = makeAppOn(adapter, { strategies: [bearer, strategy] }, me())
+    const app = makeAppOn(runtime, { strategies: [bearer, strategy] }, me())
     await listen(app)
     const token = await jwt.sign({ sub: String(runtime) })
     expect((body(await call(app, '/me', auth(token))).user as { sub: string }).sub).toBe(String(runtime))

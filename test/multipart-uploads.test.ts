@@ -4,12 +4,12 @@ import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { multipartPlugin, MultipartParser, parseMultipart, type MultipartConfig, type MultipartFields } from '../plugins/multipart/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on, bunServer, nodeServer } from './helpers/runtime'
 
 const BOUNDARY = '----uploads'
 const headers = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` }
@@ -41,8 +41,8 @@ const routes = [
   new Method({ path: '/raw-echo' }).type(Method.POST).handler(({ request, response }) => response.stream(request.files![0]!.stream() as Readable))
 ]
 
-const withRoutes = <D extends typeof adapters.node | typeof adapters.bun>(driver: D, config: MultipartConfig) => {
-  const app = new AsterFlow({ driver, maxBodyBytes: 1024 })
+const withRoutes = <D extends 'node' | 'bun'>(runtime: D, config: MultipartConfig) => {
+  const app = on(new AsterFlow({ maxBodyBytes: 1024 }), runtime)
     .use(multipartPlugin, { fileHandling: { keepInMemory: false, tempDir: temp }, ...config })
     .use(Plugin.create({ name: 'guard' }).on('onRequest', ({ request, response }) => request.getHeaders()['x-deny'] ? response.unauthorized({ denied: true }) : undefined))
   for (const route of routes) app.controller(route)
@@ -51,14 +51,14 @@ const withRoutes = <D extends typeof adapters.node | typeof adapters.bun>(driver
 
 const servers = {
   async node(config: MultipartConfig) {
-    const app = withRoutes(adapters.node, config)
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    return { port: (app.driver.server!.address() as AddressInfo).port, close: () => app.close({ force: true }) }
+    const app = withRoutes('node', config)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    return { port: (nodeServer(app).address() as AddressInfo).port, close: () => app.close({ force: true }) }
   },
   async bun(config: MultipartConfig) {
-    const app = withRoutes(adapters.bun, config)
+    const app = withRoutes('bun', config)
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    return { port: app.driver.server!.port!, close: () => app.close({ force: true }) }
+    return { port: bunServer(app).port!, close: () => app.close({ force: true }) }
   }
 }
 
@@ -153,14 +153,14 @@ for (const runtime of ['node', 'bun'] as const) {
 describe('routes that keep their body', () => {
   test('a route with rawBody receives the stream untouched', async () => {
     const parser = spyOn(MultipartParser.prototype, 'parse')
-    const app = new AsterFlow({ driver: adapters.bun }).use(multipartPlugin)
+    const app = new AsterFlow().use(multipartPlugin)
     app.controller(new Method({ path: '/raw' }).type(Method.POST).handler(async ({ request, response }) =>
       response.success({ bytes: (await new Response(request.getBodyStream()).text()).length })))
     app.routes.list()[0]!.definition.extensions.rawBody = true
     await app.listen({ port: 0, hostname: '127.0.0.1' })
     try {
       const upload = body(field('a', 'b'))
-      const response = await fetch(`http://127.0.0.1:${app.driver.server!.port}/raw`, { method: 'POST', headers, body: upload })
+      const response = await fetch(`http://127.0.0.1:${bunServer(app).port}/raw`, { method: 'POST', headers, body: upload })
       expect(await response.json()).toEqual({ bytes: upload.length })
       expect(parser).not.toHaveBeenCalled()
     } finally {

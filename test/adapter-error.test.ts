@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import type { AddressInfo } from 'node:net'
 import { Readable } from 'node:stream'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import node from '../packages/adapter/src/adapters/node'
-import { Runtime } from '../packages/adapter/src/types/adapter'
-import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
+import { Runtime } from '../core/src/index'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
+import { standalone } from './helpers/runtime'
 
 const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
 const NODE_ENV = process.env.NODE_ENV
@@ -24,20 +21,27 @@ const base = {
 }
 
 function nodeAdapter() {
-  return new Adapter({ runtime: Runtime.Node, listen: () => {} })
+  return standalone('node')
 }
 
-describe('AdapterErrors.toResponse', () => {
-  test('passes an existing AsterResponse through', () => {
+/** Response the adapter sends when `onRequest` throws `thrown`. */
+function fallback(thrown: unknown): Promise<AsterResponse | undefined> {
+  const adapter = nodeAdapter()
+  adapter.onRequest = () => { throw thrown }
+  return adapter.dispatch(new AsterRequest<Runtime.Node>(Object.create(null), base), (response) => response)
+}
+
+describe('the standardized 500', () => {
+  test('a thrown AsterResponse is the response', async () => {
     const response = new AsterResponse().success({ ok: true })
-    expect(AdapterErrors.toResponse(response)).toBe(response)
+    expect(await fallback(response)).toBe(response)
   })
 
-  test('maps an Error to a 500 response with the reason outside production', () => {
+  test('maps an Error to a 500 response with the reason outside production', async () => {
     process.env.NODE_ENV = 'development'
-    const response = AdapterErrors.toResponse(new Error('boom'))
-    expect(response.getStatus()).toBe(500)
-    expect(response.body).toEqual({
+    const response = await fallback(new Error('boom'))
+    expect(response?.getStatus()).toBe(500)
+    expect(response?.body).toEqual({
       error: 'INTERNAL_SERVER_ERROR',
       code: 'INTERNAL_ERROR',
       message: 'Internal server error',
@@ -46,21 +50,21 @@ describe('AdapterErrors.toResponse', () => {
     expect(errorSpy).toHaveBeenCalled()
   })
 
-  test('maps a non-Error value to a 500 response', () => {
+  test('maps a non-Error value to a 500 response', async () => {
     process.env.NODE_ENV = 'development'
-    const response = AdapterErrors.toResponse('boom')
-    expect(response.getStatus()).toBe(500)
-    expect(response.body).toEqual(expect.objectContaining({
+    const response = await fallback('boom')
+    expect(response?.getStatus()).toBe(500)
+    expect(response?.body).toEqual(expect.objectContaining({
       code: 'INTERNAL_ERROR',
       message: 'Internal server error',
       details: { reason: 'boom' }
     }))
   })
 
-  test('does not leak the error message in production', () => {
+  test('does not leak the error message in production', async () => {
     process.env.NODE_ENV = 'production'
-    const response = AdapterErrors.toResponse(new Error('secret'))
-    expect(response.body).toEqual({
+    const response = await fallback(new Error('secret'))
+    expect(response?.body).toEqual({
       error: 'INTERNAL_SERVER_ERROR',
       code: 'INTERNAL_ERROR',
       message: 'Internal server error'
@@ -68,26 +72,10 @@ describe('AdapterErrors.toResponse', () => {
   })
 })
 
-describe('AdapterErrors.missingHandler', () => {
-  test('returns the configuration error response', () => {
-    const response = AdapterErrors.missingHandler()
-    expect(response.getStatus()).toBe(500)
-    expect(response.body).toEqual(expect.objectContaining({
-      error: 'INTERNAL_SERVER_ERROR',
-      code: 'INTERNAL_ERROR'
-    }))
-  })
-})
-
 describe('Adapter.dispatch', () => {
   const request = new AsterRequest<Runtime.Node>(Object.create(null), base)
 
   const identity = (response: AsterResponse) => response
-
-  test('answers 500 without an onRequest handler', async () => {
-    const response = await nodeAdapter().dispatch(request, identity)
-    expect(response?.getStatus()).toBe(500)
-  })
 
   test('returns the handler response with a fresh AsterResponse', async () => {
     const adapter = nodeAdapter()
@@ -117,17 +105,6 @@ describe('Adapter.dispatch', () => {
   })
 })
 
-describe('node adapter', () => {
-  test('answers 500 without an onRequest handler', async () => {
-    const adapter = node.clone({})
-    await adapter.listen({ port: 0, host: '127.0.0.1' })
-    const response = await fetch(`http://127.0.0.1:${(adapter.server!.address() as AddressInfo).port}/`)
-    expect(response.status).toBe(500)
-    expect(await response.json()).toEqual(expect.objectContaining({ code: 'INTERNAL_ERROR' }))
-    await adapter.close({ force: true })
-  })
-})
-
 describe('a stream that is not sent', () => {
   const request = new AsterRequest<Runtime.Node>(Object.create(null), base)
 
@@ -142,7 +119,7 @@ describe('a stream that is not sent', () => {
     const unsent = Readable.from(['x'])
     let attempts = 0
     adapter.onRequest = (_request, response) => response.stream(unsent)
-    adapter.onSend = undefined
+    adapter.onSend = (_request, response) => response
     const sent = await adapter.dispatch(request, (response) => {
       if (attempts++ === 0) throw new Error('invalid header')
       return response

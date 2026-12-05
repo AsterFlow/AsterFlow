@@ -1,9 +1,9 @@
-import { adapters } from '@asterflow/adapter'
 import { Method } from '@asterflow/router'
 import { describe, expect, test } from 'bun:test'
 import type { AddressInfo } from 'node:net'
 import { AsterFlow, Logger } from '../core/src/index'
 import { percentile, TraceCollector } from '../dev/trace/src/index'
+import { on, nodeServer } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -61,13 +61,13 @@ describe('trace helpers', () => {
 describe('trace plugin', () => {
   /** Serves one `GET`, with the tracer when given, and returns after the app closed. */
   async function request(path: '/hello' | '/fail', collector?: TraceCollector): Promise<{ status: number, body: unknown }> {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .controller(new Method({ path: '/hello' }).type(Method.GET).handler(({ response }) => response.success({ hello: true })))
       .controller(new Method({ path: '/fail' }).type(Method.GET).handler(async () => { throw new Error('boom') }))
     if (collector) app.use(collector.plugin())
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     try {
-      const { port } = app.driver.server!.address() as AddressInfo
+      const { port } = nodeServer(app).address() as AddressInfo
       const res = await fetch(`http://127.0.0.1:${port}${path}`)
       return { status: res.status, body: await res.json() }
     } finally {

@@ -93,7 +93,7 @@ describe('interactive init', () => {
     expect(offered).toEqual(expect.arrayContaining(['login', 'me', 'cookie-set', 'admin', 'ws-echo']))
 
     const entry = await readFile(join(target, 'src/index.ts'), 'utf-8')
-    expect(entry).toContain('adapters.node')
+    expect(entry).toContain('new AsterFlow()')
     expect(entry).toContain('  .controller(hello)\n  .controller(admin)\n  .controller(wsEcho)\n')
     expect(entry).not.toContain('login')
     expect(existsSync(join(target, 'src/examples/wsEcho.ts'))).toBe(true)
