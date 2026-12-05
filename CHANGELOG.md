@@ -7,6 +7,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Breaking
 
 - `@asterflow/jwt` runs on [`jose`](https://github.com/panva/jose) instead of its own JWS code. `JWTKey`, `JWKSet`, `LocalJWKSet`, `RemoteJWKSet`, the `keys` option, `verify.cache` and `jwt.clearCache()` were removed. `jwks` takes a URL, a `{ keys }` set or a `jose` key resolver, and `jwksOptions` are `jose`'s `RemoteJWKSetOptions`. A secret is only `string | Uint8Array`, and `privateKey`/`publicKey` are a PEM, a JWK or a `CryptoKey`. Some internal error codes changed: `alg: none` and unknown algorithms are `ALG_NOT_ALLOWED`. See the [migration guide](docs/migration/2.x-to-3.0.md#jwt).
+- `@asterflow/cookie` parses and formats cookies with [`cookie`](https://github.com/jshttp/cookie). Quotes around a value are kept (`a="b"` reads `"b"`), a pair with an empty name is kept, and values are encoded with fewer escapes (`user:1` instead of `user%3A1`). `CookieParser.decode`, `CookieSerializer.encode` and `CookieSerializer.attributes` were removed.
 
 ## 3.0.0-beta.2
 

@@ -413,7 +413,7 @@ describe('response mixin', () => {
       .success({})))
     await listen(app)
     const [session, old] = (await call(app, '/s')).toResponse().headers.getSetCookie()
-    expect(session).toMatch(/^session=user%3A1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
+    expect(session).toMatch(/^session=user:1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
     expect(new CookieSigner(SECRET).verify('session', decodeURIComponent(session!.split(';')[0]!.slice(8)))).toBe('user:1')
     expect(old).toBe('old=; Max-Age=0; Domain=example.com; Path=/admin; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax')
   })

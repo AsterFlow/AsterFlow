@@ -305,7 +305,7 @@ describe('BearerToken', () => {
   })
 
   test('cookie fallback', () => {
-    const cookie = 'access_token_old=no; access_token="tok%2Fen"; access_token=second'
+    const cookie = 'access_token_old=no; access_token=tok%2Fen; access_token=second'
     expect(BearerToken.fromHeaders({ authorization: 'Bearer h', cookie }, 'access_token')).toEqual({ token: 'h', source: 'header' })
     expect(BearerToken.fromHeaders({ authorization: 'Basic x', cookie }, 'access_token')).toEqual({ token: 'tok/en', source: 'cookie' })
     expect(BearerToken.fromHeaders({ cookie }, false)).toBeUndefined()

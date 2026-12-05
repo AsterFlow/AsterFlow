@@ -4,7 +4,7 @@ import type { CookieErrorCode } from '../types/cookie'
 export class CookieError extends Error {
   override readonly name = 'CookieError'
 
-  constructor(message: string, readonly code: CookieErrorCode) {
-    super(message)
+  constructor(message: string, readonly code: CookieErrorCode, options?: { cause?: unknown }) {
+    super(message, options)
   }
 }

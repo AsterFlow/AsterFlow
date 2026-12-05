@@ -66,7 +66,8 @@ describe('CookieParser.parse', () => {
   test('first duplicate wins, segments without "=" and empty names are skipped', () => {
     expect({ ...CookieParser.parse('a=1; a=2') }).toEqual({ a: '1' })
     expect({ ...CookieParser.parse('a; b=2') }).toEqual({ b: '2' })
-    expect({ ...CookieParser.parse('=x; b=2') }).toEqual({ b: '2' })
+    // `cookie` (jshttp) keeps an empty name; nothing reads a cookie named ''.
+    expect({ ...CookieParser.parse('=x; b=2') }).toEqual({ '': 'x', b: '2' })
     expect({ ...CookieParser.parse('a=') }).toEqual({ a: '' })
   })
 
@@ -77,10 +78,10 @@ describe('CookieParser.parse', () => {
     expect({ ...CookieParser.parse('t=x=y==') }).toEqual({ t: 'x=y==' })
   })
 
-  test('strips one pair of surrounding DQUOTEs (RFC 6265 §4.1.1)', () => {
-    expect({ ...CookieParser.parse('a="b"; c=" d "; e=""; f="; g="h; i=j"; k=""l""') })
-      .toEqual({ a: 'b', c: ' d ', e: '', f: '"', g: '"h', i: 'j"', k: '"l"' })
-    expect(CookieParser.parse('a="hello%20world"').a).toBe('hello world')
+  test('keeps DQUOTEs as part of the value, like `cookie` (jshttp)', () => {
+    expect({ ...CookieParser.parse('a="b"; f="; i=j"') })
+      .toEqual({ a: '"b"', f: '"', i: 'j"' })
+    expect(CookieParser.parse('a="hello%20world"').a).toBe('"hello world"')
   })
 
   test('decodes percent-encoding safely', () => {
@@ -107,10 +108,8 @@ describe('CookieParser.parse', () => {
     expect(Object.hasOwn(Object.prototype, 'x')).toBe(false)
   })
 
-  test('decode keeps values without "%" and invalid sequences', () => {
-    expect(CookieParser.decode('abc')).toBe('abc')
-    expect(CookieParser.decode('%C3%A9')).toBe('é')
-    expect(CookieParser.decode('%zz')).toBe('%zz')
+  test('decoding keeps values without "%" and invalid sequences', () => {
+    expect({ ...CookieParser.parse('a=abc; b=%C3%A9; c=%zz') }).toEqual({ a: 'abc', b: 'é', c: '%zz' })
   })
 })
 
@@ -198,12 +197,7 @@ describe('CookieSerializer', () => {
     const line = CookieSerializer.serialize('a', value)
     expect(line.slice(2)).toMatch(/^[A-Za-z0-9\-_.!~*'()%]*$/)
     expect(CookieParser.parse(line).a).toBe(value)
-    expect(CookieSerializer.encode('a b')).toBe('a%20b')
-  })
-
-  test('attributes() returns only the attribute string', () => {
-    expect(CookieSerializer.attributes('a', { path: '/' })).toBe('; Path=/')
-    expect(CookieSerializer.attributes('a')).toBe('')
+    expect(CookieSerializer.serialize('a', 'a b')).toBe('a=a%20b')
   })
 
   test('constants', () => {

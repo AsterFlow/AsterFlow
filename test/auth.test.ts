@@ -411,7 +411,7 @@ describe('bearer strategy through the app', () => {
     const a = await jwt.sign({ sub: 'cookie' })
     const b = await jwt.sign({ sub: 'header' })
 
-    const fromCookie = await call(app, '/me', { cookie: `other=1; token="${a}"` })
+    const fromCookie = await call(app, '/me', { cookie: `other=1; token=${a}` })
     expect((body(fromCookie).user as { sub: string }).sub).toBe('cookie')
     const both = await call(app, '/me', { cookie: `token=${a}`, ...auth(b) })
     expect((body(both).user as { sub: string }).sub).toBe('header')
