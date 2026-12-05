@@ -2,11 +2,11 @@ import { Mixin } from '@asterflow/plugin'
 import { stringifySetCookie } from 'cookie'
 import { AsterRequest, type AnyAsterRequest } from '@asterflow/request'
 import { CsrfError } from './CsrfError'
-import { CsrfGuard } from './CsrfGuard'
+import * as CsrfGuard from './CsrfGuard'
 import type { CsrfRotateOptions } from '../types/csrf'
 import type { DoubleSubmitSettings, ResolvedCsrfSettings } from '../types/csrfSettings'
-import { CsrfStore } from './CsrfStore'
-import { CsrfTokens } from './CsrfTokens'
+import * as CsrfStore from './CsrfStore'
+import * as CsrfTokens from './CsrfTokens'
 
 /**
  * `request.csrfToken()` / `request.csrfRotate()`.

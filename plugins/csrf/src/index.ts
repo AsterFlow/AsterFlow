@@ -3,7 +3,7 @@ import * as pkg from '../package.json'
 import './controllers/csrfExtension'
 import { CsrfRequest } from './controllers/CsrfRequest'
 import { CsrfResponse } from './controllers/CsrfResponse'
-import { CsrfRuntime } from './controllers/CsrfRuntime'
+import * as CsrfRuntime from './controllers/CsrfRuntime'
 import './types/asterflow.d.ts'
 import type {
   CsrfConfig,

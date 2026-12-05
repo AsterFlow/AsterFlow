@@ -14,11 +14,11 @@ import {
 // Internals (not exported by the package): typed via source.
 import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfError'
 import type { CsrfDefaults } from '../plugins/csrf/src/types/csrf'
-import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
-import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfStore'
-import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
+import * as CsrfOrigin from '../plugins/csrf/src/controllers/CsrfOrigin'
+import * as CsrfSession from '../plugins/csrf/src/controllers/CsrfSession'
+import * as CsrfSettings from '../plugins/csrf/src/controllers/CsrfSettings'
 import type { ResolvedCsrfSettings } from '../plugins/csrf/src/types/csrfSettings'
-import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
+import * as CsrfTokens from '../plugins/csrf/src/controllers/CsrfTokens'
 import { describe, expect, test } from 'tstyche'
 
 describe('csrf', () => {

@@ -16,13 +16,13 @@ import {
 } from '../plugins/csrf/src/index'
 // Internals (not exported by the package).
 import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfError'
-import { CsrfGuard } from '../plugins/csrf/src/controllers/CsrfGuard'
-import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
+import * as CsrfGuard from '../plugins/csrf/src/controllers/CsrfGuard'
+import * as CsrfOrigin from '../plugins/csrf/src/controllers/CsrfOrigin'
 import { CsrfRequest } from '../plugins/csrf/src/controllers/CsrfRequest'
 import { CsrfResponse } from '../plugins/csrf/src/controllers/CsrfResponse'
-import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfStore'
-import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
-import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
+import * as CsrfSession from '../plugins/csrf/src/controllers/CsrfSession'
+import * as CsrfSettings from '../plugins/csrf/src/controllers/CsrfSettings'
+import * as CsrfTokens from '../plugins/csrf/src/controllers/CsrfTokens'
 import defaultExport from '../plugins/csrf/src/index'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'

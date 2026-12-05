@@ -5,7 +5,7 @@
 import { parseCookie } from 'cookie'
 import { bench, run, summary } from 'mitata'
 import { CookieSigner } from '../../plugins/cookie/src/index.ts'
-import { CsrfTokens } from '../../plugins/csrf/src/controllers/CsrfTokens.ts'
+import * as CsrfTokens from '../../plugins/csrf/src/controllers/CsrfTokens.ts'
 import { SessionManager } from '../../plugins/session/src/controllers/SessionManager.ts'
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'

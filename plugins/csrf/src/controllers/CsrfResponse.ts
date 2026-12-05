@@ -1,6 +1,6 @@
 import { Mixin } from '@asterflow/plugin'
 import { AsterResponse, type OutgoingResponse } from '@asterflow/response'
-import { CsrfStore } from './CsrfStore'
+import * as CsrfStore from './CsrfStore'
 
 /** Appends the token's `Set-Cookie` by wrapping `serialize()` (independent of `cookiePlugin`). @internal */
 @Mixin.target(AsterResponse, { name: 'CsrfResponse' })
