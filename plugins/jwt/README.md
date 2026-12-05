@@ -116,7 +116,7 @@ import { JWT, JWTError } from '@asterflow/jwt'
 const { privateKey } = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair
 
 const jwt = new JWT({ privateKey, algorithm: 'EdDSA', sign: { expiresIn: '15m' } })
-await jwt.algorithms() // allowlist derived from the configured keys
+await jwt.algorithms() // allowlist derived from the configured keys (`undefined` with a JWKS)
 const token = await jwt.sign({ sub: 'user-1' })
 try {
   const { payload, header } = await jwt.verify(token, { maxAge: '1h' })
@@ -232,7 +232,7 @@ Options of `jwtError.toResponse(response, options)`:
 | `publicCode`, `message` | Code and message of the body. Control characters are removed. |
 | `describe` | With `message`, also uses it as the `error_description` of the challenge. |
 
-`jwtError.applyHeaders(response, options)` sets only the status, `WWW-Authenticate` and `Retry-After`. Write your own body after it.
+To send your own body, call `response.send(body)` after `toResponse()`.
 
 ## 🔗 Related Packages
 

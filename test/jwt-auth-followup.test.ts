@@ -9,8 +9,6 @@ import { AuthChallenge, BearerToken, JWTError, jwtPlugin, type JWTErrorCode, typ
 const header = (r: AsterResponse) => r.context.header['WWW-Authenticate']
 const run = (code: JWTErrorCode, options: Partial<JWTErrorResponseOptions> = {}) =>
   new JWTError('x', code).toResponse(new AsterResponse(), { realm: 'api', ...options })
-const apply = (code: JWTErrorCode, options: Partial<JWTErrorResponseOptions> = {}) =>
-  new JWTError('x', code).applyHeaders(new AsterResponse(), { realm: 'api', ...options })
 
 const expectInvalid = (fn: () => unknown) => {
   try {
@@ -40,18 +38,7 @@ describe('challenge: false | []', () => {
   })
 })
 
-describe('applyHeaders and body overrides', () => {
-  test('sets status and headers without a body', () => {
-    for (const [code, status] of [['TOKEN_EXPIRED', 401], ['INVALID_REQUEST', 400], ['INSUFFICIENT_SCOPE', 403], ['FORBIDDEN', 403], ['JWKS_UNAVAILABLE', 503], ['INTERNAL', 500]] as const) {
-      const full = run(code, { scopes: ['read'] })
-      const partial = apply(code, { scopes: ['read'] })
-      expect(partial.getStatus()).toBe(status)
-      expect(partial.body).toBeUndefined()
-      expect(partial.context.header).toEqual(full.context.header)
-    }
-    expect(apply('JWKS_UNAVAILABLE', { retryAfter: 5 }).context.header['Retry-After']).toBe('5')
-  })
-
+describe('body overrides', () => {
   test('publicCode and message override only the body (controls stripped)', () => {
     const response = run('TOKEN_EXPIRED', { publicCode: 'TOKEN_INVALID', message: 'Session\r\nSet-Cookie: x\x00 ended' })
     expect(response.getStatus()).toBe(401)
@@ -152,7 +139,7 @@ describe('AuthChallenge.parse', () => {
 })
 
 describe('follow-up 2 through an app', () => {
-  test('challenge:false, applyHeaders with own body and AuthChallenge.parse', async () => {
+  test('challenge:false, own body and AuthChallenge.parse', async () => {
     const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
     const app = new AsterFlow({ driver })
       .use(jwtPlugin, { secret: 'plugin-test-secret-with-at-least-32-bytes' })
@@ -165,8 +152,7 @@ describe('follow-up 2 through an app', () => {
           return response.success({ credential })
         } catch (error) {
           const jwtError = JWTError.from(error)
-          jwtError.applyHeaders(response, { realm: 'shop', challenge: AuthChallenge.build('Basic', { realm: 'shop' }) })
-          return response.send({ custom: jwtError.publicCode } as never)
+          return jwtError.toResponse(response, { realm: 'shop', challenge: AuthChallenge.build('Basic', { realm: 'shop' }) }).send({ custom: jwtError.publicCode } as never)
         }
       }))
     await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)

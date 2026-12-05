@@ -1,8 +1,8 @@
-import type { JWTErrorCodes } from '../controllers/JWTErrorCodes'
+import type { JWTError } from '../controllers/JWTError'
 import type { JWTPublicCode } from './jwt'
 
 /** Detailed internal error code (log only; never goes to the HTTP body). */
-export type JWTErrorCode = typeof JWTErrorCodes[keyof typeof JWTErrorCodes]
+export type JWTErrorCode = keyof typeof JWTError.STATUS
 
 /** Public and safe view of a `JWTError` (never includes `error.message`). */
 export interface JWTPublicError {
@@ -14,14 +14,14 @@ export interface JWTPublicError {
   message: string
 }
 
-/** Options of `JWTError.toResponse()` and `applyHeaders()`: challenge, `Retry-After` and body of the error response. */
+/** Options of `JWTError.toResponse()`: challenge, `Retry-After` and body of the error response. */
 export interface JWTErrorResponseOptions<P extends string = JWTPublicCode> {
   /** Bearer challenge `realm`. */
   realm: string
   /** Scopes advertised in the challenge (`scope`). */
   scopes?: readonly string[]
   /**
-   * `Retry-After` of the 503 in seconds (default `JWTError.RETRY_AFTER`). `false` does not write the header
+   * `Retry-After` of the 503 in seconds (default 30). `false` does not write the header
    * and keeps one already set (e.g. by rate-limit). A number outside `delay-seconds` (RFC 9110
    * §10.2.3: safe integer >= 0) is also omitted, without throwing.
    */

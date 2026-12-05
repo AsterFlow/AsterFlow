@@ -28,19 +28,11 @@ export function record(target: object): CsrfAppState | undefined {
   return undefined
 }
 
-/** Config of the app that created `target`, or `undefined` outside an app with the plugin. */
-export function state(target: object): ResolvedCsrfSettings | undefined {
-  return record(target)?.settings
-}
-
-export function requireRecord(target: object): CsrfAppState {
+/** Like `record`, but throws `STATE_MISSING` outside an app with the plugin. */
+export function expect(target: object): CsrfAppState {
   const found = record(target)
   if (!found) throw new CsrfError('This request was not created by an app with the csrf plugin', 'STATE_MISSING')
   return found
-}
-
-export function require(target: object): ResolvedCsrfSettings {
-  return requireRecord(target).settings
 }
 
 export function cookie(response: object): string | undefined {

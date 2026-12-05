@@ -2,7 +2,7 @@ import { assertKnownOptions, mergeDefined } from '@asterflow/plugin'
 import type { AsterResponse } from '@asterflow/response'
 import type { CorsHeaders, CorsLogger, CorsOptions, CorsRequest, CorsRequestInfo, CorsRouteOptions } from '../types/cors'
 import type { OriginRule } from '../types/corsPolicy'
-import { origins, serialized, tokens, TOKEN } from './corsRules'
+import { allow, origins, tokens, TOKEN } from './corsRules'
 
 const OPTION_NAMES: readonly (keyof CorsOptions)[] = [
   'origin', 'credentials', 'methods', 'allowedHeaders', 'exposedHeaders', 'maxAge',
@@ -124,13 +124,13 @@ export class CorsPolicy {
 
   /** `Access-Control-Allow-Origin` value, or `null` when absent, malformed or refused. */
   async allowOrigin(request: CorsRequest, logger?: CorsLogger): Promise<string | null> {
-    return this.#allow(request.getHeader('origin'), request, logger)
+    return allow(this.#origin, request.getHeader('origin'), request, logger)
   }
 
   /** Preflight or actual request headers; synchronous unless the origin matcher is async. */
   headers(request: CorsRequest | CorsRequestInfo, logger?: CorsLogger): CorsHeaders | Promise<CorsHeaders> {
     const info = INSPECTED.has(request as CorsRequestInfo) ? request as CorsRequestInfo : CorsPolicy.inspect(request as CorsRequest)
-    const allowed = this.#allow(info.headers.origin, info.request, logger)
+    const allowed = allow(this.#origin, info.headers.origin, info.request, logger)
     return allowed instanceof Promise ? allowed.then((value) => this.#build(info, value)) : this.#build(info, allowed)
   }
 
@@ -156,26 +156,6 @@ export class CorsPolicy {
       ...this.maxAge !== undefined && { 'Access-Control-Max-Age': String(this.maxAge) },
       ...this.allowPrivateNetwork && info.headers['access-control-request-private-network'] === 'true' && { 'Access-Control-Allow-Private-Network': 'true' },
       Vary: this.#preflightVary
-    }
-  }
-
-  /** A matcher that throws or rejects refuses (and is logged). */
-  #allow(origin: string | undefined, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
-    if (origin === undefined || !serialized(origin)) return null
-    const rule = this.#origin
-    if (rule.kind === 'any') return '*'
-    if (rule.kind === 'reflect') return origin
-    if (rule.kind === 'list') return rule.exact.has(origin) || rule.patterns.some((pattern) => pattern.test(origin)) ? origin : null
-    const fail = (error: unknown) => {
-      logger?.error('CORS origin matcher failed; origin denied', error, { Origin: origin })
-      return null
-    }
-    try {
-      const result: unknown = rule.matcher(origin, request)
-      if (typeof (result as PromiseLike<boolean> | null)?.then !== 'function') return result === true ? origin : null
-      return Promise.resolve(result).then((value) => value === true ? origin : null, fail)
-    } catch (error) {
-      return fail(error)
     }
   }
 

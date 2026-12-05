@@ -12,7 +12,7 @@ export class CsrfResponse extends Mixin.of(AsterResponse) {
     if (!line) return serialized
     // Does not duplicate a same-name cookie already set by the user/`cookiePlugin`
     // (two identical `Set-Cookie` leave the choice to the browser, RFC 6265 §5.3).
-    const { settings, logger } = CsrfStore.requireRecord(this)
+    const { settings, logger } = CsrfStore.expect(this)
     const prefix = `${settings.cookieName}=`
     if (!serialized.headers.getSetCookie().some((entry) => entry.startsWith(prefix))) {
       serialized.headers.append('Set-Cookie', line)

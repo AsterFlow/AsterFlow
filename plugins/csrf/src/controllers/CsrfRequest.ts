@@ -27,7 +27,7 @@ import * as CsrfTokens from './CsrfTokens'
 @Mixin.target(AsterRequest, { name: 'CsrfRequest' })
 export class CsrfRequest extends Mixin.of(AsterRequest) {
   async csrfToken(): Promise<string> {
-    const settings = CsrfStore.require(this)
+    const settings = CsrfStore.expect(this).settings
     const token = settings.mode === 'synchronizer'
       ? await CsrfRequest.#sessionToken(this, settings, false)
       : await CsrfRequest.#cookieToken(this, settings)
@@ -36,7 +36,7 @@ export class CsrfRequest extends Mixin.of(AsterRequest) {
 
   /** Drops the current token and issues another one (new cookie or new value in the session). */
   async csrfRotate(options: CsrfRotateOptions = {}): Promise<string> {
-    const settings = CsrfStore.require(this)
+    const settings = CsrfStore.expect(this).settings
     const token = settings.mode === 'synchronizer'
       ? await CsrfRequest.#sessionToken(this, settings, true)
       : CsrfRequest.#issue(this, settings, options.sessionId ?? await settings.sessionId(this), options.sessionId !== undefined)

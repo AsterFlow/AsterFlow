@@ -17,7 +17,7 @@ Worktree: /home/ashu/Documents/AsterFlow/wt-plugins (branch refactor/plugins). S
 | http-proxy | NodeTransport (node:http agents, response decoding table, retry of idempotent methods), HopByHop, ForwardedHeaders, UpstreamTimer | **keep fetch path; NodeTransport → undici** (`request`/`stream` with `Agent`, built-in decompression off, timeouts via `headersTimeout`/`bodyTimeout`) | undici: Node core team, ~30M downloads/week. On Bun, global `fetch` is used (undici's API works but Bun ships its own). Removes the hand-written agent/decoder/timer code. Hop-by-hop list stays (RFC constant, ~10 lines) |
 | multipart | MultipartParser (487 lines around busboy: disk spool, save/copy), `types/mime.ts` (2356-line generated IANA union) | busboy stays. **Remove the generated mime union** → plain `string` plus `mime-types`/`mime-db` lookup | The generated file is not maintained by anyone and hurts type-check perf. Do not lose autocomplete: use `` `${string}/${string}` `` with a short literal union for common types (`(string & {})` trick). Trim the parser: save/spool helpers become one function |
 | static | StaticRange (Range header), StaticConditional (ETag/If-*), StaticCache, StaticContentType | Range → **range-parser**. Conditional → **fresh**. ETag → **etag**. Content type → **mime-types** (shared with response's MimeTypes) | All jshttp, pure JS, tens of millions of downloads/week, the exact code `send`/`serve-static` use. `send` itself is not used because it writes to Node `res` |
-| openapi | SchemaConverter (zod3/zod4/kfg → JSON Schema, 372 lines), Zod4Definition, KfgSchemaReader, ScalarPage | zod4 → **`z.toJSONSchema`** (native in zod 4). zod3 → **zod-to-json-schema**. kfg: delegate to kfg's own exporter if it has one, otherwise move the reader into an optional subpath. Scalar page: **@scalar/api-reference** CDN snippet kept (already thin) | Native and upstream converters track zod releases. Our introspection of `_def` breaks on every zod minor. Also aligns with the router topic removing kfg coupling from core |
+| openapi | SchemaConverter (zod3/zod4/kfg → JSON Schema, 372 lines), Zod4Definition, KfgSchemaReader, ScalarPage | zod4 → **`z.toJSONSchema`** (native in zod 4). zod3 → **zod-to-json-schema**. kfg: the reader is deleted, a TypeBox schema is already JSON Schema if it has one, otherwise move the reader into an optional subpath. Scalar page: **@scalar/api-reference** CDN snippet kept (already thin) | Native and upstream converters track zod releases. Our introspection of `_def` breaks on every zod minor. Also aligns with the router topic removing kfg coupling from core |
 | auth | AuthSecret (timingSafeEqual over sha256), Bearer/ApiKey strategies, Guard, Result, Error, TokenSource (~1.1k lines) | **keep** the crypto (two node:crypto calls). Strip the classes: strategies become functions, merge AuthResult/AuthError/AuthTokenSource into one or two files | Nothing standard to delegate besides JWT, which goes through the new jwt plugin. Verbosity is the problem here, not hand-rolled algorithms |
 | websocket | Handshake, Upgrader, Connection (283), Heartbeat, Hub, on top of `ws` | **ws stays** on Node, Bun native `Bun.serve` websocket on Bun. Keep WebSocketHandshake: it never computed Sec-WebSocket-Accept (ws and Bun do); it only checks RFC 6455 §4.2.1 before the user's hooks and guards run (see the decision below) | ws and Bun validate only at upgrade time, after the hooks and guards, and answer with plain-text 400s |
 | fs | glob/loader/codegen | Glob → **`fs.glob`/`Bun.Glob`**, or **tinyglobby** if Node <22 must be supported | tinyglobby: small, used by Vite, ~20M downloads/week |
@@ -32,7 +32,7 @@ Worktree: /home/ashu/Documents/AsterFlow/wt-plugins (branch refactor/plugins). S
 1. jwt: add `jose`. Rewrite `JWT.ts` (sign/verify/decode) over `SignJWT`/`jwtVerify`, keys via `importJWK`/`importSPKI`/`importPKCS8`/secret `Uint8Array`, JWKS via `createRemoteJWKSet`. Map `errors.JWTExpired` etc. to JWTError codes (keep the codes enum, it is public). Delete Base64Url, JWTAlgorithm, JWTHeader, JWTClaims, JWTKey, JWKSet, VerifyCache, types/algorithm.ts and types/webcrypto.ts. Keep a small verify cache only if jwt-perf-fastpath shows a regression >10%.
 2. cookie: `cookie` plus `cookie-signature`. Delete CookieParser, CookieSerializer and most of CookieSigner. Remove the custom expiring signature format (breaking).
 3. static: range-parser, fresh, etag, mime-types. Delete StaticRange, StaticConditional, StaticContentType.
-4. openapi: `z.toJSONSchema` plus zod-to-json-schema. Delete Zod4Definition and most of SchemaConverter. Move kfg to an optional path or drop it.
+4. openapi: `z.toJSONSchema` plus zod-to-json-schema. Delete Zod4Definition and most of SchemaConverter. Delete the kfg reader: KFG support is removed project-wide and a TypeBox schema is passed through as JSON Schema.
 5. rate-limit: lru-cache store, proxy-addr + ipaddr.js for ClientAddress.
 6. session: lru-cache MemoryStore.
 7. compression: negotiator + compressible, shrink Compressor.
@@ -52,7 +52,7 @@ plugins/*/package.json, plugins/*/src/** (above), bun.lock, scripts/generate-mim
 - cors: alias option names removed.
 - helmet: invalid CSP directives are no longer rejected at boot.
 - multipart: `MimeType` literal union replaced by a template string plus common literals.
-- openapi: zod3 output may differ slightly (zod-to-json-schema). kfg support moved or removed.
+- openapi: zod3 output may differ slightly (zod-to-json-schema). kfg support removed (a TypeBox schema is documented as is).
 - rate-limit: `trustProxy` semantics follow proxy-addr (number = hops, string/array = subnets; the latter is a new capability).
 
 ## Risks to typing and perf
@@ -75,8 +75,8 @@ docs/plugins.md (per-plugin dependency note and options), docs/security.md (vuln
 
 | Plugin | Done |
 |---|---|
-| jwt | jose (earlier). Follow-up: the key/alg and JWKS private-member checks, the algorithm table and the hand-written public-key stripping are gone; `JWTAlgorithmName` comes from `JWT.ALGORITHMS`; jose rejections fold into `TOKEN_INVALID` with the jose error as `cause` |
-| cookie | `cookie` for parse/serialize, `cookie-signature` for sign/unsign; signed expiry stamps and the unsign memo removed. Follow-up: CookieParser, CookieSerializer and the RFC 6265bis policy layer deleted; every plugin calls `parseCookie`/`stringifySetCookie` directly |
+| jwt | jose (earlier). Follow-up: the key/alg and JWKS private-member checks, the algorithm table and the hand-written public-key stripping are gone; `JWTAlgorithmName` lists the names of jose's `JWSAlgorithm` and there is no local algorithm table (with a JWKS, jose matches the algorithm to each key; HMAC only uses `secret`); jose checks the key type when it signs or verifies. `JWTError` is the status/message tables, `from()` (the jose error mapping) and `toResponse()`; `JWTErrorCodes`, `applyHeaders`, `RETRY_AFTER` and `isDelaySeconds` are gone |
+| cookie | `cookie` for parse/serialize, `cookie-signature` for sign/unsign; signed expiry stamps and the unsign memo removed. Follow-up: CookieParser, CookieSerializer and the RFC 6265bis policy layer deleted; every plugin calls `parseCookie`/`stringifySetCookie` directly; CookieState and CookieStore are modules of functions |
 | static | range-parser, fresh, etag, mime-types, negotiator, lru-cache (TtlMap, StaticBodyCache and StaticContentType removed) |
 | compression | negotiator and compressible; CompressibleType removed |
 | rate-limit | lru-cache store, proxy-addr, forwarded-parse, ipaddr.js |

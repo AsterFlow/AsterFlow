@@ -1,4 +1,4 @@
-import type { CorsOptions } from '../types/cors'
+import type { CorsLogger, CorsOptions, CorsRequest } from '../types/cors'
 import type { OriginRule } from '../types/corsPolicy'
 
 /** RFC 9110 §5.6.2 `token`. */
@@ -53,4 +53,23 @@ export function tokens(option: string, values: readonly string[]): string[] {
     if (!TOKEN.test(token)) throw new TypeError(`cors: invalid ${option} entry ${JSON.stringify(value)}`)
     return token
   })
+}
+
+/** `Access-Control-Allow-Origin` for `origin`, or `null`. A matcher that throws or rejects refuses (and is logged). */
+export function allow(rule: OriginRule, origin: string | undefined, request: CorsRequest, logger: CorsLogger | undefined): string | null | Promise<string | null> {
+  if (origin === undefined || !serialized(origin)) return null
+  if (rule.kind === 'any') return '*'
+  if (rule.kind === 'reflect') return origin
+  if (rule.kind === 'list') return rule.exact.has(origin) || rule.patterns.some((pattern) => pattern.test(origin)) ? origin : null
+  const fail = (error: unknown) => {
+    logger?.error('CORS origin matcher failed; origin denied', error, { Origin: origin })
+    return null
+  }
+  try {
+    const result: unknown = rule.matcher(origin, request)
+    if (typeof (result as PromiseLike<boolean> | null)?.then !== 'function') return result === true ? origin : null
+    return Promise.resolve(result).then((value) => value === true ? origin : null, fail)
+  } catch (error) {
+    return fail(error)
+  }
 }

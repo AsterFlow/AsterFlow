@@ -32,7 +32,7 @@ export function register({ instance, context, logger }: CsrfSetupArgs): void {
  * @returns The rejection response when the check fails, otherwise `undefined`.
  */
 export function handle({ request, response, router, logger }: CsrfHookArgs): Promise<AsterResponse | undefined> | undefined {
-  const settings = CsrfStore.state(request)
+  const settings = CsrfStore.record(request)?.settings
   if (!settings) return
   // `csrfToken()` needs the response to schedule the `Set-Cookie`.
   request.locals.csrfResponse = response

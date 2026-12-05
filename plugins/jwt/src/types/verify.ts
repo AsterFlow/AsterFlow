@@ -16,6 +16,6 @@ export interface KeyRing {
   kid?: string
   /** Algorithm used by `sign()`. */
   signer?: JWTAlgorithmName
-  /** Default allowlist of `verify()`. */
-  algorithms: JWTAlgorithmName[]
+  /** Default allowlist of `verify()`; `undefined` lets `jose` match each JWKS key. */
+  algorithms?: JWTAlgorithmName[]
 }

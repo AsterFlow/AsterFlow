@@ -6,7 +6,6 @@ import {
   BearerToken,
   JWT,
   JWTError,
-  JWTErrorCodes,
   JWTScope,
   type JWTErrorCode
 } from '../plugins/jwt/src/index'
@@ -143,7 +142,9 @@ describe('JWT sign/verify', () => {
     const pair = await generateKeyPair('EdDSA', { extractable: true })
     expect(await code(new JWT({ publicKey: pair.publicKey }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ publicKey: 'not a pem', algorithm: 'ES256' }).ready())).toBe('KEY_INVALID')
-    expect(await code(new JWT({ publicKey: pair.privateKey, algorithm: 'EdDSA' }).ready())).toBe('KEY_INVALID')
+    // jose rejects the key when it verifies.
+    const signed = await new JWT({ privateKey: pair.privateKey, algorithm: 'EdDSA', verify: { requiredClaims: [] } }).sign({})
+    expect(await code(new JWT({ publicKey: pair.privateKey, algorithm: 'EdDSA', verify: { requiredClaims: [] } }).verify(signed))).toBe('KEY_INVALID')
     expect(await code(new JWT({ secret: 'short' }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ secret: SECRET, algorithm: 'HS384' }).ready())).toBe('KEY_INVALID')
     expect(await code(new JWT({ secret: SECRET, algorithm: 'RS256' }).ready())).toBe('KEY_INVALID')
@@ -155,6 +156,7 @@ describe('JWT sign/verify', () => {
     expect(await new JWT({ jwks: { keys: [] } }).canVerify()).toBe(true)
     expect(await new JWT({ secret: SECRET }).algorithms()).toEqual(['HS256'])
     expect(await new JWT({ verify: { algorithms: ['ES256'] } }).algorithms()).toEqual(['ES256'])
+    expect(await new JWT({ jwks: { keys: [] } }).algorithms()).toBeUndefined()
     expect(await new JWT({ publicKey: pair.publicKey, algorithm: 'EdDSA', secret: SECRET }).algorithms()).toEqual(['HS256', 'EdDSA'])
   })
 
@@ -240,8 +242,6 @@ describe('guards without a route option', () => {
 
 describe('JWTError', () => {
   test('status and public code maps', () => {
-    const codes = Object.values(JWTErrorCodes) as JWTErrorCode[]
-    expect(Object.keys(JWTError.STATUS).sort()).toEqual([...codes].sort())
     expect(new JWTError('x', 'PAYLOAD_INVALID').publicCode).toBe('INTERNAL')
     expect(new JWTError('x', 'TOKEN_EXPIRED').publicCode).toBe('TOKEN_EXPIRED')
     expect(new JWTError('x', 'TOKEN_INVALID').publicCode).toBe('TOKEN_INVALID')
@@ -282,7 +282,7 @@ describe('JWTError', () => {
     expect(unavailable.getStatus()).toBe(503)
     expect(unavailable.context.header['WWW-Authenticate']).toBeUndefined()
     expect(unavailable.body).toEqual(HttpErrorBody.create(503, 'JWKS_UNAVAILABLE', 'Authentication service unavailable'))
-    expect(unavailable.context.header['Retry-After']).toBe(String(JWTError.RETRY_AFTER))
+    expect(unavailable.context.header['Retry-After']).toBe('30')
     const custom = new JWTError('x', 'JWKS_UNAVAILABLE').toResponse(new AsterResponse(), { realm: 'api', retryAfter: 120 })
     expect(custom.context.header['Retry-After']).toBe('120')
     expect(respond('TOKEN_EXPIRED').context.header['Retry-After']).toBeUndefined()

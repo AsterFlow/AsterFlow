@@ -1,8 +1,8 @@
 import { Mixin } from '@asterflow/plugin'
 import { AsterRequest } from '@asterflow/request'
 import type { UnsignResult } from '../types/cookie'
-import { CookieState } from './CookieState'
-import { CookieStore } from './CookieStore'
+import * as CookieState from './CookieState'
+import * as CookieStore from './CookieStore'
 
 /**
  * Cookies on `Request`, added by a mixin once per app.

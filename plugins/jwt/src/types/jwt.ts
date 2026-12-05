@@ -1,4 +1,4 @@
-import type { CryptoKey, JSONWebKeySet, JWK, JWTVerifyGetKey, RemoteJWKSetOptions } from 'jose'
+import type { CryptoKey, JSONWebKeySet, JWK, JWSAlgorithm, JWTVerifyGetKey, RemoteJWKSetOptions } from 'jose'
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { JWT } from '../controllers/JWT'
 import type { Prettify } from '@asterflow/router'
@@ -20,8 +20,8 @@ export interface JWTPayload {
   [claim: string]: unknown
 }
 
-/** Supported JWS algorithms (`JWT.ALGORITHMS`). `none` is never accepted. */
-export type JWTAlgorithmName = typeof JWT.ALGORITHMS[number]
+/** JWS algorithms `jose` names (its open `string` member dropped, so a typo or `none` does not compile). */
+export type JWTAlgorithmName = JWSAlgorithm extends infer A ? A extends unknown ? string extends A ? never : A : never : never
 
 /** JOSE header (RFC 7515 §4.1). */
 export interface JWTHeaderParameters {

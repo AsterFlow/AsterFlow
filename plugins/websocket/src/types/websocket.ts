@@ -119,7 +119,7 @@ export interface WebSocketRouteOptions<
   Data extends object = Record<string, unknown>,
   Context = Record<string, unknown>
 > {
-  /** Schema (kfg or zod) of the messages: text is parsed as JSON and validated; a failure closes with 1007. */
+  /** Schema of the messages: text is parsed as JSON and validated; a failure closes with 1007. */
   schema?: S
   /** Overrides the plugin `origins` on this route. */
   origins?: WebSocketOriginPolicy

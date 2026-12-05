@@ -5,8 +5,8 @@ import type { CookieOptions, CookieScope, UnsignResult } from '../types/cookie'
 import type { ResolvedCookieState } from '../types/cookieState'
 import type { CookieLine } from '../types/cookieStore'
 import { DEFAULT_COOKIE_OPTIONS, merge } from './cookieDefaults'
-import { CookieState } from './CookieState'
-import { CookieStore } from './CookieStore'
+import * as CookieState from './CookieState'
+import * as CookieStore from './CookieStore'
 
 /** Expiration date used by `clearCookie`. */
 const EPOCH = new Date(0)
@@ -84,7 +84,7 @@ export class CookieResponse extends Mixin.of(AsterResponse) {
   /** `Set-Cookie` lines set by the plugin on this response (the ones still present), in send order. */
   getSetCookies(): string[] {
     const present = new Set(this.headerLines)
-    return CookieStore.peekLines(this).filter((entry) => present.has(entry)).map(([, line]) => line)
+    return CookieStore.peek(this).filter((entry) => present.has(entry)).map(([, line]) => line)
   }
 
   /**

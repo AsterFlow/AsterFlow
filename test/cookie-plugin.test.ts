@@ -20,7 +20,7 @@ import defaultExport from '../plugins/cookie/src/index'
 import * as cookieModule from '../plugins/cookie/src/index'
 import { CookieRequest } from '../plugins/cookie/src/controllers/CookieRequest'
 import { CookieResponse } from '../plugins/cookie/src/controllers/CookieResponse'
-import { CookieStore } from '../plugins/cookie/src/controllers/CookieStore'
+import * as CookieStore from '../plugins/cookie/src/controllers/CookieStore'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'
 const OLD_SECRET = 'an-older-secret-with-at-least-32-bytes!!'

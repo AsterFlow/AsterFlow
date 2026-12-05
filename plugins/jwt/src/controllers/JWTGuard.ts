@@ -7,9 +7,6 @@ import { JWTError } from './JWTError'
 import { JWTScope } from './JWTScope'
 import type { JWTGuardContext, JWTSetupArgs } from '../types/guard'
 import type { JWTPluginProps } from '../types/jwt'
-import { JWTErrorCodes } from './JWTErrorCodes'
-
-const C = JWTErrorCodes
 
 /** Hook arguments read by `JWTGuard.handle`. */
 type JWTGuardArgs = Pick<HookArgs<JWTPluginProps, 'onRequest'>, 'request' | 'response' | 'router' | 'logger'> & { context: JWTGuardContext }
@@ -27,7 +24,7 @@ export class JWTGuard {
     if (guarded.length > 0 && !await context.jwt.canVerify()) {
       throw new JWTError(
         `Routes use .jwt() but the jwt plugin has no verification key (${guarded.map(JWTGuard.#routePath).join(', ')}); configure secret, publicKey, privateKey, keys or jwks`,
-        C.KEY_INVALID
+        'KEY_INVALID'
       )
     }
   }
@@ -63,15 +60,15 @@ export class JWTGuard {
       const credential = BearerToken.fromHeaders(request.getHeaders(), cookie)
       if (!credential) {
         if (options.optional) return undefined
-        throw new JWTError('No credentials', C.TOKEN_MISSING)
+        throw new JWTError('No credentials', 'TOKEN_MISSING')
       }
 
       const { payload: claims } = await context.jwt.verify(credential.token, options.verify)
       if (options.scopes && options.scopes.length > 0 && !JWTScope.hasAll(claims, options.scopes)) {
-        throw new JWTError('Insufficient scope', C.INSUFFICIENT_SCOPE)
+        throw new JWTError('Insufficient scope', 'INSUFFICIENT_SCOPE')
       }
       if (options.authorize && !await JWTGuard.#authorize(options.authorize, claims, request)) {
-        throw new JWTError('Authorization denied', C.FORBIDDEN)
+        throw new JWTError('Authorization denied', 'FORBIDDEN')
       }
 
       request.extend({ jwt: claims })
@@ -91,7 +88,7 @@ export class JWTGuard {
     try {
       return await authorize(payload, request) === true
     } catch (cause) {
-      throw new JWTError('authorize() threw', C.INTERNAL, { cause })
+      throw new JWTError('authorize() threw', 'INTERNAL', { cause })
     }
   }
 }
