@@ -70,7 +70,7 @@ An invalid body answers 422 with the failed fields, and the handler does not run
 ## What you get
 
 - **One application, two servers.** Node (default) and Bun, with the same routes, body parsing and errors. See [adapters](docs/adapters.md).
-- **Any Standard Schema**: zod 3, zod 4, valibot, arktype, or [kfg](https://www.npmjs.com/package/kfg) through `@asterflow/kfg`. Each one is optional. See [schemas](docs/schemas.md).
+- **Any Standard Schema**: zod 3, zod 4, valibot, arktype or any other Standard Schema. Each one is optional. See [schemas](docs/schemas.md).
 - **Predictable routing.** Typed parameters, groups, files as routes, and an error at startup for two routes that would match the same request. See [routing](docs/routing.md).
 - **Safe defaults.** Bodies are limited, errors do not leak, guards are never skipped and a wrong configuration stops the startup. See [security](docs/security.md).
 - **Plugins with hooks for the whole life of a request**, isolated per application. See [plugins](docs/plugins.md).

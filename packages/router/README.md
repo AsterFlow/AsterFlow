@@ -27,7 +27,7 @@ The router depends on no schema library: it validates through [Standard Schema](
 - **`Method`** - `new Method({ path: '/users' }).type('post').use(...).schema(...).handler(...)`. Without `.type()` the verb is `GET`; `.type()` takes one verb or an array. The same in one object: `new Method({ path: '/users', type: 'post', use: auth, schema, handler })`.
 - **`Router`** - a group: `new Router({ path: '/users', use: [...] })`. `group.path('/me')` and `group.type('get')` start a route that already has the prefix and the middlewares of the group.
 - **`Middleware`** - `onRun` calls `next(params)` to continue (the parameters join the handler arguments) or returns an `AsterResponse` to stop. It also receives the `context` left by the previous middlewares.
-- **Schema validation** - any Standard Schema: zod 3.24+, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`), valibot, arktype, or the `c` builder of [kfg](https://www.npmjs.com/package/kfg) through `@asterflow/kfg`. The inferred type is the handler's `schema`.
+- **Schema validation** - any Standard Schema: zod 3.24+, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`), valibot, arktype. The inferred type is the handler's `schema`. Validation is synchronous: an async refinement or transform throws.
 - **Route groups in paths** - a segment in parentheses (`(protected)`) is organizational only and never reaches the URL.
 
 ## ❓ How to Use
@@ -108,26 +108,6 @@ export const create = base.type('post').handler(({ response }) => response.creat
 ```
 
 Calling a step and ignoring its result does nothing. A `Router` is the exception: `path()`, `type()` and `controller()` add routes to that group.
-
-### Schemas with kfg
-
-`c` schemas are not Standard Schemas: wrap them with `kfg()` of [`@asterflow/kfg`](../../plugins/kfg/README.md).
-
-```ts
-import { Method } from '@asterflow/router'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
-
-// The literals of an enum are only inferred when it is declared on its own, with `as const`.
-const role = c.enum(['user', 'admin'] as const)
-
-export default new Method({ path: '/accounts' })
-  .type('post')
-  .schema(kfg(c.object({ email: c.email(), age: c.optional(c.number()), role })))
-  .handler(({ schema, response }) => response.created({ email: schema.email, role: schema.role }))
-```
-
-Differences between the libraries: kfg converts compatible values (`"5"` becomes `5` for `c.number()`) and keeps unknown keys unless the object has `additionalProperties: false`. zod removes unknown keys and converts only with `z.coerce`. Validation is synchronous for all of them: an async refinement or transform throws.
 
 A value that is not a Standard Schema is refused by `.schema()` with a `TypeError`. Schemas of `@caeljs/tsh`, accepted in 2.x, are not supported.
 

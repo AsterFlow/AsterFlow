@@ -38,7 +38,7 @@ export const app = new AsterFlow()
 - **Lazy parsing** - `request.cookies` reads the `Cookie` header only on first access and caches the result on the request. RFC 6265 rules: first duplicate wins, one pair of surrounding quotes is removed, malformed `%` sequences never throw, and the result has no prototype (`__proto__=x` is just a key).
 - **Signed cookies** - HMAC-SHA256 bound to the cookie **name** (a signed value cannot be moved into another cookie), constant-time comparison, secret rotation (`isCookieRotated()` tells the handler to re-issue, `resignCookie()` keeps the original expiry) and optional server-side expiry (`maxAge` is signed into the value, so a replayed cookie stops working after it). Secrets are private: `JSON.stringify`/`util.inspect` of a signer never print them.
 - **Validated `Set-Cookie`** - names must be RFC 7230 tokens, values are always percent-encoded, `Max-Age`/`Expires` are capped at 400 days, and `__Host-`/`__Secure-`/`__Http-`/`__Host-Http-` prefixes (case-insensitive, like browsers), `SameSite=None` and `Partitioned` (both require `Secure`), `Max-Age`, `Expires`, `Domain`, `Path` and the 4096-byte limit are checked before anything is sent.
-- **Per-route schema** - `.cookies(schema, { signed })` verifies the listed signed cookies, validates with any Standard Schema (zod, valibot, or kfg through `@asterflow/kfg`) and types `request.cookies` in that handler.
+- **Per-route schema** - `.cookies(schema, { signed })` verifies the listed signed cookies, validates with any Standard Schema (zod, valibot, arktype...) and types `request.cookies` in that handler.
 - **Reusable classes** - `CookieParser`, `CookieSerializer` and `CookieSigner` have no framework dependency (other plugins, like `@asterflow/auth`, use them directly).
 - **Standardized errors** - an invalid cookie set answers `422` with the same `{ error, code, message, details }` shape as the core. Issues carry only `path` and `code`: cookie values (often session tokens) never reach the body or the logs.
 - **Several scopes per name** - the same cookie name can be set or cleared on different `Path`/`Domain` scopes in one response (one `Set-Cookie` per scope).
@@ -163,7 +163,7 @@ An invalid cookie set answers with the standard error body:
 }
 ```
 
-A route that lists `signed` cookies on an app without `secrets`, and invalid `secrets` (an empty list, an empty string or fewer than 32 bytes), make `listen()` reject with a `CookieError` (`SECRET_MISSING` / `INVALID_SECRET` / `SECRET_TOO_SHORT`). Generate a secret with `openssl rand -base64 32`; `allowWeakSecrets: true` accepts short ones with a warning, for local use only. A value that is not a zod or kfg schema makes `.cookies()` throw a `TypeError` when the route is defined. A signed route registered after `listen()` on such an app answers `500` with `COOKIE_SECRET_MISSING`.
+A route that lists `signed` cookies on an app without `secrets`, and invalid `secrets` (an empty list, an empty string or fewer than 32 bytes), make `listen()` reject with a `CookieError` (`SECRET_MISSING` / `INVALID_SECRET` / `SECRET_TOO_SHORT`). Generate a secret with `openssl rand -base64 32`; `allowWeakSecrets: true` accepts short ones with a warning, for local use only. A value that is not a Standard Schema makes `.cookies()` throw a `TypeError` when the route is defined. A signed route registered after `listen()` on such an app answers `500` with `COOKIE_SECRET_MISSING`.
 
 ### ⚠️ Notes
 

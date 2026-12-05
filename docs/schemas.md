@@ -7,7 +7,6 @@
 | zod 3 | 3.25.67 or later | `import { z } from 'zod'` |
 | zod 4 | 4.x, and `zod/v4` of zod 3.25 | `import { z } from 'zod'` |
 | valibot, arktype and the other Standard Schema libraries | any version with `~standard` | the library's own import |
-| [kfg](https://www.npmjs.com/package/kfg) `c` | 1.8 or later, through `@asterflow/kfg` | `import { kfg } from '@asterflow/kfg'` |
 
 The router depends on none of them: install the one you use.
 
@@ -42,34 +41,7 @@ const { code, details } = await refused.json() as { code: string, details: { iss
 console.assert(refused.status === 422 && code === 'VALIDATION_FAILED' && details.issues[0]?.path[0] === 'name')
 ```
 
-## kfg
-
-`c` schemas are TypeBox schemas, not Standard Schemas. Wrap them with `kfg()` of `@asterflow/kfg` (`npm install @asterflow/kfg kfg`); the types, the parsed value and the errors then work the same way:
-
-```ts
-import { AsterFlow } from 'asterflow'
-import { Method } from '@asterflow/router'
-import { kfg } from '@asterflow/kfg'
-import { c } from 'kfg'
-
-const route = new Method({ path: '/servers' })
-  .type(Method.POST)
-  .schema(kfg(c.object({ host: c.string(), port: c.number({ default: 8080 }) })))
-  .handler(({ schema, response }) => response.created({ host: schema.host, port: schema.port }))
-
-await new AsterFlow().controller(route).listen({ port: 3000 })
-
-const response = await fetch('http://localhost:3000/servers', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: '{"host":"db"}'
-})
-console.assert(await response.text() === '{"host":"db","port":8080}')
-```
-
-Two differences from zod: `c` converts strings to the declared number or boolean (`"8080"` becomes `8080`), as it does for environment variables, and keys that are not in the schema are kept unless it has `{ additionalProperties: false }`.
-
-AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It was replaced by `c`; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-replaced-by-kfg).
+AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed). kfg is not supported either: it is not a Standard Schema.
 
 ## What is validated
 

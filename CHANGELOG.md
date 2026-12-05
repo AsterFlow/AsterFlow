@@ -7,12 +7,12 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Added
 
 - Routes, cookies and WebSocket messages accept any [Standard Schema](https://standardschema.dev): zod 3.24+, zod 4, valibot, arktype and others.
-- `@asterflow/kfg`: `kfg(c.object({ ... }))` makes a kfg schema a Standard Schema, still read as JSON Schema by `@asterflow/openapi`.
 
 ### Breaking
 
 - The 2.x forms no longer throw an error with the replacement: they were removed. `app.method()`, `app.router()`, `Method.create()`, `Router.create()` and `Router.builder()` do not exist, `new Method('post', { ... })` and the `methods` option are not checked at runtime, and assigning `request.maxBodyBytes`, `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` or `trustProxy` is ignored. Use the forms in the [migration guide](docs/migration/2.x-to-3.0.md).
-- kfg is no longer read by `@asterflow/router`: wrap each `c` schema with `kfg()` of `@asterflow/kfg`. `zod` and `kfg` are no longer peer dependencies of the router, `vendor(schema)` returns the vendor of the schema (`'zod'`, `'kfg'`...) and `SchemaKind` was removed. Async schemas throw when they validate.
+- kfg support was removed: a `c` schema of kfg is not a Standard Schema, so routes, cookies, WebSocket messages and `@asterflow/openapi` refuse it. Use zod, valibot, arktype or another Standard Schema. `kfg` is no longer a peer dependency of `asterflow`.
+- `zod` is no longer a peer dependency of the router, `vendor(schema)` returns the vendor of the schema (`'zod'`, `'valibot'`...) and `SchemaKind` was removed. Async schemas throw when they validate.
 - `MiddlewareRunner.run(route, args)` is `Middleware.run(route, args)`. `RouteInspector.isMethod(value)` was removed: use `value instanceof MethodClass`, which also recognizes the routes of another copy of the package.
 - `RouteInspector` and `SchemaValidator` are plain functions of `@asterflow/router`: `inspect(route)`, `extend(route, data)`, `augment(name, method)` (was `addMethod`), `mount(route, path)`, `validate(schema, value)` and `vendor(schema)` (was `kind`).
 
