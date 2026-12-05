@@ -17,17 +17,17 @@
 Install it next to `asterflow`, with the schema library you use:
 
 ```bash
-bun add asterflow@next @asterflow/router@next zod   # or any Standard Schema library
+bun add asterflow@next @asterflow/router@next zod       # or typebox, or any Standard Schema library
 ```
 
-The router depends on no schema library: it validates through [Standard Schema](https://standardschema.dev).
+The router depends on no schema library: zod and typebox are optional peers, and the others go through [Standard Schema](https://standardschema.dev).
 
 ### ✨ Features
 
 - **`Method`** - `new Method({ path: '/users' }).type('post').use(...).schema(...).handler(...)`. Without `.type()` the verb is `GET`; `.type()` takes one verb or an array. The same in one object: `new Method({ path: '/users', type: 'post', use: auth, schema, handler })`.
 - **`Router`** - a group: `new Router({ path: '/users', use: [...] })`. `group.path('/me')` and `group.type('get')` start a route that already has the prefix and the middlewares of the group.
 - **`Middleware`** - `onRun` calls `next(params)` to continue (the parameters join the handler arguments) or returns an `AsterResponse` to stop. It also receives the `context` left by the previous middlewares.
-- **Schema validation** - any Standard Schema: zod 3.24+, zod 4 (`zod`, `zod/v4`, `zod/v4-mini`), valibot, arktype. The inferred type is the handler's `schema`. Validation is synchronous: an async refinement or transform throws.
+- **Schema validation** - zod 3.24+ and zod 4 (`zod`, `zod/v4`, `zod/v4-mini`), TypeBox 1.x (with `import '@asterflow/router/typebox'`), and any other Standard Schema: valibot, arktype. The inferred types are the handler's `schema`, `query` and `params`. Validation is synchronous: an async refinement or transform throws.
 - **Route groups in paths** - a segment in parentheses (`(protected)`) is organizational only and never reaches the URL.
 
 ## ❓ How to Use
@@ -42,6 +42,19 @@ export default new Method({ path: '/users' })
   .handler(({ schema, response }) => {
     return response.created({ message: 'User created', data: { user: schema } })
   })
+```
+
+The same with TypeBox; import `@asterflow/router/typebox` once, before declaring routes:
+
+```ts
+import '@asterflow/router/typebox'
+import { Method } from '@asterflow/router'
+import { Type } from 'typebox'
+
+export const createUser = new Method({ path: '/users' })
+  .type('post')
+  .schema(Type.Object({ name: Type.String(), email: Type.String({ format: 'email' }) }))
+  .handler(({ schema, response }) => response.created({ message: 'User created', data: { user: schema } }))
 ```
 
 With middlewares and a group:

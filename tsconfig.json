@@ -19,6 +19,7 @@
     "paths": {
       "zod": ["./node_modules/zod"],
       "asterflow": ["./core/src/index.ts"],
+      "@asterflow/router/typebox": ["./packages/router/src/typebox.ts"],
       "@asterflow/*": ["./packages/*/src/index.ts", "./plugins/*/src/index.ts"]
     },
 

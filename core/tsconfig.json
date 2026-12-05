@@ -26,6 +26,7 @@
     "noPropertyAccessFromIndexSignature": false,
 
     "paths": {
+      "@asterflow/router/typebox": ["../packages/router/src/typebox.ts"],
       "@asterflow/*": ["../packages/*/src/index.ts", "../plugins/*/src/index.ts"],
       "asterflow": ["./src/index.ts"]
     }

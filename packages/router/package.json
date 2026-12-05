@@ -8,7 +8,9 @@
     "routing",
     "middleware",
     "http",
-    "typescript"
+    "typescript",
+    "zod",
+    "typebox"
   ],
   "main": "dist/cjs/index.cjs",
   "module": "dist/mjs/index.js",
@@ -34,6 +36,16 @@
         "types": "./dist/types/index.d.cts",
         "default": "./dist/cjs/index.cjs"
       }
+    },
+    "./typebox": {
+      "import": {
+        "types": "./dist/types/typebox.d.ts",
+        "default": "./dist/mjs/typebox.js"
+      },
+      "require": {
+        "types": "./dist/types/typebox.d.cts",
+        "default": "./dist/cjs/typebox.cjs"
+      }
     }
   },
   "engines": {
@@ -48,6 +60,16 @@
     "@standard-schema/spec": "^1.0.0"
   },
   "peerDependencies": {
-    "asterflow": "workspace:*"
+    "asterflow": "workspace:*",
+    "typebox": "^1.4.8",
+    "zod": "^3.25.67 || ^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "typebox": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

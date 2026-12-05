@@ -20,6 +20,7 @@
         "tsdown": "^0.23.8",
         "tstyche": "^7.2.5",
         "type-coverage": "^2.31.2",
+        "typebox": "^1.4.8",
         "typescript": "^5.8.3",
         "typescript-eslint": "^8.74.0",
         "yargs": "^18.2.0",
@@ -55,9 +56,11 @@
         "url-ast": "^5.0.0",
       },
       "peerDependencies": {
+        "typebox": "^1.4.8",
         "zod": "^3.25.67 || ^4.0.0",
       },
       "optionalPeers": [
+        "typebox",
         "zod",
       ],
     },
@@ -146,7 +149,13 @@
       },
       "peerDependencies": {
         "asterflow": "workspace:*",
+        "typebox": "^1.4.8",
+        "zod": "^3.25.67 || ^4.0.0",
       },
+      "optionalPeers": [
+        "typebox",
+        "zod",
+      ],
     },
     "plugins/auth": {
       "name": "@asterflow/auth",
@@ -1131,6 +1140,8 @@
     "type-coverage": ["type-coverage@2.31.2", "", { "dependencies": { "chalk": "4.1.2", "minimist": "1", "type-coverage-core": "^2.31.2" }, "bin": { "type-coverage": "bin/type-coverage" } }, "sha512-eroIGjjfPJacik99YiFL/yXYRfiLKpymY7Pjrdm1cVA1H11XUPeDDfaf2GZgU4uS/o3RVSaA+xAwLDFqocsdQw=="],
 
     "type-coverage-core": ["type-coverage-core@2.31.2", "", { "dependencies": { "minimatch": "6 || 7 || 8 || 9 || 10", "normalize-path": "3", "tslib": "1 || 2", "tsutils": "3" }, "peerDependencies": { "typescript": "2 || 3 || 4 || 5 || 6 || 7" } }, "sha512-g6Pw+96CkXiW1H3iffNLDvCQxQEGpOqLJPEETHRPW3Gf377C10S2gxkS0U39xYosGoxcUOTGS1M5UfRbaPEvhg=="],
+
+    "typebox": ["typebox@1.4.8", "", {}, "sha512-f+JRzrqPeTFAPWt7V8GA5T42MZHOIpjLVAqZYo/wQ4Wze/hjd3xz4Vul2ps53Bky1Ko+fees1Pe7CWH121Rhaw=="],
 
     "typescript": ["typescript@5.8.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ=="],
 

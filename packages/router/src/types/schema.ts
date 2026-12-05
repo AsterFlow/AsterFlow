@@ -1,15 +1,33 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 /**
- * Schema accepted by `.schema()`, `.query()` and `.params()`: any [Standard Schema](https://standardschema.dev)
- * (zod 3.24+, zod 4, valibot, arktype...).
+ * Schema libraries that are not Standard Schemas, keyed by name: `schema` is the type a route
+ * accepts and `output` what `S` parses to. Empty by default; `import '@asterflow/router/typebox'`
+ * adds TypeBox.
  */
-export type AnySchema = StandardSchemaV1
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- augmentations read `S`
+export interface Schemas<S = unknown> {}
+
+/**
+ * Schema accepted by `.schema()`, `.query()` and `.params()`: any [Standard Schema](https://standardschema.dev)
+ * (zod 3.24+, zod 4, valibot, arktype...), and TypeBox once `@asterflow/router/typebox` is imported.
+ */
+export type AnySchema = StandardSchemaV1 | { [K in keyof Schemas]: Schemas[K] extends { schema: infer T } ? T : never }[keyof Schemas]
 
 /** Parsed output of a schema (defaults and transforms applied). */
 export type InferSchema<S> = S extends { readonly '~standard': { readonly types?: infer Types } }
   ? NonNullable<Types> extends { readonly output: infer Output } ? Output : unknown
-  : never
+  : { [K in keyof Schemas<S>]: Schemas<S>[K] extends { output: infer Output } ? Output : never }[keyof Schemas<S>]
+
+/** Validates schemas of a library that is not a Standard Schema; see `register`. */
+export interface SchemaAdapter {
+  /** Name `vendor` returns for its schemas. */
+  vendor: string
+  /** @returns Whether `schema` belongs to this library. */
+  test(schema: object): boolean
+  /** Same contract as `validate`: never mutates `value`. */
+  validate(schema: object, value: unknown): SchemaResult
+}
 
 /** One validation failure, the same shape for every schema library. */
 export interface SchemaIssue {
