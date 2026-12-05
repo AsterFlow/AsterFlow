@@ -2,7 +2,7 @@
 
 All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSIONING.md), and the code for every breaking change is in the [migration guide](docs/migration/2.x-to-3.0.md).
 
-## Unreleased
+## 3.0.0-beta.2
 
 ### Added
 
