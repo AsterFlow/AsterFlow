@@ -1,7 +1,6 @@
 export { Method, MethodClass } from './controllers/Method'
 export { Match } from './controllers/Match'
 export { Middleware } from './controllers/Middleware'
-export { MiddlewareRunner } from './controllers/MiddlewareRunner'
 export { RouteInspector } from './controllers/RouteInspector'
 export { Router, RouterClass } from './controllers/Router'
 export { Routes } from './controllers/Routes'

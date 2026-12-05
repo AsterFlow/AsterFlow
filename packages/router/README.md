@@ -143,7 +143,7 @@ A value that is not one of these schemas is refused by `.schema()` with a `TypeE
 | `app.routes` (`Routes`) | Route table of an app: `match(method, path)` returns a `Match` with the route and its params, `find(method, path)` returns its `RouteEntry` without the params (the route is `.route`), and `list()` returns every entry. |
 | `SchemaValidator.kind(schema)` / `.validate(schema, value)` | Recognizes and runs a zod or kfg schema. |
 | `Method.run(definition, { instance, request, response, plugins })` | Runs a matched route: body, middlewares, schemas and handler. `definition` comes from `RouteInspector.inspect(route)`. It rejects with a `BodyReadError` when the body cannot be read. The app calls it for every matched request; a mixin wraps the `run` method of the app. |
-| `MiddlewareRunner.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
+| `Middleware.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
 
 The `@asterflow/plugin` README has a [complete chain method](../plugin/README.md#add-a-method-to-the-route-chain). Exports tagged `@internal` are for the official packages and may change in any release.
 

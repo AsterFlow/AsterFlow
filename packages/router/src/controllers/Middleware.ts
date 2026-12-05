@@ -1,6 +1,18 @@
-import type { Responders } from '@asterflow/response'
-import type { AnyShortCircuit, MiddlewareOptions } from '../types/middleware'
+import { isAsterResponse, type Responders } from '@asterflow/response'
+import type { RouteDefinition } from '../types/inspect'
+import type { AnyShortCircuit, MiddlewareNext, MiddlewareOptions, MiddlewareRunArgs, MiddlewareRunResult } from '../types/middleware'
 import { describe } from '../utils/describe'
+
+/**
+ * What `next(params)` returns at runtime. Only this class continues a chain, so an object a
+ * guard returns by mistake (`{ status: 401 }`, a web `Response`) never lets a request through.
+ */
+class Continuation {
+  constructor(readonly parameters: object) {}
+}
+
+/** The type of `next()` is opaque to the middleware, which only returns it. */
+const next = ((parameters: object) => new Continuation(parameters)) as unknown as MiddlewareNext
 
 /**
  * Step that runs before the handler of a route. `onRun` returns `next(params)` to continue or
@@ -13,6 +25,40 @@ export class Middleware<
   /** Union of the `onRun` short-circuit responses (e.g. `response.unauthorized({...})`), each with its exact status/body. */
   Result extends AnyShortCircuit<Responder> = AnyShortCircuit<Responder>,
 > {
+  /**
+   * Runs the middlewares of a route in order, until one returns (or throws) an `AsterResponse`.
+   * The core runs it before a handler; a plugin that answers a route by itself (proxy, WebSocket
+   * handshake) must run it first, so a guard attached with `.use()` is never skipped.
+   *
+   * @param route - Definition of the matched route.
+   * @param args - Request, response and the body, when it was read.
+   * @returns `response` when a middleware refused, and the context collected from `next()`.
+   * @throws {TypeError} When a middleware returns neither `next(...)` nor a response: the request is not let through.
+   * @example
+   * ```ts
+   * const { response: refusal, context } = await Middleware.run(route.definition, { request, response })
+   * if (refusal) return refusal
+   * ```
+   */
+  static async run(route: Pick<RouteDefinition, 'middlewares'>, { request, response, body }: MiddlewareRunArgs): Promise<MiddlewareRunResult> {
+    const context: Record<string, unknown> = {}
+    for (const middleware of route.middlewares) {
+      let result: unknown
+      try {
+        result = await middleware.onRun({ request, response, schema: body, context, next })
+      } catch (error) {
+        if (!isAsterResponse(error)) throw error
+        result = error
+      }
+      if (isAsterResponse(result)) return { response: result, context }
+      if (!(result instanceof Continuation)) {
+        throw new TypeError(`Middleware "${middleware.name}" returned ${describe(result)}: return \`next({ ... })\` to continue or a response (\`return response.unauthorized(...)\`) to stop`)
+      }
+      Object.assign(context, result.parameters)
+    }
+    return { context }
+  }
+
   readonly name: Name
   readonly onRun: MiddlewareOptions<Responder, Name, Parameters, Result>['onRun']
 

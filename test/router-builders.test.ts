@@ -115,7 +115,7 @@ describe('instanceof', () => {
   test('tells routes from routers and everything else', () => {
     const route = new Method({ path: '/a' }).handler(one)
     const group = new Router()
-    expect([route instanceof MethodClass, group instanceof MethodClass, RouteInspector.isMethod(route), RouteInspector.isMethod(group)]).toEqual([true, false, true, false])
+    expect([route instanceof MethodClass, group instanceof MethodClass]).toEqual([true, false])
     expect([(group as object) instanceof Router, (route as object) instanceof Router, (null as unknown as object) instanceof Router]).toEqual([true, false, false])
     expect(() => RouteInspector.inspect({} as Method)).toThrow('expected a route')
   })

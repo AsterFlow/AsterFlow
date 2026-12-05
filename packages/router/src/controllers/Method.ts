@@ -23,9 +23,9 @@ import type { RouteDefinition, RouteProps } from '../types/inspect'
 import type { AnySchema } from '../types/schema'
 import type { MergeProps } from '../types/utils'
 import { stripRouteGroups } from '../utils/path'
-import { MiddlewareList } from './MiddlewareList'
-import { MiddlewareRunner } from './MiddlewareRunner'
-import { RouteState } from './RouteState'
+import { attach, derive, routeOf } from '../utils/state'
+import { middlewares as checked } from '../utils/use'
+import { Middleware } from './Middleware'
 import { SchemaValidator } from './SchemaValidator'
 
 /**
@@ -49,7 +49,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
 
   /** `true` for the routes of any copy of this package (an ESM app may load a CommonJS plugin). */
   static [Symbol.hasInstance](value: unknown): boolean {
-    return this === MethodClass ? RouteState.route(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
+    return this === MethodClass ? routeOf(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
   }
 
   /** Type only: carries `Props` to the core. Does not exist at runtime. */
@@ -62,11 +62,11 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
     if (query !== undefined) SchemaValidator.kind(query)
     if (params !== undefined) SchemaValidator.kind(params)
     // Route groups (`(protected)`) are organizational: they never go into the URL.
-    RouteState.setRoute(this, {
+    attach(this, {
       path: stripRouteGroups(path),
       name,
       methods: MethodClass.#verbs(type),
-      middlewares: MiddlewareList.option('new Method({ use })', options),
+      middlewares: 'use' in options ? checked('new Method({ use })', [options.use as UseInput]) : [],
       extensions: {},
       handler: handler === undefined ? undefined : MethodClass.#callable(handler),
       schema,
@@ -78,7 +78,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   /** Sets the HTTP verbs: one or an array. */
   type<const K extends MethodKeys | readonly MethodKeys[]>(key: K): MethodClass<MergeProps<Props, { methods: NormalizeMethods<K> }>>
   type(key: MethodKeys | readonly MethodKeys[]): unknown {
-    return RouteState.derive(this, { methods: MethodClass.#verbs(key) })
+    return derive(this, { methods: MethodClass.#verbs(key) })
   }
 
   /**
@@ -88,7 +88,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    */
   use<const M extends readonly UseInput[]>(...middlewares: M): MethodClass<MergeProps<Props, { middlewares: [...Props['middlewares'], ...FlattenUse<M>] }>>
   use(...middlewares: UseInput[]): unknown {
-    return RouteState.derive(this, { middlewares: [...RouteState.route(this)!.middlewares, ...MiddlewareList.of('Method.use(...)', middlewares)] })
+    return derive(this, { middlewares: [...routeOf(this)!.middlewares, ...checked('Method.use(...)', middlewares)] })
   }
 
   /**
@@ -101,7 +101,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   schema<const S extends AnySchema>(schema: S): MethodClass<MergeProps<Props, { schema: S }>>
   schema(schema: AnySchema): unknown {
     SchemaValidator.kind(schema)
-    return RouteState.derive(this, { schema })
+    return derive(this, { schema })
   }
 
   /**
@@ -114,7 +114,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   query<const Q extends AnySchema>(query: Q): MethodClass<MergeProps<Props, { query: Q }>>
   query(query: AnySchema): unknown {
     SchemaValidator.kind(query)
-    return RouteState.derive(this, { query })
+    return derive(this, { query })
   }
 
   /**
@@ -128,13 +128,13 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
   params<const P extends AnySchema>(params: P): MethodClass<MergeProps<Props, { params: P }>>
   params(params: AnySchema): unknown {
     SchemaValidator.kind(params)
-    return RouteState.derive(this, { params })
+    return derive(this, { params })
   }
 
   /** Closes the chain: returns the finalized view, without the builders. */
   handler<const H extends MethodHandler<Props>>(fn: H): Method<Finish<Props, H>>
   handler(fn: (...args: never[]) => unknown): unknown {
-    return RouteState.derive(this, { handler: MethodClass.#callable(fn) })
+    return derive(this, { handler: MethodClass.#callable(fn) })
   }
 
   /**
@@ -159,7 +159,7 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
 
     let context: Record<string, unknown> | undefined
     if (middlewares.length > 0) {
-      const outcome = await MiddlewareRunner.run(definition, { request, response, body })
+      const outcome = await Middleware.run(definition, { request, response, body })
       if (outcome.response) return outcome.response
       context = outcome.context
     }

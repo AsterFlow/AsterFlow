@@ -67,4 +67,4 @@ A middleware cannot replace `request`, `response`, `url`, `schema`, `instance` o
 
 A route served by `@asterflow/http-proxy` or `@asterflow/websocket` has no handler of yours, and its middlewares still protect it: they run before the request is forwarded and during the WebSocket handshake. Where a guard could not run, `listen()` fails with an error. A guard is never skipped in silence.
 
-A plugin that answers routes itself uses `MiddlewareRunner.run(route, { request, response, body? })` from `@asterflow/router`. When the result has a `response`, a middleware refused the request and that is what has to be sent.
+A plugin that answers routes itself uses `Middleware.run(route, { request, response, body? })` from `@asterflow/router`. When the result has a `response`, a middleware refused the request and that is what has to be sent.

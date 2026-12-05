@@ -1,5 +1,5 @@
 import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
-import { MiddlewareRunner } from '@asterflow/router'
+import { Middleware } from '@asterflow/router'
 import type { ErrorLog } from 'asterflow'
 import type { HttpProxyConfig } from '../types/proxy'
 import type { ProxyRoute } from '../types/proxyRouter'
@@ -102,7 +102,7 @@ export class ProxyRuntime {
       }
       request.url = match.url
     }
-    return (await MiddlewareRunner.run(router.definition, { request, response })).response
+    return (await Middleware.run(router.definition, { request, response })).response
   }
 
   /** Creates and keeps the router of the context (also the fallback if `beforeInitialize` did not run). */

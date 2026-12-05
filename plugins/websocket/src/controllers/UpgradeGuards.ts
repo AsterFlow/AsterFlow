@@ -1,6 +1,6 @@
 import type { Adapter, Runtime } from '@asterflow/adapter'
 import { AsterResponse } from '@asterflow/response'
-import { MiddlewareRunner, type RouteDefinition } from '@asterflow/router'
+import { Middleware, type RouteDefinition } from '@asterflow/router'
 import type { WebSocketRequest } from '../types/websocket'
 import type { GuardResult, WebSocketApp } from '../types/websocketUpgrader'
 
@@ -44,7 +44,7 @@ export class UpgradeGuards {
         UpgradeGuards.#checking.delete(request)
       }
     }
-    const { response: refusal, context } = await MiddlewareRunner.run(route, { request, response: new ResponseClass() })
+    const { response: refusal, context } = await Middleware.run(route, { request, response: new ResponseClass() })
     return refusal ? { refusal } : { context }
   }
 }

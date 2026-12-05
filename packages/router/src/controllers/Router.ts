@@ -1,14 +1,14 @@
 // `Router`: grouping with a prefix + middlewares inherited by the child routes.
 import type { Responders } from '@asterflow/response'
 import { MethodClass } from './Method'
-import { MiddlewareList } from './MiddlewareList'
-import { RouteState } from './RouteState'
 import type { MutableRouteState, RouterProps } from '../types/inspect'
-import type { MethodKeys } from '../types/method'
+import type { MethodKeys, UseInput } from '../types/method'
 import type { AnyMiddleware } from '../types/middleware'
 import type { AnyRouter, NormalizeRouterPrefix, RouterConstructor, RouterOptions, RouterPathRoute, RouterTypeRoute } from '../types/router'
 import { describe } from '../utils/describe'
 import { joinRoutePath } from '../utils/path'
+import { assertOpen, attach, derive, routeOf, routerOf } from '../utils/state'
+import { middlewares } from '../utils/use'
 
 /**
  * Group of routes with a common prefix and common middlewares. Its routes are the last
@@ -22,7 +22,7 @@ export class RouterClass<
 > {
   /** `true` for the routers of any copy of this package (an ESM app may load a CommonJS plugin). */
   static [Symbol.hasInstance](value: unknown): boolean {
-    return this === RouterClass ? RouteState.router(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
+    return this === RouterClass ? routerOf(value) !== undefined : Function.prototype[Symbol.hasInstance].call(this, value)
   }
 
   /** Type only: prefix, middlewares and the tuple given to `controller()` (routes started with `path()`/`type()` are not in it). */
@@ -34,7 +34,7 @@ export class RouterClass<
    */
   constructor(options: RouterOptions<Prefix, Middlewares, Routes> = {}) {
     const { path, name, description, controllers = [] } = options
-    RouteState.setRouter(this, { prefix: path ? joinRoutePath(path, '') : '', name, description, middlewares: MiddlewareList.option('new Router({ use })', options), routes: [] })
+    attach(this, { prefix: path ? joinRoutePath(path, '') : '', name, description, middlewares: 'use' in options ? middlewares('new Router({ use })', [options.use as UseInput]) : [], routes: [] }, 'router')
     this.controller(...controllers)
   }
 
@@ -54,16 +54,16 @@ export class RouterClass<
    */
   controller<const Added extends readonly AnyRouter[]>(...routes: Added): RouterClass<Prefix, Middlewares, Responder, readonly [...Routes, ...Added]>
   controller(...routes: readonly AnyRouter[]): unknown {
-    RouteState.assertOpen(RouteState.router(this)!)
+    assertOpen(routerOf(this)!)
     for (const [index, entry] of routes.entries()) {
-      if (RouteState.route(entry)) {
+      if (routeOf(entry)) {
         this.#attach(entry)
         continue
       }
-      const nested = RouteState.router(entry)
+      const nested = routerOf(entry)
       const where = `Router.controller(...): the entry at position ${index}`
       if (!nested) throw new TypeError(`${where} is ${describe(entry)}${entry === undefined ? ' (a circular import?)' : ''}. Expected a route (\`Method\`) or a \`Router\``)
-      if (nested === RouteState.router(this)) throw new TypeError(`${where} is the group itself`)
+      if (nested === routerOf(this)) throw new TypeError(`${where} is the group itself`)
       if (nested.routes.length === 0) throw new TypeError(`${where} is a Router without routes: add its routes before it is attached`)
       nested.attached = true
       for (const route of nested.routes) this.#attach(route)
@@ -80,17 +80,17 @@ export class RouterClass<
   /** Route at `prefix/sub`, starting from `GET`, with the group middlewares. */
   path<const Sub extends string>(sub: Sub): RouterPathRoute<Prefix, Sub, Middlewares, Responder>
   path(sub: string): unknown {
-    return this.#add(new MethodClass(), { path: joinRoutePath(RouteState.router(this)!.prefix, sub), subPath: sub })
+    return this.#add(new MethodClass(), { path: joinRoutePath(routerOf(this)!.prefix, sub), subPath: sub })
   }
 
   /** Adds a copy of `route` under the prefix and the middlewares of this group. */
   #attach(route: object): void {
-    const group = RouteState.router(this)!
-    const state = RouteState.route(route)!
+    const group = routerOf(this)!
+    const state = routeOf(route)!
     // A route without a path answers at the path of the group it came from.
     const own = state.path || state.group?.prefix || ''
     const copy: object = Object.create(Object.getPrototypeOf(route))
-    RouteState.setRoute(copy, {
+    attach(copy, {
       ...state,
       path: group.prefix ? joinRoutePath(group.prefix, own) : own,
       subPath: own,
@@ -102,9 +102,9 @@ export class RouterClass<
   }
 
   #add(base: object, patch: Partial<MutableRouteState>): object {
-    const group = RouteState.router(this)!
-    RouteState.assertOpen(group)
-    const route = RouteState.derive(base, { ...patch, middlewares: group.middlewares, group })
+    const group = routerOf(this)!
+    assertOpen(group)
+    const route = derive(base, { ...patch, middlewares: group.middlewares, group })
     group.routes.push(route)
     return route
   }

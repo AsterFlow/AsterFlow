@@ -86,7 +86,7 @@ export type MiddlewareOptions<
   }): MiddlewareResult<Responder, Parameters, Result> | Promise<MiddlewareResult<Responder, Parameters, Result>>
 }
 
-/** Input of `MiddlewareRunner.run`. */
+/** Input of `Middleware.run`. */
 export interface MiddlewareRunArgs {
   request: Request<Runtime>
   response: AsterResponse
@@ -94,7 +94,7 @@ export interface MiddlewareRunArgs {
   body?: unknown
 }
 
-/** Result of `MiddlewareRunner.run`. */
+/** Result of `Middleware.run`. */
 export interface MiddlewareRunResult {
   /** Set when a middleware refused the request: send it and do not run the route. */
   response?: AsterResponse

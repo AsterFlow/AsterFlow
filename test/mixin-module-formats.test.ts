@@ -30,7 +30,7 @@ console.log(JSON.stringify({
   copies: esm.AsterResponse !== cjs.AsterResponse,
   response: new (registry.get(esm.AsterResponse))().hello(),
   request: registry.get(esm.AsterRequest).prototype.who(),
-  route: [route instanceof esm.MethodClass, esm.RouteInspector.isMethod(route), esm.RouteInspector.inspect(route).path],
+  route: [route instanceof esm.MethodClass, esm.RouteInspector.inspect(route).path],
   group: group instanceof esm.Router
 }))`)
 })
@@ -39,6 +39,6 @@ describe('objects of the CommonJS build in an ESM app', () => {
   test.each(['node', 'bun'])('mixins, routes and routers are recognized on %s', (runtime) => {
     const { stdout, stderr } = spawnSync(runtime, [join(dir, 'app.mjs')], { encoding: 'utf8' })
     expect(stderr).toBe('')
-    expect(JSON.parse(stdout)).toEqual({ copies: true, response: 'hello', request: 'request', route: [true, true, '/x'], group: true })
+    expect(JSON.parse(stdout)).toEqual({ copies: true, response: 'hello', request: 'request', route: [true, '/x'], group: true })
   })
 })

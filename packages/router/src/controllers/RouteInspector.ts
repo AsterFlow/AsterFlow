@@ -1,5 +1,5 @@
-import { MethodClass, type Method } from './Method'
-import { RouteState } from './RouteState'
+import { MethodClass } from './Method'
+import { derive, routeOf, routerOf, setPrefix } from '../utils/state'
 import type { RouteDefinition, RouteProps, RouterDefinition, RouterProps } from '../types/inspect'
 import type { MethodProps, RouteExtensions } from '../types/method'
 import type { AnyMiddleware } from '../types/middleware'
@@ -11,14 +11,9 @@ export class RouteInspector {
   static inspect<P extends MethodProps>(route: { readonly [RouteProps]: P }): RouteDefinition<P>
   static inspect<Prefix extends string, M extends readonly AnyMiddleware[]>(router: { readonly [RouterProps]: { prefix: Prefix, middlewares: M } }): RouterDefinition<Prefix, M>
   static inspect(route: object): RouteDefinition | RouterDefinition {
-    const state = RouteState.route(route) ?? RouteState.router(route)
+    const state = routeOf(route) ?? routerOf(route)
     if (!state) throw new TypeError('RouteInspector.inspect: expected a route (`Method`) or a `Router`')
     return state as RouteDefinition | RouterDefinition
-  }
-
-  /** `true` for a route (`Method`). */
-  static isMethod(value: unknown): value is Method<MethodProps> {
-    return RouteState.route(value) !== undefined
   }
 
   /**
@@ -31,10 +26,10 @@ export class RouteInspector {
    */
   static extend<E extends Record<string, unknown> = {}, P extends MethodProps = MethodProps>(route: MethodClass<P>, data?: RouteExtensions): MethodClass<MergeProps<P, { requestExt: P['requestExt'] & E }>>
   static extend(route: object, data?: RouteExtensions): unknown {
-    const previous = RouteState.route(route)?.extensions
+    const previous = routeOf(route)?.extensions
     const extensions: RouteExtensions = { ...previous, ...data }
     if (data?.requiredPlugins) extensions.requiredPlugins = [...new Set([...previous?.requiredPlugins ?? [], ...data.requiredPlugins])]
-    return RouteState.derive(route, { extensions })
+    return derive(route, { extensions })
   }
 
   /**
@@ -65,9 +60,9 @@ export class RouteInspector {
 
   /** Path derived from the file (`@asterflow/fs`), applied only if the route/group did not declare one. */
   static mount(route: unknown, path: string): void {
-    const method = RouteState.route(route)
+    const method = routeOf(route)
     if (method) { method.path ||= path; return }
-    const router = RouteState.router(route)
-    if (router && !router.prefix) RouteState.setPrefix(router, path)
+    const router = routerOf(route)
+    if (router && !router.prefix) setPrefix(router, path)
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { Middleware, MiddlewareRunner, type AnyMiddleware } from '@asterflow/router'
+import { Middleware, type AnyMiddleware } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 
 const request = {} as never
@@ -8,10 +8,10 @@ function middleware(name: string, onRun: (args: any) => unknown): AnyMiddleware 
   return new Middleware({ name, onRun: onRun as never })
 }
 
-describe('MiddlewareRunner.run', () => {
+describe('Middleware.run', () => {
   test('runs in order and shares the context and the body', async () => {
     const seen: unknown[] = []
-    const result = await MiddlewareRunner.run({ middlewares: [
+    const result = await Middleware.run({ middlewares: [
       middleware('a', ({ next, schema }) => { seen.push(schema); return next({ user: 1 }) }),
       middleware('b', async ({ next, context }) => { seen.push({ ...context }); return next({ role: 'x' }) })
     ] }, { request, response: new AsterResponse(), body: { id: 1 } })
@@ -25,7 +25,7 @@ describe('MiddlewareRunner.run', () => {
   ])('a %s response stops the chain', async (_name, refuse) => {
     let ran = false
     const response = new AsterResponse()
-    const result = await MiddlewareRunner.run({ middlewares: [middleware('guard', refuse), middleware('next', () => { ran = true })] }, { request, response })
+    const result = await Middleware.run({ middlewares: [middleware('guard', refuse), middleware('next', () => { ran = true })] }, { request, response })
     expect(result.response).toBe(response)
     expect(ran).toBe(false)
   })
@@ -41,12 +41,12 @@ describe('MiddlewareRunner.run', () => {
     [new Response('no', { status: 401 }), 'an instance of Response'],
     [new Error('no'), 'an instance of Error']
   ])('a middleware that returns %p does not let the request through', async (value, shown) => {
-    const run = MiddlewareRunner.run({ middlewares: [middleware('guard', ({ response }) => { response.unauthorized({}); return value })] }, { request, response: new AsterResponse() })
+    const run = Middleware.run({ middlewares: [middleware('guard', ({ response }) => { response.unauthorized({}); return value })] }, { request, response: new AsterResponse() })
     await expect(run).rejects.toThrow(`Middleware "guard" returned ${shown}: return \`next({ ... })\` to continue or a response`)
   })
 
   test('other errors propagate', async () => {
-    const run = MiddlewareRunner.run({ middlewares: [middleware('broken', () => { throw new Error('boom') })] }, { request, response: new AsterResponse() })
+    const run = Middleware.run({ middlewares: [middleware('broken', () => { throw new Error('boom') })] }, { request, response: new AsterResponse() })
     await expect(run).rejects.toThrow('boom')
   })
 })

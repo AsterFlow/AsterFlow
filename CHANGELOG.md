@@ -7,6 +7,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Breaking
 
 - The 2.x forms no longer throw an error with the replacement: they were removed. `app.method()`, `app.router()`, `Method.create()`, `Router.create()` and `Router.builder()` do not exist, `new Method('post', { ... })` and the `methods` option are not checked at runtime, and assigning `request.maxBodyBytes`, `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` or `trustProxy` is ignored. Use the forms in the [migration guide](docs/migration/2.x-to-3.0.md).
+- `MiddlewareRunner.run(route, args)` is `Middleware.run(route, args)`. `RouteInspector.isMethod(value)` was removed: use `value instanceof MethodClass`, which also recognizes the routes of another copy of the package.
 
 ## 3.0.0-beta.2
 
