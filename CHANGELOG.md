@@ -13,6 +13,12 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `createBunRequest` and `createNodeRequest` were removed from `@asterflow/request`.
 - The Bun websocket handler of `adapter.upgrades` is set with `set(handler)`, cleared with `set(undefined)` and read with `socket`, before `listen()`: calling `set()` while the server runs throws, the server is no longer reloaded. `setBunWebSocket`, `replaceBunWebSocket`, `clearBunWebSocket` and `bunWebSocket` were removed.
 - `AsterFlowOptions` and `ServerHandle` have no type parameter, and the definition of `AsterFlow<{ ... }>` has no `drive`.
+- `checkBodySetting` is no longer exported by `@asterflow/request`: it was only for the runtime code of `asterflow`.
+- `@asterflow/cli`: `init --adapter <id>` is `init --runtime <id>`. The old flag is refused.
+
+### Fixed
+
+- On Bun, an upgrade handler that returns `true` without the socket handlers of `upgrades.set()` no longer lets the request reach the routes after the upgrade. Without them the handlers do not run and the request is routed normally.
 
 ## 3.0.0-beta.2
 
