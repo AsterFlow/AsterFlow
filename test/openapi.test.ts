@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { z } from 'zod'
 import { AsterFlow } from '../core/src/index'
@@ -744,7 +745,7 @@ describe('OpenApiBuilder: operations', () => {
   })
 
   test('non-object query/headers schemas are ignored', () => {
-    const route = new Method({ path: '/a' }).openapi({ query: z.string(), headers: c.object({}) }).handler(ok)
+    const route = new Method({ path: '/a' }).openapi({ query: z.string(), headers: kfg(c.object({})) }).handler(ok)
     const { doc, warnings } = build([entry(route)])
     expect(doc.paths['/a']?.get?.parameters).toBeUndefined()
     expect(warnings).toEqual(['OpenAPI parameters schema must be an object; ignored'])
@@ -772,7 +773,7 @@ describe('OpenApiBuilder: operations', () => {
       .openapi({
         responses: {
           200: z.object({ id: z.number() }),
-          201: { description: 'Created', schema: c.string(), contentType: 'text/plain', headers: { 'x-id': { schema: { type: 'string' } } } },
+          201: { description: 'Created', schema: kfg(c.string()), contentType: 'text/plain', headers: { 'x-id': { schema: { type: 'string' } } } },
           202: { schema: { type: 'string', format: 'uuid' } },
           '4XX': { description: 'Client error' },
           404: {},

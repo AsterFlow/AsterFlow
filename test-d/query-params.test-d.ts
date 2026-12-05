@@ -1,4 +1,5 @@
 import { Method, Middleware } from '@asterflow/router'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { describe, expect, test } from 'tstyche'
 import { z } from 'zod'
@@ -18,7 +19,7 @@ describe('Method.query() and Method.params() type inference', () => {
 
   test('infers query, params and body schema together with zod 4 and kfg', () => {
     const z4Params = z4.object({ id: z4.coerce.number() })
-    const kfgQuery = c.object({ active: c.boolean() })
+    const kfgQuery = kfg(c.object({ active: c.boolean() }))
     const bodySchema = z.object({ title: z.string() })
 
     new Method()

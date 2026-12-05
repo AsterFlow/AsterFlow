@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { WebSocketTestHelpers } from './websocket-helpers'
 import { IncomingMessage, Server as HttpServerClass, type Server as HttpServer } from 'http'
 import { EventEmitter } from 'events'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { connect, Socket, type AddressInfo } from 'net'
 import { Duplex } from 'stream'
@@ -138,7 +139,7 @@ function routes() {
     }),
     new Method({ path: '/hybrid' }).ws({ open(conn) { conn.send('ws') } }).handler(({ response }) => response.success({ http: true })),
     new Method({ path: '/kfg' }).ws({
-      schema: c.object({ n: c.number() }),
+      schema: kfg(c.object({ n: c.number() })),
       message(conn, data) { conn.json({ double: data.n * 2 }) }
     }),
     new Method({ path: '/zod4' }).ws({

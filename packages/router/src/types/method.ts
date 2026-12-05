@@ -140,7 +140,7 @@ export interface MethodOptions<
   type?: Type
   /** One middleware or a list. */
   use?: Use
-  /** Validates the body: zod 3, zod 4 or kfg. */
+  /** Validates the body: any Standard Schema. */
   schema?: Schema
   /** Validates the query string. */
   query?: Query

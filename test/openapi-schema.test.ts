@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { kfg, type KfgSchema } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { z } from 'zod'
 import { z as bundled4 } from 'zod/v4'
@@ -322,6 +323,8 @@ describe.each([['zod 4', z4], ['zod/v4 of zod 3.25', bundled4 as unknown as type
 })
 
 describe('SchemaConverter: c (kfg)', () => {
+  const convert = (schema: KfgSchema) => new SchemaConverter().convert(kfg(schema))
+
   test('keeps the JSON Schema keywords and drops the kfg metadata', () => {
     expect(convert(c.string({ minLength: 1, maxLength: 5, description: 'Name', refines: [() => true], custom_error: 'no', important: true, prop: 'NAME' }))).toEqual({ type: 'string', minLength: 1, maxLength: 5, description: 'Name' })
     expect(convert(c.email())).toEqual({ type: 'string', format: 'email' })
@@ -352,7 +355,7 @@ describe('SchemaConverter: c (kfg)', () => {
 
   test('TypeBox schemas nested in a c schema', () => {
     const kind = Symbol.for('TypeBox.Kind')
-    const nested = (schema: Record<string, unknown>) => convert({ [kind]: 'Any', ...schema })
+    const nested = (schema: Record<string, unknown>) => convert({ [kind]: 'Any', ...schema } as never)
     expect(nested({ type: 'Date' })).toEqual({ type: 'string', format: 'date-time' })
     expect(nested({ type: 'bigint' })).toEqual({ type: 'integer', format: 'int64' })
     expect(nested({ type: 'array', items: [{ type: 'string' }] })).toEqual({ type: 'array', prefixItems: [{ type: 'string' }], items: false })
@@ -362,13 +365,13 @@ describe('SchemaConverter: c (kfg)', () => {
   })
 
   test('does not change the schema and isRequired follows its default', () => {
-    const schema = c.object({ a: c.string({ default: 'x' }) })
+    const schema = kfg(c.object({ a: c.string({ default: 'x' }) }))
     const before = JSON.stringify(schema)
     convert(schema)
     expect(JSON.stringify(schema)).toBe(before)
     const converter = new SchemaConverter()
-    expect(converter.isRequired(c.string())).toBe(true)
-    expect(converter.isRequired(c.string({ default: 'x' }))).toBe(false)
+    expect(converter.isRequired(kfg(c.string()))).toBe(true)
+    expect(converter.isRequired(kfg(c.string({ default: 'x' })))).toBe(false)
   })
 })
 
@@ -440,7 +443,8 @@ describe('SchemaConverter: misc', () => {
   test('isSchema and helpers', () => {
     expect(SchemaConverter.isSchema(z.string())).toBe(true)
     expect(SchemaConverter.isSchema(z4.string())).toBe(true)
-    expect(SchemaConverter.isSchema(c.string())).toBe(true)
+    expect(SchemaConverter.isSchema(kfg(c.string()))).toBe(true)
+    expect(SchemaConverter.isSchema(c.string())).toBe(false)
     expect(SchemaConverter.isSchema({ type: 'string' })).toBe(false)
     expect(SchemaConverter.isSchema('x')).toBe(false)
     expect(SchemaConverter.escapeRegex('a.b*c/')).toBe('a\\.b\\*c/')
@@ -473,7 +477,7 @@ describe('SchemaConverter: defaults and user callbacks', () => {
     expect(converter.convert(z.bigint().default(1n))).toEqual({ type: 'integer', format: 'int64', default: 1 })
     expect(converter.convert(z.date().default(new Date(0)))).toEqual({ type: 'string', format: 'date-time', default: '1970-01-01T00:00:00.000Z' })
     expect(converter.convert(z.any().default(() => () => 1))).toEqual({})
-    expect(converter.convert(c.object({ a: c.string() }, { default: { a: 'x' } }))).toMatchObject({ default: { a: 'x' } })
+    expect(converter.convert(kfg(c.object({ a: c.string() }, { default: { a: 'x' } })))).toMatchObject({ default: { a: 'x' } })
     expect(converter.warnings).toEqual([
       'A default value has no JSON representation (function, symbol, class instance, NaN or cycle); `default` was omitted'
     ])

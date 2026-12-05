@@ -1,0 +1,50 @@
+{
+  "name": "@asterflow/kfg",
+  "version": "3.0.0-beta.2",
+  "description": "Validate AsterFlow routes with kfg (`c`) schemas, as a Standard Schema.",
+  "keywords": [
+    "asterflow",
+    "kfg",
+    "schema",
+    "validation",
+    "standard-schema"
+  ],
+  "main": "dist/cjs/index.cjs",
+  "module": "dist/mjs/index.js",
+  "types": "dist/types/index.d.ts",
+  "type": "module",
+  "license": "MIT",
+  "author": "Ashu11-A",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AsterFlow/AsterFlow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AsterFlow/AsterFlow/issues"
+  },
+  "homepage": "https://github.com/AsterFlow/AsterFlow",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/types/index.d.ts",
+        "default": "./dist/mjs/index.js"
+      },
+      "require": {
+        "types": "./dist/types/index.d.cts",
+        "default": "./dist/cjs/index.cjs"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.0.0"
+  },
+  "peerDependencies": {
+    "kfg": "^1.8.0"
+  },
+  "devDependencies": {
+    "kfg": "^1.8.0"
+  }
+}

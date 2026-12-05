@@ -1,5 +1,6 @@
 import { AsterFlow } from 'asterflow'
 import { Method, Middleware, type MethodClass, type RouteExtensions } from '@asterflow/router'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { z } from 'zod'
 import websocketDefault, {
@@ -26,7 +27,7 @@ describe('.ws() route extension', () => {
 
   test('schema infers the message data (kfg)', () => {
     new Method({ path: '/n' }).ws({
-      schema: c.object({ n: c.number() }),
+      schema: kfg(c.object({ n: c.number() })),
       message(_conn, data) {
         expect(data.n).type.toBe<number>()
       }

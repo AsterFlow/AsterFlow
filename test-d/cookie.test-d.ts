@@ -1,3 +1,4 @@
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { AsterFlow } from 'asterflow'
 import { Adapter, Runtime } from '@asterflow/adapter'
@@ -115,7 +116,7 @@ describe('route extension', () => {
 
   test('.cookies(kfgSchema) types request.cookies', () => {
     new Method({ path: '/kfg' })
-      .cookies(c.object({ a: c.string() }))
+      .cookies(kfg(c.object({ a: c.string() })))
       .handler(({ request, response }) => {
         expect(request.cookies.a).type.toBe<string>()
         return response.success({ ok: true })

@@ -8,6 +8,7 @@ import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
 import { Method, Middleware, RouteInspector } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
@@ -90,7 +91,7 @@ describe('Method.query() and Method.params()', () => {
 
   test('supports zod 4, kfg schemas and constructor options', async () => {
     const z4Query = z4.object({ page: z4.coerce.number().int().min(1).default(1) })
-    const kfgParams = c.object({ slug: c.string({ minLength: 2 }) })
+    const kfgParams = kfg(c.object({ slug: c.string({ minLength: 2 }) }))
 
     const app = makeApp()
       .controller(new Method({ path: '/z4', query: z4Query }).handler(({ query, response }) => response.success(query)))

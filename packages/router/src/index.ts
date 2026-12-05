@@ -11,7 +11,7 @@ export type { MethodHandler, MethodKeys, MethodOptions, MethodProps, MethodRunAr
 export type { AnyMiddleware, MiddlewareContinue, MiddlewareNext, MiddlewareOptions, MiddlewareRunArgs, MiddlewareRunResult } from './types/middleware'
 export type { AnyRouter, RouterOptions } from './types/router'
 export type { MatchUrl, RouteEntry, RoutesOptions } from './types/routes'
-export type { AnySchema, InferSchema, SchemaIssue, SchemaKind, SchemaResult } from './types/schema'
+export type { AnySchema, InferSchema, SchemaIssue, SchemaResult } from './types/schema'
 
 /* Named by the types of `Method` and `Router` chains: an exported route needs them in its declaration file. */
 export type { RouteProps, RouterProps } from './types/inspect'

@@ -1,10 +1,9 @@
-import type { AnySchema, SchemaIssue, SchemaKind, SchemaResult, Zod3Schema, Zod4Schema, ZodIssue, ZodResult } from '../types/schema'
-import { KfgValidator, TYPEBOX_KIND } from './KfgValidator'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { AnySchema, SchemaIssue, SchemaResult } from '../types/schema'
 
 /**
- * Validates a value with any supported schema: zod 3, zod 4 or the `c` builder of `kfg`.
- * The core, the plugins and the adapters all validate through this class, so every
- * 422 response has the same issue shape.
+ * Validates a value with any Standard Schema. The core, the plugins and the adapters all
+ * validate through this class, so every 422 response has the same issue shape.
  *
  * @example
  * ```ts
@@ -16,52 +15,54 @@ import { KfgValidator, TYPEBOX_KIND } from './KfgValidator'
 export class SchemaValidator {
   /**
    * Library `schema` was built with. Call it where a schema is declared (as `.schema()`
-   * does): an unsupported value fails there, and `kfg` is loaded when it is needed.
+   * does), so an unsupported value fails there and not on the first request.
    *
-   * @param schema - Any value.
-   * @returns `'zod3'`, `'zod4'` or `'kfg'`.
-   * @throws {TypeError} When `schema` is none of them.
+   * @returns The `vendor` of the schema: `'zod'`, `'kfg'`, `'valibot'`...
+   * @throws {TypeError} When `schema` is not a Standard Schema.
    */
-  static kind(schema: unknown): SchemaKind {
-    if (typeof schema === 'object' && schema !== null) {
-      if ('safeParse' in schema && typeof schema.safeParse === 'function') {
-        if ('_zod' in schema) return 'zod4'
-        if ('_def' in schema && typeof schema._def === 'object' && schema._def !== null && 'typeName' in schema._def) return 'zod3'
-      }
-      if (TYPEBOX_KIND in schema) {
-        KfgValidator.preload()
-        return 'kfg'
-      }
+  static kind(schema: unknown): string {
+    const standard: unknown = typeof schema === 'object' && schema !== null || typeof schema === 'function' ? Reflect.get(schema, '~standard') : undefined
+    if (typeof standard === 'object' && standard !== null && 'validate' in standard && typeof standard.validate === 'function') {
+      return 'vendor' in standard ? String(standard.vendor) : 'unknown'
     }
     throw new TypeError(
-      'Unsupported schema: expected a zod 3 or zod 4 schema (`z.object({ ... })`) or a kfg schema (`c.object({ ... })` from "kfg"). ' +
-      'Schemas of @caeljs/tsh are not accepted since 3.0: rebuild them with `c` from "kfg".'
+      'Unsupported schema: expected a Standard Schema (zod 3.24+, zod 4, valibot, arktype...). ' +
+      'Wrap kfg schemas with `kfg(c.object({ ... }))` from "@asterflow/kfg".'
     )
   }
 
   /**
-   * Validates `value`. Synchronous: an async refinement or transform throws.
+   * Validates `value`. Synchronous: a schema that answers with a promise (an async refinement
+   * or transform) throws.
    *
-   * @param schema - zod 3, zod 4 or kfg schema.
    * @param value - Value to validate (never mutated).
    * @returns `{ success: true, data }` with defaults and transforms applied, or `{ success: false, issues }`.
-   * @throws {TypeError} When the schema is not supported.
+   * @throws {TypeError} When the schema is not supported or is async.
    */
   static validate<const S extends AnySchema>(schema: S, value: unknown): SchemaResult
   static validate(schema: AnySchema, value: unknown): SchemaResult {
-    if (SchemaValidator.kind(schema) === 'kfg') return KfgValidator.validate(schema, value)
-    const result = (schema as Zod3Schema | Zod4Schema).safeParse(value) as ZodResult
-    return result.success
-      ? { success: true, data: result.data }
-      : { success: false, issues: result.error.issues.map(SchemaValidator.#zodIssue) }
+    SchemaValidator.kind(schema)
+    const result = schema['~standard'].validate(value)
+    if (result instanceof Promise) {
+      result.catch(() => {})
+      throw new TypeError('Async schemas are not supported: remove the async refinement or transform')
+    }
+    return result.issues
+      ? { success: false, issues: result.issues.map(SchemaValidator.#issue) }
+      : { success: true, data: result.value }
   }
 
-  /** Converts a zod issue, without the received value that some zod 3 messages repeat. */
-  static #zodIssue({ code, message, path, received }: ZodIssue): SchemaIssue {
+  /** Same shape for every library; `code` and `received` are zod's, when it is zod. */
+  static #issue(issue: StandardSchemaV1.Issue & { code?: unknown, received?: unknown }): SchemaIssue {
+    const { code, message, path = [], received } = issue
     return {
-      path: path.map((key) => typeof key === 'symbol' ? String(key) : key),
+      path: path.map((segment) => {
+        const key = typeof segment === 'object' ? segment.key : segment
+        return typeof key === 'symbol' ? String(key) : key
+      }),
+      // zod 3 repeats the received value in this message.
       message: code === 'invalid_enum_value' ? message.replace(`, received '${String(received)}'`, () => '') : message,
-      code: code ?? 'custom'
+      code: typeof code === 'string' ? code : 'custom'
     }
   }
 }

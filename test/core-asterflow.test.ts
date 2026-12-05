@@ -11,6 +11,7 @@ import type { Responders } from '../packages/response/src/types/response'
 import { Method, Middleware, Router } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { ErrorLog } from 'url-ast'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 
 function makeApp() {
@@ -210,7 +211,7 @@ describe('AsterFlow schema output', () => {
 
   test('the handler receives the parsed value of a kfg schema', async () => {
     const { app, driver } = makeApp()
-    app.controller(new Method({ path: '/kfg', type: ['post'], schema: c.object({ name: c.string() }) })
+    app.controller(new Method({ path: '/kfg', type: ['post'], schema: kfg(c.object({ name: c.string() })) })
       .handler(({ schema, response }) => response.success({ name: schema.name })))
 
     const ok = await driver.onRequest!(makeRequest('/kfg', { name: 'Aster' }, 'POST'), new AsterResponse())

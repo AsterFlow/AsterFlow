@@ -1,14 +1,10 @@
-import type { KfgError, KfgModule, SchemaNode } from '../types/kfg'
-import type { SchemaIssue, SchemaResult } from '../types/schema'
-import { copyPlain } from '../utils/copyPlain'
-import { KfgLoader } from './KfgLoader'
-
-/** Marker of a TypeBox schema, the form `c` (kfg) produces. */
-export const TYPEBOX_KIND = Symbol.for('TypeBox.Kind')
+import { Kfg, KfgDriver, KfgValidationError } from 'kfg'
+import type { KfgError, KfgIssue, SchemaNode } from './types/kfg'
+import { copyPlain } from './copy'
 
 /**
- * `SchemaIssue.code` by TypeBox error number (`ValueErrorType` of the 0.34 line kfg
- * depends on). Unlisted numbers are plain type mismatches.
+ * `code` by TypeBox error number (`ValueErrorType` of the 0.34 line kfg depends on).
+ * Unlisted numbers are plain type mismatches.
  */
 const CODES: ReadonlyMap<number, string> = new Map([
   ...[2, 22, 24, 36, 38, 51, 43, 10, 8, 1].map((type) => [type, 'too_big'] as const),
@@ -21,6 +17,24 @@ const CODES: ReadonlyMap<number, string> = new Map([
   [62, 'invalid_union']
 ])
 
+type Result = { value: unknown } | { issues: KfgIssue[] }
+
+const validators = new WeakMap<object, Validator>()
+
+/**
+ * Validates `value` with a schema of `c` (never mutated).
+ *
+ * @returns The Standard Schema result: the parsed value or the issues.
+ */
+export function validate(schema: object, value: unknown): Result {
+  let validator = validators.get(schema)
+  if (!validator) {
+    validator = new Validator(schema)
+    validators.set(schema, validator)
+  }
+  return validator.run(value)
+}
+
 /**
  * Validates with the schemas of `kfg`, through the public API of the `kfg` the
  * application installed: its string formats, defaults and conversions apply as they do
@@ -29,35 +43,14 @@ const CODES: ReadonlyMap<number, string> = new Map([
  * kfg only runs the `refines` of object properties. They are therefore taken out of the
  * schema given to it and run here, so the refines of array items and records run too.
  */
-export class KfgValidator {
-  static readonly #validators = new WeakMap<object, KfgValidator>()
-
-  readonly #config: Pick<InstanceType<KfgModule['Kfg']>, 'load' | 'toJSON' | 'unload'>
+class Validator {
+  readonly #config: { load(): unknown, toJSON(): unknown, unload(): unknown }
   readonly #schema: SchemaNode
   /** Nodes with a `refines` in them or below them. */
   readonly #refined = new WeakSet<SchemaNode>()
   #input: unknown
 
-  /** Loads `kfg` ahead of the first validation (see `KfgLoader`). */
-  static preload(): void {
-    KfgLoader.preload()
-  }
-
-  /**
-   * @param schema - Schema built with `c`.
-   * @param value - Value to validate (never mutated).
-   */
-  static validate(schema: object, value: unknown): SchemaResult {
-    let validator = KfgValidator.#validators.get(schema)
-    if (!validator) {
-      validator = new KfgValidator(schema)
-      KfgValidator.#validators.set(schema, validator)
-    }
-    return validator.#validate(value)
-  }
-
-  private constructor(schema: SchemaNode) {
-    const { Kfg, KfgDriver } = KfgLoader.get()
+  constructor(schema: SchemaNode) {
     const read = (): Record<string, unknown> => ({ value: this.#input })
     class ValueDriver extends KfgDriver<Record<string, never>, false> {
       load(): Record<string, unknown> { return read() }
@@ -67,28 +60,28 @@ export class KfgValidator {
     this.#config = new Kfg(new ValueDriver({ name: 'asterflow', async: false }), { value: this.#prepare(schema) as never }, { forceExit: false })
   }
 
-  #validate(value: unknown): SchemaResult {
+  run(value: unknown): Result {
     let data: unknown
     this.#input = copyPlain(value)
     try {
       this.#config.load()
       data = (this.#config.toJSON() as { value?: unknown }).value
     } catch (error) {
-      if (error instanceof KfgLoader.get().KfgValidationError) return { success: false, issues: this.#issues(error.errors as KfgError[]) }
+      if (error instanceof KfgValidationError) return { issues: this.#issues(error.errors as KfgError[]) }
       throw error
     } finally {
       // The instance outlives the request: do not keep its body in memory.
       this.#input = undefined
       this.#config.unload()
     }
-    const issues: SchemaIssue[] = []
+    const issues: KfgIssue[] = []
     this.#refine(this.#schema, data, [], issues)
-    return issues.length > 0 ? { success: false, issues } : { success: true, data }
+    return issues.length > 0 ? { issues } : { value: data }
   }
 
   /** First failure of each path: a missing key is also reported as a type mismatch. */
-  #issues(errors: readonly KfgError[]): SchemaIssue[] {
-    const issues = new Map<string, SchemaIssue>()
+  #issues(errors: readonly KfgError[]): KfgIssue[] {
+    const issues = new Map<string, KfgIssue>()
     for (const error of errors) {
       if (issues.has(error.path)) continue
       issues.set(error.path, {
@@ -138,14 +131,14 @@ export class KfgValidator {
   }
 
   /** Runs the `refines` of `node` and of everything below it. */
-  #refine(node: SchemaNode, value: unknown, path: (string | number)[], issues: SchemaIssue[]): void {
+  #refine(node: SchemaNode, value: unknown, path: (string | number)[], issues: KfgIssue[]): void {
     if (value === undefined || !this.#refined.has(node)) return
     for (const refine of node.refines ?? []) {
       const result = refine(value)
       if (result !== true) issues.push({ path, message: typeof result === 'string' ? result : node.custom_error ?? 'Invalid value', code: 'custom' })
     }
     for (const child of node.allOf ?? []) this.#refine(child, value, path, issues)
-    if (node.anyOf?.some((branch) => this.#refined.has(branch)) && !node.anyOf.some((branch) => KfgValidator.validate(branch, value).success)) {
+    if (node.anyOf?.some((branch) => this.#refined.has(branch)) && !node.anyOf.some((branch) => 'value' in validate(branch, value))) {
       issues.push({ path, message: node.custom_error ?? 'Expected union value', code: 'invalid_union' })
     }
     if (typeof value !== 'object' || value === null) return

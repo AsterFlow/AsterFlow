@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
+import { kfg } from '@asterflow/kfg'
 import { c } from 'kfg'
 import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
@@ -734,7 +735,7 @@ describe('route extension .cookies(schema)', () => {
 
   test('kfg, zod 3 and zod 4 schemas validate and type the cookies', async () => {
     const app = makeApp({},
-      new Method({ path: '/kfg' }).cookies(c.object({ a: c.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a })),
+      new Method({ path: '/kfg' }).cookies(kfg(c.object({ a: c.string() }))).handler(({ request, response }) => response.success({ a: request.cookies.a })),
       new Method({ path: '/zod3' }).cookies(z.object({ a: z.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a })),
       new Method({ path: '/zod4' }).cookies(z4.object({ a: z4.string() })).handler(({ request, response }) => response.success({ a: request.cookies.a }))
     )

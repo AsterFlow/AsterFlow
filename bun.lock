@@ -144,18 +144,13 @@
         "@asterflow/adapter": "workspace:*",
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
+        "@standard-schema/spec": "^1.0.0",
         "reminist": "^2.0.0",
         "url-ast": "^5.0.0",
       },
       "peerDependencies": {
         "asterflow": "workspace:*",
-        "kfg": "^1.8.0",
-        "zod": "^3.25.67 || ^4.0.0",
       },
-      "optionalPeers": [
-        "kfg",
-        "zod",
-      ],
     },
     "plugins/auth": {
       "name": "@asterflow/auth",
@@ -302,6 +297,19 @@
         "asterflow": "workspace:*",
       },
     },
+    "plugins/kfg": {
+      "name": "@asterflow/kfg",
+      "version": "3.0.0-beta.2",
+      "dependencies": {
+        "@standard-schema/spec": "^1.0.0",
+      },
+      "devDependencies": {
+        "kfg": "^1.8.0",
+      },
+      "peerDependencies": {
+        "kfg": "^1.8.0",
+      },
+    },
     "plugins/multipart": {
       "name": "@asterflow/multipart",
       "version": "3.0.0-beta.2",
@@ -436,6 +444,8 @@
     "@asterflow/http-proxy": ["@asterflow/http-proxy@workspace:plugins/http-proxy"],
 
     "@asterflow/jwt": ["@asterflow/jwt@workspace:plugins/jwt"],
+
+    "@asterflow/kfg": ["@asterflow/kfg@workspace:plugins/kfg"],
 
     "@asterflow/multipart": ["@asterflow/multipart@workspace:plugins/multipart"],
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import pluginManifest from '../packages/plugin/package.json'
 import routerManifest from '../packages/router/package.json'
+import kfgManifest from '../plugins/kfg/package.json'
 
 interface Manifest {
   dependencies?: Record<string, string>
@@ -19,8 +20,9 @@ describe.each([['router', routerManifest as Manifest], ['plugin', pluginManifest
   })
 })
 
-test('both zod majors and kfg are accepted', () => {
-  const { zod, kfg } = (routerManifest as Manifest).peerDependencies!
-  expect(['3.25.67', '3.25.76', '4.0.0', '4.6.7'].map((version) => Bun.semver.satisfies(version, zod!))).toEqual([true, true, true, true])
-  expect(Bun.semver.satisfies('1.8.0', kfg!)).toBe(true)
+test('the router depends on no schema library; kfg is a peer of @asterflow/kfg', () => {
+  const peers = Object.keys((routerManifest as Manifest).peerDependencies ?? {})
+  expect(peers).not.toContain('zod')
+  expect(peers).not.toContain('kfg')
+  expect(Bun.semver.satisfies('1.8.0', (kfgManifest as Manifest).peerDependencies!.kfg!)).toBe(true)
 })

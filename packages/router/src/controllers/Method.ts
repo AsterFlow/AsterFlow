@@ -95,8 +95,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the body: the handler receives the parsed value as `schema`, and an
    * invalid body is answered with 422 before it runs.
    *
-   * @param schema - zod 3, zod 4 or kfg (`c`) schema.
-   * @throws {TypeError} When the schema is none of them.
+   * @param schema - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @throws {TypeError} When the schema is not a Standard Schema.
    */
   schema<const S extends AnySchema>(schema: S): MethodClass<MergeProps<Props, { schema: S }>>
   schema(schema: AnySchema): unknown {
@@ -108,8 +108,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the query string: the handler receives the parsed value as `query`, and an
    * invalid query is answered with 422 before it runs.
    *
-   * @param query - zod 3, zod 4 or kfg (`c`) schema.
-   * @throws {TypeError} When the schema is none of them.
+   * @param query - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @throws {TypeError} When the schema is not a Standard Schema.
    */
   query<const Q extends AnySchema>(query: Q): MethodClass<MergeProps<Props, { query: Q }>>
   query(query: AnySchema): unknown {
@@ -122,8 +122,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * params are answered with 422 before it runs. Works with `@asterflow/fs` routes whose path
    * comes from the filename.
    *
-   * @param params - zod 3, zod 4 or kfg (`c`) schema.
-   * @throws {TypeError} When the schema is none of them.
+   * @param params - Standard Schema (zod, valibot, arktype, `kfg()` of `@asterflow/kfg`).
+   * @throws {TypeError} When the schema is not a Standard Schema.
    */
   params<const P extends AnySchema>(params: P): MethodClass<MergeProps<Props, { params: P }>>
   params(params: AnySchema): unknown {

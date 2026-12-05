@@ -179,7 +179,7 @@ export class SchemaConverter {
     // zod 4 objects can refer to themselves through getters, without `z.lazy`.
     case 'ZodObject': return this.#recursiveSchema(schema, () => this.#zodObject(def))
     case 'ZodArray': return this.#zodArray(def)
-    case 'ZodTuple': return this.#zodTuple(def, SchemaValidator.kind(schema) === 'zod3')
+    case 'ZodTuple': return this.#zodTuple(def, !('_zod' in (schema as object)))
     case 'ZodUnion': return { anyOf: [...def.options].map((option) => this.convert(option)) }
     case 'ZodDiscriminatedUnion': return { oneOf: [...def.options].map((option) => this.convert(option)) }
     case 'ZodIntersection': return { allOf: [this.convert(def.left), this.convert(def.right)] }
