@@ -116,9 +116,12 @@ describe('JWT sign/verify', () => {
     expect(await code(jwt.sign({ exp: 'soon' } as never))).toBe('PAYLOAD_INVALID')
     expect(await code(jwt.sign({ aud: 5 } as never, { expiresIn: 60 }))).toBe('PAYLOAD_INVALID')
     expect(await code(jwt.sign([] as never))).toBe('PAYLOAD_INVALID')
-    expect(await code(jwt.sign({}, { expiresIn: '5y' as never }))).toBe('PAYLOAD_INVALID')
+    expect(await code(jwt.sign({}, { expiresIn: 'soon' as never }))).toBe('PAYLOAD_INVALID')
     expect(await code(new JWT({ secret: SECRET, verify: { requiredClaims: ['exp', 'sub'] } }).sign({}, { expiresIn: 60 }))).toBe('PAYLOAD_INVALID')
-    expect(JWT.decode(await jwt.sign({}, { expiresIn: '1.5h', currentDate: at(NOW) })).payload.exp).toBe(NOW + 5400)
+    const { exp, iat } = JWT.decode(await jwt.sign({}, { expiresIn: '1.5h' })).payload
+    expect(exp! - iat!).toBe(5400)
+    const days = JWT.decode(await jwt.sign({}, { expiresIn: '2 days' })).payload
+    expect(days.exp! - days.iat!).toBe(172800)
     expect(JWT.decode(await new JWT({ secret: SECRET, verify: { requiredClaims: [] } }).sign({})).payload.exp).toBeUndefined()
   })
 

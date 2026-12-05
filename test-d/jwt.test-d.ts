@@ -101,8 +101,8 @@ describe('jwt types', () => {
     expect(JWT).type.not.toBeConstructableWith({ secret: 1 })
     expect(JWT).type.not.toBeConstructableWith({ privateKey: 1, algorithm: 'ES256' })
     expect(JWT).type.not.toBeConstructableWith({ algorithm: 'none' })
-    expect<JWTDurationInput>().type.not.toBeAssignableFrom('10 years')
-    // TypeScript's `${number}` also accepts '15 m', ' 1h', '1e3s' and '0x10s'; the runtime rejects them (PAYLOAD_INVALID).
+    expect<JWTDurationInput>().type.not.toBeAssignableFrom('10 decades')
+    expect<JWTDurationInput>().type.toBeAssignableFrom('10 years')
     expect<JWTDurationInput>().type.toBeAssignableFrom('1.5h')
     expect(JWTError).type.not.toBeConstructableWith('x', 'NOPE')
   })

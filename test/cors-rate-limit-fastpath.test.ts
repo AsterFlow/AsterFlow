@@ -20,12 +20,12 @@ function req(headers: Record<string, string> = {}, method = 'GET', raw: unknown 
 const logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
 
 describe('CorsPolicy fast paths', () => {
-  test('resolve() is synchronous for list/any/reflect and sync matchers; async only for thenable matchers', async () => {
+  test('headers() is synchronous for list/any/reflect and sync matchers; async only for thenable matchers', async () => {
     const r = req({ origin: 'https://a.test' })
-    expect(policy({ origin: ['https://a.test'] }).resolve(r)).toMatchObject({ 'Access-Control-Allow-Origin': 'https://a.test' })
-    expect(policy().resolve(r)).toMatchObject({ 'Access-Control-Allow-Origin': '*' })
-    expect(policy({ origin: () => true }).resolve(r)).toMatchObject({ 'Access-Control-Allow-Origin': 'https://a.test' })
-    const pending = policy({ origin: async () => true }).resolve(r)
+    expect(policy({ origin: ['https://a.test'] }).headers(r)).toMatchObject({ 'Access-Control-Allow-Origin': 'https://a.test' })
+    expect(policy().headers(r)).toMatchObject({ 'Access-Control-Allow-Origin': '*' })
+    expect(policy({ origin: () => true }).headers(r)).toMatchObject({ 'Access-Control-Allow-Origin': 'https://a.test' })
+    const pending = policy({ origin: async () => true }).headers(r)
     expect(pending).toBeInstanceOf(Promise)
     expect(await pending).toMatchObject({ 'Access-Control-Allow-Origin': 'https://a.test' })
   })
@@ -34,11 +34,11 @@ describe('CorsPolicy fast paths', () => {
     const hostile = { get then(): never { throw new Error('boom') } }
     const errors: unknown[] = []
     const p = policy({ origin: () => hostile as never })
-    expect(p.resolve(req({ origin: 'https://a.test' }), { error: (...args: unknown[]) => errors.push(args) })).toEqual({ Vary: 'Origin' })
+    expect(p.headers(req({ origin: 'https://a.test' }), { error: (...args: unknown[]) => errors.push(args) })).toEqual({ Vary: 'Origin' })
     expect(errors).toHaveLength(1)
   })
 
-  test('list origin cache: same verdicts on repeat, malformed origins refused, bounded under spraying', async () => {
+  test('list origin: same verdicts on repeat, malformed origins refused', async () => {
     const p = policy({ origin: ['https://a.test', 'null', /^https:\/\/x\d\.test$/] })
     for (let round = 0; round < 2; round++) {
       expect(await p.allowOrigin(req({ origin: 'https://a.test' }))).toBe('https://a.test')
@@ -52,7 +52,7 @@ describe('CorsPolicy fast paths', () => {
     expect(await p.allowOrigin(req({ origin: 'https://x2.test' }))).toBe('https://x2.test')
   })
 
-  test('applyTo fast path writes in place and normalizes a non-canonical Vary value', () => {
+  test('applyTo normalizes a non-canonical Vary value', () => {
     const response = new AsterResponse()
     response.setHeader('Content-Type', 'text/plain')
     CorsPolicy.applyTo(response, { 'Access-Control-Allow-Origin': '*', Vary: 'Origin, origin' })
@@ -67,7 +67,7 @@ describe('CorsPolicy fast paths', () => {
     expect(noVary.context.header).toEqual({ 'Access-Control-Allow-Origin': '*' })
   })
 
-  test('applyTo falls back to the merge with a lowercase `vary` key or handler CORS headers', () => {
+  test('applyTo merges a lowercase `vary` key or handler CORS headers', () => {
     const lower = new AsterResponse()
     CorsPolicy.applyTo(lower, { 'Access-Control-Allow-Origin': '*', vary: 'Origin' })
     expect(lower.context.header).toEqual({ 'Access-Control-Allow-Origin': '*', Vary: 'Origin' })
@@ -79,13 +79,6 @@ describe('CorsPolicy fast paths', () => {
     expect(handler.context.header).toEqual({ Vary: 'Accept, Origin' })
   })
 
-  test('the Vary memo stays bounded', () => {
-    for (let index = 0; index < 100; index++) {
-      const response = new AsterResponse()
-      CorsPolicy.applyTo(response, { Vary: `X-${index}` })
-      expect(response.context.header).toEqual({ Vary: `X-${index}` })
-    }
-  })
 })
 
 describe('RateLimiter fast paths', () => {

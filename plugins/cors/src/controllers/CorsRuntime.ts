@@ -24,7 +24,7 @@ export class CorsRuntime {
   /** Headers already computed per request; `null` = CORS off on the route. */
   static readonly #resolved = new WeakMap<object, CorsHeaders | null>()
   /** Refuses everything: used when the `.cors()` of a route registered after `listen()` is invalid. */
-  static readonly #DENY = new CorsPolicy({ ...CorsPolicy.DEFAULTS, origin: /^(?!)$/ })
+  static readonly #DENY = new CorsPolicy({ ...CorsPolicy.DEFAULTS, origin: () => false })
 
   /** Warnings already logged (once per app, even when coming from different policies). */
   readonly #warned = new Set<string>()
@@ -56,7 +56,7 @@ export class CorsRuntime {
       CorsRuntime.#resolved.set(request, null)
       return
     }
-    const headers = policy.resolve(info, state.logger)
+    const headers = policy.headers(info, state.logger)
     return headers instanceof Promise
       ? headers.then((value) => CorsRuntime.#settle(policy, info.preflight, request, response, value))
       : CorsRuntime.#settle(policy, info.preflight, request, response, headers)
@@ -90,7 +90,7 @@ export class CorsRuntime {
     if (!state) return null
     const info = CorsPolicy.inspect(request)
     const policy = state.#policyFor(instance.routes.find(info.routeMethod, request.url.getPathname()))
-    return policy && policy.resolve(info, state.logger)
+    return policy && policy.headers(info, state.logger)
   }
 
   /** Policy of the route; an invalid `.cors()` (route registered after `listen()`) is logged once and refuses everything. */

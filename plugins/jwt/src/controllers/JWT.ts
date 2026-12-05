@@ -16,6 +16,7 @@ import {
 } from 'jose'
 import type {
   JWTAlgorithmName,
+  JWTDurationInput,
   JWTHeaderParameters,
   JWTKeyInput,
   JWTOptions,
@@ -34,7 +35,6 @@ const HMAC = new Set<string>(['HS256', 'HS384', 'HS512'])
 const ASYMMETRIC: readonly JWTAlgorithmName[] = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA', 'Ed25519']
 /** RFC 7518 §3.2: an HMAC key must be at least as long as the hash output. */
 const MIN_SECRET: Record<string, number> = { HS256: 32, HS384: 48, HS512: 64 }
-const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }
 /** JWK members that only a private or symmetric key has. */
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'] as const
 
@@ -105,10 +105,7 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
     }
 
     const opts = { ...this.#options.sign, ...options }
-    const now = Math.floor((opts.currentDate?.() ?? new Date()).getTime() / 1000)
-    const claims: JWTPayload = { iat: now, ...payload }
-    if (opts.expiresIn !== undefined) claims.exp = now + JWT.#seconds(opts.expiresIn)
-    if (opts.notBefore !== undefined) claims.nbf = now + JWT.#seconds(opts.notBefore)
+    const claims: JWTPayload = { ...payload as JWTPayload }
     if (opts.issuer !== undefined) claims.iss = opts.issuer
     if (opts.audience !== undefined) claims.aud = opts.audience
     if (opts.subject !== undefined) claims.sub = opts.subject
@@ -116,7 +113,8 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
     JWT.#assertTypes(claims)
 
     // Same rule as `verify()` on this instance: a token it would always reject is never issued.
-    const missing = (this.#options.verify?.requiredClaims ?? ['exp']).find((claim) => claims[claim] === undefined)
+    const set = (claim: string) => claims[claim] !== undefined || (claim === 'exp' && opts.expiresIn !== undefined) || (claim === 'nbf' && opts.notBefore !== undefined) || claim === 'iat'
+    const missing = (this.#options.verify?.requiredClaims ?? ['exp']).find((claim) => !set(claim))
     if (missing !== undefined) {
       throw new JWTError(
         missing === 'exp'
@@ -128,9 +126,13 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
 
     const kid = opts.kid
     try {
-      return await new SignJWT(claims)
+      // Relative durations and registered times are computed by jose.
+      const jwt = new SignJWT(claims)
         .setProtectedHeader({ ...opts.header, alg: ring.signer!, typ: opts.typ ?? 'JWT', ...(kid === undefined ? {} : { kid }) })
-        .sign(key)
+      if (claims.iat === undefined) jwt.setIssuedAt()
+      if (opts.expiresIn !== undefined) jwt.setExpirationTime(JWT.#relative(opts.expiresIn))
+      if (opts.notBefore !== undefined) jwt.setNotBefore(JWT.#relative(opts.notBefore))
+      return await jwt.sign(key)
     } catch (cause) {
       throw new JWTError('The payload could not be signed', C.PAYLOAD_INVALID, { cause })
     }
@@ -275,12 +277,13 @@ export class JWT<Payload extends object = JWTRegisteredPayload> {
     return input.alg as JWTAlgorithmName | undefined
   }
 
-  /** `900` or `'15m'`, `'1.5h'`, `'7d'`, `'1w'`. */
-  static #seconds(input: number | string): number {
-    if (typeof input === 'number' && Number.isFinite(input) && input >= 0) return Math.floor(input)
-    const match = typeof input === 'string' ? /^(\d+(?:\.\d+)?)([smhdw])$/.exec(input) : null
-    if (!match) throw new JWTError(`Invalid duration: ${String(input)}`, C.PAYLOAD_INVALID)
-    return Math.floor(Number(match[1]) * UNITS[match[2]!]!)
+  /** Seconds from now (`900`) or a jose duration (`'15m'`, `'1 hour'`, `'7 days'`). */
+  static #relative(input: JWTDurationInput): string {
+    if (typeof input === 'number') {
+      if (!Number.isFinite(input) || input < 0) throw new JWTError(`Invalid duration: ${input}`, C.PAYLOAD_INVALID)
+      return `${input}s`
+    }
+    return input
   }
 
   /** A signed `exp: 'soon'` would only fail in `verify()`, in production: it fails here. */

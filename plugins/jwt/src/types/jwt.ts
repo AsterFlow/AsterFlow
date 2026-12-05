@@ -53,12 +53,14 @@ export type JWTRegisteredPayload = JWTResolvePayload<JWTRegister>
 /** Asymmetric key accepted in the config: PEM (PKCS8 private / SPKI public), JWK or `CryptoKey`. */
 export type JWTKeyInput = string | JWK | CryptoKey
 
-/**
- * Duration in seconds (`900`) or with a unit (`'15m'`, `'1.5h'`, `'7d'`, `'1w'`).
- * TypeScript's `${number}` is wider than the accepted format (it lets
- * `'15 m'`, `'1e3s'`, `'0x10s'` through); the runtime only accepts decimals without spaces.
- */
-export type JWTDurationInput = number | `${number}${'s' | 'm' | 'h' | 'd' | 'w'}`
+/** Duration in seconds (`900`) or a jose duration (`'15m'`, `'1.5h'`, `'1 hour'`, `'7 days'`). */
+type JWTDurationUnit =
+  | 's' | 'sec' | 'secs' | 'second' | 'seconds'
+  | 'm' | 'min' | 'mins' | 'minute' | 'minutes'
+  | 'h' | 'hr' | 'hrs' | 'hour' | 'hours'
+  | 'd' | 'day' | 'days' | 'w' | 'week' | 'weeks'
+  | 'y' | 'yr' | 'yrs' | 'year' | 'years'
+export type JWTDurationInput = number | `${number}${JWTDurationUnit}` | `${number} ${JWTDurationUnit}`
 
 /** Options of `JWT.sign()` (registered claims and header). */
 export interface JWTSignOptions {
@@ -80,8 +82,6 @@ export interface JWTSignOptions {
   typ?: string
   /** Extra header parameters (they do not override `alg`). */
   header?: Record<string, unknown>
-  /** Injectable clock for `iat`/`exp`/`nbf` (tests), like `verify.currentDate`. */
-  currentDate?: () => Date
 }
 
 /** Options of `JWT.verify()` (algorithms, expected claims, tolerance and revocation). */

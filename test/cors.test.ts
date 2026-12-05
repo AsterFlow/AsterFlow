@@ -331,11 +331,11 @@ describe('cors plugin: actual requests', () => {
 
   test('a risky route added after listen() still has its warning logged', async () => {
     const app = await listen(makeApp())
-    app.controller(new Method({ path: '/late-risky' }).cors({ origin: /^https:\/\/a.test$/ }).handler(({ response }) => response.success({ ok: true })))
+    app.controller(new Method({ path: '/late-risky' }).cors({ origin: /https:\/\/a\.test/ }).handler(({ response }) => response.success({ ok: true })))
     await call(app, '/late-risky', { headers: ORIGIN })
     await call(app, '/late-risky', { headers: ORIGIN })
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn.mock.calls[0]?.[0]).toContain('unescaped "."')
+    expect(warn.mock.calls[0]?.[0]).toContain('not anchored')
   })
 
   test('OPTIONS without Access-Control-Request-Method is not a preflight', async () => {
