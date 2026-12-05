@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { CallbackInfo, ClassRegistry, Mixin, MixinConflictError, MixinPhaseError } from '../packages/plugin/src/index'
+import { offline, standalone } from './helpers/runtime'
 
 class Greeter {
   private prefix = 'Hello'
@@ -227,14 +228,13 @@ describe('Mixin decorators (stage 3)', () => {
 describe('mixins applied per app', async () => {
   const { AsterFlow, AsterFlowInstance } = await import('../core/src/index')
   const { Plugin } = await import('../packages/plugin/src/index')
-  const { Adapter, Runtime } = await import('../packages/adapter/src/index')
   const { AsterResponse } = await import('../packages/response/src/index')
   const { Request } = await import('../packages/request/src/index')
   const { Method, Routes } = await import('../packages/router/src/index')
   const { multipartPlugin, MultipartParser, MultipartError, ErrorCodes } = await import('../plugins/multipart/src/index')
 
-  const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-  const makeApp = () => new AsterFlow({ driver }).controller(
+  const adapter = standalone('node')
+  const makeApp = () => offline(new AsterFlow()).controller(
     new Method({ path: '/hello' }).handler(({ response }) => response.success({ ok: true }))
   )
   const call = (app: ReturnType<typeof makeApp>, path = '/hello', init: RequestInit = {}) => {
@@ -245,7 +245,7 @@ describe('mixins applied per app', async () => {
       getMethod: () => raw.method,
       getTarget: () => new URL(raw.url).pathname
     })
-    return app.driver.dispatch(request as never, (response) => response)
+    return app.adapter.dispatch(request as never, (response) => response)
   }
   const listen = (app: ReturnType<typeof makeApp>) => Reflect.apply(app.listen, app, [{}])
 
@@ -267,7 +267,7 @@ describe('mixins applied per app', async () => {
     expect((await call(withMixin))?.body).toEqual({ ok: true, stamped: true })
     expect((await call(plain))?.body).toEqual({ ok: true })
     expect(new AsterResponse().success({ ok: true }).body).toEqual({ ok: true })
-    expect(driver.classes.get(AsterResponse)).toBe(AsterResponse)
+    expect(adapter.classes.get(AsterResponse)).toBe(AsterResponse)
   })
 
   test('core internals are overridable and loggers are upgraded', async () => {

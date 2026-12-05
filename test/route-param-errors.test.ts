@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { Analyze, ErrorLog } from 'url-ast'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
+import type { Adapter, Runtime, UpgradeContext } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { ClassRegistry } from '../packages/plugin/src/mixin/ClassRegistry'
 import { Match, Method } from '../packages/router/src/index'
@@ -21,7 +20,7 @@ class MemoryLogger extends Logger {
   }
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
@@ -31,7 +30,7 @@ async function listenBun(app: unknown): Promise<string> {
   const target = app as App
   apps.push(target)
   await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
-  return `http://127.0.0.1:${(target.driver.server as Bun.Server<unknown>).port}`
+  return `http://127.0.0.1:${(target.adapter.server as Bun.Server<unknown>).port}`
 }
 
 const upgrade = (ctx: UpgradeContext<Runtime>) => {
@@ -39,49 +38,22 @@ const upgrade = (ctx: UpgradeContext<Runtime>) => {
   return server.upgrade(request, { data: undefined })
 }
 
-describe('bun: clearBunWebSocket() while listening warns once', () => {
-  test('through the logger, then through the console', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger })
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message() {} })
+describe('bun: websocket handlers are set before listen()', () => {
+  test('set() while listening throws; after close() it works again', async () => {
+    const app = new AsterFlow({ logger: new MemoryLogger() })
+    app.adapter.onUpgrade(upgrade)
+    app.adapter.upgrades.set({ message() {} })
     await listenBun(app)
-    app.driver.upgrades.clearBunWebSocket()
-    app.driver.upgrades.clearBunWebSocket()
-    expect(logger.lines.filter((line) => line.startsWith('warn:The Bun websocket handler was removed'))).toHaveLength(1)
-  })
-
-  test('without a logger it goes to console.warn', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter })
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message() {} })
-    await listenBun(app)
-    const warnings: unknown[][] = []
-    const original = console.warn
-    const driverLogger = app.driver.logger
-    console.warn = (...args: unknown[]) => { warnings.push(args) }
-    app.driver.logger = undefined
-    try {
-      app.driver.upgrades.clearBunWebSocket()
-    } finally {
-      console.warn = original
-      app.driver.logger = driverLogger
-    }
-    expect(String(warnings[0]?.[0])).toContain('removed while the server is running')
-  })
-
-  test('no warning when nothing was active', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger })
-    await listenBun(app)
-    app.driver.upgrades.clearBunWebSocket()
-    expect(logger.lines.some((line) => line.includes('was removed'))).toBe(false)
+    expect(() => app.adapter.upgrades.set(undefined)).toThrow('before listen()')
+    await app.close()
+    app.adapter.upgrades.set(undefined)
+    expect(app.adapter.upgrades.socket).toBeUndefined()
   })
 })
 
 describe('only param parsing errors become 400 AST_ERROR', () => {
   test('a handler error in the url-parser format stays 500', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/fail/:id', type: ['get'] }).handler(() => {
         throw new Error('Error [E_CAST_NUMBER] at col 3: from a library')
       }))
@@ -90,7 +62,7 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
   })
 
   test('a bad typed param is still 400', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/n/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     const res = await fetch(`${base}/n/abc`)
@@ -99,14 +71,14 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
   })
 
   test('the 400 names the parameter that was refused', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/p/:id.number', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     expect(await (await fetch(`${base}/p/x`)).json()).toMatchObject({ code: 'AST_ERROR', details: { code: 'E_CAST_NUMBER', param: 'id' } })
   })
 
   test('a declared query value is required unless it has ~ or a default', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/search?q&~sort&page.number=1', type: ['get'] }).handler(({ response, url }) => response.success({ ...url.getSearchParams() })))
     const base = await listenBun(app)
     const missing = await fetch(`${base}/search`)
@@ -115,7 +87,7 @@ describe('only param parsing errors become 400 AST_ERROR', () => {
   })
 
   test('a non-ErrorLog failure while parsing params is 500', async () => {
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .controller(new Method({ path: '/p/:id', type: ['get'] }).handler(({ response }) => response.success('ok')))
     const base = await listenBun(app)
     const descriptor = Object.getOwnPropertyDescriptor(Match.prototype, 'params')!
@@ -146,7 +118,7 @@ describe('hooks receive the Match', () => {
   test('match.params deep-equals what the handler sees', async () => {
     const hookParams: unknown[] = []
     let handlerParams: unknown
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .use(Plugin.create({ name: 'peek' })
         .on('onRequest', ({ match }) => { hookParams.push(match?.params) })
         .on('onResponse', ({ match }) => { hookParams.push(match?.params) }))

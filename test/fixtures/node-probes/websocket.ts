@@ -7,9 +7,9 @@ import type { Server } from 'node:http'
 import { connect, type AddressInfo, type Socket } from 'node:net'
 import { WebSocket } from 'ws'
 import { AsterFlow, Logger, type LogLevel } from '../../../core/src/index'
-import { adapters } from '../../../packages/adapter/src/index'
 import { Method } from '../../../packages/router/src/index'
 import { websocketPlugin, type WebSocketConfig } from '../../../plugins/websocket/src/index'
+import { on } from '../../helpers/runtime'
 
 class ProbeLogger extends Logger {
   constructor(scope?: string, readonly lines: string[] = []) { super(scope) }
@@ -33,10 +33,10 @@ class WebSocketProbe {
   readonly logger = new ProbeLogger()
 
   async listen(route: unknown, config: Partial<WebSocketConfig> = {}) {
-    const app = new AsterFlow({ driver: adapters.node, logger: this.logger }).use(websocketPlugin, config)
+    const app = on(new AsterFlow({ logger: this.logger }), 'node').use(websocketPlugin, config)
     app.controller(route as never)
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    return { app, port: ((app.driver.server as Server).address() as AddressInfo).port }
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    return { app, port: ((app.adapter.server as Server).address() as AddressInfo).port }
   }
 
   /** Raw client: sends a handshake and keeps what the server answers, without ever closing. */

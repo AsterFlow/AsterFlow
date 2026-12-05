@@ -1,9 +1,6 @@
 import { IncomingMessage, type ServerResponse } from 'http'
-import type { BodySettings, MessageDrainOptions } from '../types/bodyLimit'
-import type { BaseBodyOptions } from '../types/request'
-import { BodyAbortedError, BodyTooLargeError } from '../controllers/BodyReadError'
-import { BodyLimit, DEFAULT_MAX_BODY_BYTES } from './BodyLimit'
-import { BodyParser } from './BodyParser'
+import { BodyAbortedError, BodyTooLargeError, DEFAULT_MAX_BODY_BYTES, type BaseBodyOptions } from '@asterflow/request'
+import { BodyLimit, BodyParser, type BodySettings, type MessageDrainOptions } from '@asterflow/request/internal'
 import { IncomingBody } from './IncomingBody'
 
 /** Bytes of every request without a body (shared: nothing is ever written to it). */

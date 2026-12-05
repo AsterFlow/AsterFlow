@@ -1,7 +1,7 @@
 {
   "name": "asterflow",
   "version": "3.0.0-beta.2",
-  "description": "The core framework - ties together adapters, routing, plugins and responses into one typed AsterFlow app.",
+  "description": "The core framework - ties together routing, plugins, responses and the Bun/Node.js runtime into one typed AsterFlow app.",
   "keywords": [
     "asterflow",
     "http",
@@ -55,11 +55,11 @@
     }
   },
   "dependencies": {
-    "@asterflow/adapter": "workspace:*",
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "@asterflow/router": "workspace:*",
-    "url-ast": "^5.0.0"
+    "url-ast": "^5.0.0",
+    "@types/bun": "^1.4.5"
   }
 }

@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, Adapter, Runtime } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
 import { Method, Middleware } from '../packages/router/src/index'
+import { on, standalone, nodeServer } from './helpers/runtime'
 
 /** Logger that keeps the lines instead of printing them. */
 class MemoryLogger extends Logger {
@@ -36,15 +34,15 @@ afterEach(async () => {
 
 /** The part of a Node app that the tests use. */
 interface NodeApp {
-  listen(options: { port: number, host: string }): Promise<void>
+  listen(options: { port: number, hostname: string }): Promise<void>
   close(): Promise<void>
-  driver: Adapter<Runtime.Node>
+  adapter: Adapter
 }
 
 async function start(app: NodeApp): Promise<string> {
   apps.push(app)
-  await app.listen({ port: 0, host: '127.0.0.1' })
-  return `http://127.0.0.1:${(app.driver.server!.address() as AddressInfo).port}`
+  await on(app, 'node').listen({ port: 0, hostname: '127.0.0.1' })
+  return `http://127.0.0.1:${(nodeServer(app).address() as AddressInfo).port}`
 }
 
 type Seen = { status: number, path: string, routed: boolean }
@@ -207,13 +205,13 @@ describe('Adapter.dispatch with onSend', () => {
   test('the error path still sends the raw 500 when onSend throws', async () => {
     const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+      const adapter = standalone('node')
       adapter.onRequest = () => { throw new Error('handler') }
       adapter.onSend = () => { throw new Error('onSend') }
 
       const response = await adapter.dispatch(request, identity)
       expect(response?.getStatus()).toBe(500)
-      expect(errorSpy.mock.calls.map(([message]) => message)).toContain('onSend failed while sending an error response:')
+      expect(errorSpy.mock.calls.map(([message]) => message)).toContain('onSend failed while sending an error response')
     } finally {
       errorSpy.mockRestore()
     }
@@ -221,7 +219,7 @@ describe('Adapter.dispatch with onSend', () => {
 
   test('the error path logs through the adapter logger when present', async () => {
     const logger = new MemoryLogger()
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+    const adapter = standalone('node')
     adapter.logger = logger
     adapter.onRequest = () => { throw new Error('handler') }
     adapter.onSend = (_request, response) => {
@@ -234,7 +232,7 @@ describe('Adapter.dispatch with onSend', () => {
 
   test('a ResponseStreamError is logged once and never answered with a 500', async () => {
     const logger = new MemoryLogger()
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+    const adapter = standalone('node')
     adapter.onRequest = (_request, response) => response
     let sends = 0
     const failing = (aborted: boolean) => async () => {
@@ -262,17 +260,14 @@ describe('Adapter.dispatch with onSend', () => {
     expect(sends).toBe(4)
   })
 
-  test('two apps on the same singleton keep independent onSend, upgrades and handle', async () => {
-    const one = new AsterFlow({ driver: adapters.node, logger: new MemoryLogger() })
-    const two = new AsterFlow({ driver: adapters.node, logger: new MemoryLogger() })
-    expect(one.driver.onSend).not.toBe(two.driver.onSend)
-    expect(one.driver.upgrades).not.toBe(two.driver.upgrades)
-    expect(one.driver.upgrades).not.toBe(adapters.node.upgrades)
-    expect(Object.hasOwn(one.driver, 'handle')).toBe(true)
+  test('two apps keep independent onSend, upgrades and handle', async () => {
+    const one = on(new AsterFlow({ logger: new MemoryLogger() }), 'node')
+    const two = on(new AsterFlow({ logger: new MemoryLogger() }), 'node')
+    expect(one.adapter.onSend).not.toBe(two.adapter.onSend)
+    expect(one.adapter.upgrades).not.toBe(two.adapter.upgrades)
 
     await start(one)
-    expect(one.driver.server).toBeDefined()
-    expect(two.driver.server).toBeUndefined()
-    expect(adapters.node.server).toBeUndefined()
+    expect(one.adapter.server).toBeDefined()
+    expect(two.adapter.server).toBeUndefined()
   })
 })

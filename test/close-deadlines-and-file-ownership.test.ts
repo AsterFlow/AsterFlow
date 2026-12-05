@@ -4,13 +4,14 @@ import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { Mixin, Plugin, PluginState } from '../packages/plugin/src/index'
-import { BodyTooLargeError, createBunRequest } from '../packages/request/src/index'
+import { BodyTooLargeError } from '../packages/request/src/index'
 import { AsterResponse, FileBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -18,7 +19,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean, graceMs?: number }): Promise<void>, driver: AnyAdapter, classes: AsterFlow['classes'] }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean, graceMs?: number }): Promise<void>, adapter: Adapter, classes: AsterFlow['classes'] }
 type Runtime = 'node' | 'bun'
 const RUNTIMES = ['node', 'bun'] as const
 const apps: App[] = []
@@ -27,15 +28,15 @@ afterEach(async () => {
 })
 
 async function serve(runtime: Runtime, build: (app: AsterFlow) => unknown, options: { maxBodyBytes?: number } = {}): Promise<{ url: string, app: App }> {
-  const base = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })
+  const base = on(new AsterFlow({ logger: new QuietLogger(), ...options }), runtime)
   const app = (build(base) ?? base) as unknown as App
   apps.push(app)
-  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
+  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return { url: (app.driver.server as unknown as Bun.Server<unknown>).url.origin, app }
+    return { url: (app.adapter.server as unknown as Bun.Server<unknown>).url.origin, app }
   }
-  return { url: `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`, app }
+  return { url: `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`, app }
 }
 
 const chunked = (text: string) => new ReadableStream<Uint8Array>({
@@ -328,7 +329,7 @@ describe('Mixin.of and a failing Bun stop', () => {
   test('Bun close(): a failing graceful stop rejects and can be retried', async () => {
     const { app } = await serve('bun', (base) => base)
     apps.splice(apps.indexOf(app), 1)
-    const server = app.driver.server as unknown as { stop(force?: boolean): Promise<void> }
+    const server = app.adapter.server as unknown as { stop(force?: boolean): Promise<void> }
     const original = server.stop.bind(server)
     let calls = 0
     server.stop = (force?: boolean) => (calls++ === 0 ? Promise.reject(new Error('stop failed')) : original(force))

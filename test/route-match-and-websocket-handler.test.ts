@@ -6,14 +6,14 @@ import { createServer, type Server as HttpServer, type ServerResponse } from 'ht
 import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
+import type { Adapter, Runtime, UpgradeContext } from '../core/src/index'
 import { ClassRegistry, MixinConflictError } from '../packages/plugin/src/mixin/ClassRegistry'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Method } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -30,14 +30,14 @@ class MemoryLogger extends Logger {
 }
 
 type RuntimeName = 'node' | 'bun'
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
 })
 
 function makeApp(runtime: RuntimeName, logger: Logger = new MemoryLogger()) {
-  return new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger })
+  return on(new AsterFlow({ logger }), runtime)
 }
 
 async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
@@ -45,10 +45,10 @@ async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
   apps.push(target)
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
-    return `http://127.0.0.1:${(target.driver.server as Bun.Server<unknown>).port}`
+    return `http://127.0.0.1:${(target.adapter.server as Bun.Server<unknown>).port}`
   }
-  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
+  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
+  return `http://127.0.0.1:${((target.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 function exchange(url: string, message: string): Promise<string> {
@@ -68,64 +68,33 @@ const upgrade = (ctx: UpgradeContext<Runtime>) => {
 }
 
 describe('bun websocket: the handler Bun actually uses', () => {
-  test('clearBunWebSocket() while listening keeps upgrading without routing the request again', async () => {
+  test('set() while listening throws and the handler given before listen() keeps serving', async () => {
     const logger = new MemoryLogger()
     let routed = 0
     const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => {
       routed++
       return response.status(426).send('no')
     }))
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`kept:${message}`) } })
+    app.adapter.onUpgrade(upgrade)
+    app.adapter.upgrades.set({ message(ws, message) { ws.send(`kept:${message}`) } })
     const base = await listen(app, 'bun')
-    app.driver.upgrades.clearBunWebSocket()
+    expect(() => app.adapter.upgrades.set(undefined)).toThrow('before listen()')
     expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('kept:a')
     expect(routed).toBe(0)
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(false)
   })
 
-  test('clear, set, clear in one listen() cycle warns on each removal', async () => {
-    const logger = new MemoryLogger()
-    const app = makeApp('bun', logger)
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`one:${message}`) } })
+  test('without set() the upgrade handlers never run and the request is routed normally', async () => {
+    let called = 0
+    const app = makeApp('bun').controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => response.success('routed')))
+    app.adapter.onUpgrade((ctx) => {
+      called++
+      return upgrade(ctx)
+    })
     const base = await listen(app, 'bun')
-    const removals = () => logger.lines.filter((line) => line.includes('was removed while the server is running')).length
-    app.driver.upgrades.clearBunWebSocket()
-    expect(removals()).toBe(1)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`two:${message}`) } })
-    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('two:a')
-    app.driver.upgrades.clearBunWebSocket()
-    expect(removals()).toBe(2)
-  })
-
-  test('a failing server.reload() is logged and keeps the previous handler', async () => {
-    const logger = new MemoryLogger()
-    const app = makeApp('bun', logger)
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`one:${message}`) } })
-    const base = await listen(app, 'bun')
-    const server = app.driver.server as unknown as { reload: unknown }
-    const original = server.reload
-    server.reload = () => { throw new Error('reload refused') }
-    expect(() => app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`two:${message}`) } })).not.toThrow()
-    expect(logger.lines.some((line) => line.startsWith('error:Failed to install the new Bun websocket handler'))).toBe(true)
-
-    // Without a logger it goes to the console.
-    const errors: unknown[][] = []
-    const consoleError = console.error
-    console.error = (...args: unknown[]) => { errors.push(args) }
-    const driverLogger = app.driver.logger
-    app.driver.logger = undefined
-    try {
-      app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`three:${message}`) } })
-    } finally {
-      console.error = consoleError
-      app.driver.logger = driverLogger
-      server.reload = original
-    }
-    expect(String(errors[0]?.[0])).toContain('Failed to install the new Bun websocket handler')
-    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'b')).toBe('one:b')
+    const response = await fetch(`${base}/socket`, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' } })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('routed')
+    expect(called).toBe(0)
   })
 })
 

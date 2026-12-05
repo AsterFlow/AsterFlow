@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
 import { Method } from '../packages/router/src/index'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   override info() {}
@@ -13,7 +13,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, adapter: Adapter }
 type Runtime = 'node' | 'bun'
 const apps: App[] = []
 afterEach(async () => {
@@ -26,14 +26,14 @@ async function serve(runtime: Runtime): Promise<string> {
     https: request.getOrigin({ protocol: 'https' }) ?? null,
     proxied: request.getOrigin({ trustProxy: true }) ?? null
   }))
-  const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger() }).controller(route) as unknown as App
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), runtime).controller(route) as unknown as App
   apps.push(app)
-  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
+  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+  return `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 describe('AsterRequest.getOrigin', () => {
@@ -76,9 +76,9 @@ describe('Bun close({ graceMs })', () => {
       if (hang) await new Promise((r) => setTimeout(r, 1500))
       return response.success('ok')
     })
-    const app = new AsterFlow({ driver: adapters.bun as AnyAdapter, logger: new QuietLogger() }).controller(route) as unknown as App & { close(options?: { graceMs?: number }): Promise<void> }
+    const app = new AsterFlow({ logger: new QuietLogger() }).controller(route) as unknown as App & { close(options?: { graceMs?: number }): Promise<void> }
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return { app, url: (app.driver.server as unknown as Bun.Server<unknown>).url.origin }
+    return { app, url: (app.adapter.server as unknown as Bun.Server<unknown>).url.origin }
   }
 
   test('forces the remaining connections after the grace period', async () => {
@@ -96,6 +96,6 @@ describe('Bun close({ graceMs })', () => {
     const { app, url } = await bunApp(false)
     expect((await fetch(`${url}/h`)).status).toBe(200)
     await app.close({ graceMs: 1000 })
-    expect(app.driver.handle).toBeUndefined()
+    expect(app.adapter.handle).toBeUndefined()
   })
 })

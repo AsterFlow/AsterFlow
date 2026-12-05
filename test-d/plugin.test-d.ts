@@ -1,4 +1,4 @@
-import { AsterFlow } from 'asterflow'
+import { AsterFlow, Runtime } from 'asterflow'
 import {
   Plugin,
   type InferConfigArgument,
@@ -53,7 +53,6 @@ describe('Plugin types', () => {
 import type { Method, MethodProps, RouteEntry } from '@asterflow/router'
 import type { Request } from '@asterflow/request'
 import type { AsterResponse } from '@asterflow/response'
-import { Runtime } from '@asterflow/adapter'
 
 describe('Plugin hooks', () => {
   test('onRequest args are typed', () => {

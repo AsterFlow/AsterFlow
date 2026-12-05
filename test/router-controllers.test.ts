@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import type { Responders } from '@asterflow/response'
 import { AsterFlow, type InferRoutesContext } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Middleware, Method, inspect, extend, mount, Router, type AnyMiddleware, type AnyRouter, type MethodProps } from '../packages/router/src/index'
+import { offline } from './helpers/runtime'
 
 const auth = new Middleware<Responders, 'auth', { user: string }>({
   name: 'auth',
@@ -224,12 +224,12 @@ describe('Router', () => {
   test('an app serves the attached routes behind the guard of the group', async () => {
     const guard = new Middleware({ name: 'guard', onRun: ({ request, response, next }) => request.getHeader('x-key') ? next({}) : response.unauthorized({}) })
     const item = new Method({ path: '/:id' }).handler(({ response, url }) => response.success({ id: url.getParams().id }))
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = offline(new AsterFlow())
       .controller(new Router({ path: '/items', use: [guard] }).controller(item))
     await Reflect.apply(app.listen, app, [{}])
     const call = async (headers: Record<string, string>) => {
       const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => '/items/7' })
-      const response = (await app.driver.dispatch(request as never, (sent) => sent) as AsterResponse).toResponse()
+      const response = (await app.adapter.dispatch(request as never, (sent) => sent) as AsterResponse).toResponse()
       return [response.status, await response.text()]
     }
 

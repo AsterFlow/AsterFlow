@@ -6,12 +6,12 @@ import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { join } from 'path'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { DisconnectSignal } from '../packages/request/src/utils/DisconnectSignal'
 import { FileBody } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override createChild(): this {
@@ -23,7 +23,7 @@ class QuietLogger extends Logger {
   }
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
@@ -37,14 +37,14 @@ async function serve(runtime: Runtime, make: () => Promise<FileBody>, bodies: Fi
     bodies.push(body)
     return response.stream(body, { length: body.size })
   })
-  const app = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger() }).controller(route) as unknown as App
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), runtime).controller(route) as unknown as App
   apps.push(app)
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+  await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+  return `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 /** Waits for `check()` to become true (fails with a clear message after `ms`). */

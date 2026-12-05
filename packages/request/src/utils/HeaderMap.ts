@@ -15,19 +15,6 @@ export class HeaderMap {
     return flat
   }
 
-  /**
-   * Standard Fetch `Headers` (no Bun extensions) as `Record<string, string>`. Names are already
-   * lowercase; `set-cookie` is the only one iterated once per line, and its lines become `a, b`.
-   */
-  static fromFetch(headers: Headers): Record<string, string> {
-    const flat: Record<string, string> = {}
-    headers.forEach((value, key) => {
-      const previous = key === 'set-cookie' ? flat[key] : undefined
-      flat[key] = previous === undefined ? value : `${previous}, ${value}`
-    })
-    return flat
-  }
-
   /** Node `rawHeaders` (`[n1, v1, n2, v2...]`) as `[lowercase name, value]` pairs, without merging duplicates. */
   static pairs(raw: readonly string[]): Array<[string, string]> {
     const pairs: Array<[string, string]> = []

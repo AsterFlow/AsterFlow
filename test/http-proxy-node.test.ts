@@ -4,12 +4,12 @@ import { Agent as HttpsAgent } from 'https'
 import type { AddressInfo } from 'net'
 import { brotliCompressSync, gzipSync } from 'zlib'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { HttpProxy } from '../plugins/http-proxy/src/controllers/HttpProxy'
 import { httpProxyPlugin, type HttpProxyConfig, type ProxyLogger, type ProxyRequest, type ProxyTarget } from '../plugins/http-proxy/src/index'
 import { NodeTransport } from '../plugins/http-proxy/src/controllers/NodeTransport'
+import { on } from './helpers/runtime'
 
 /** Upstream echo body. */
 interface Echo {
@@ -101,16 +101,16 @@ afterEach(async () => {
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
-  driver: { server: unknown }
+  adapter: { server: unknown }
 }
 
 /** Real Node-adapter app with the plugin forced onto the `node:http` transport. */
 async function nodeApp(target: Partial<ProxyTarget> = {}): Promise<string> {
   const config: HttpProxyConfig = { routes: { '/api': { target: upstreamUrl, transport: 'node', ...target } } }
-  const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).use(httpProxyPlugin, config) as unknown as LooseApp
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(httpProxyPlugin, config) as unknown as LooseApp
+  await app.listen({ port: 0, hostname: '127.0.0.1' })
   cleanup.push(() => app.close({ force: true }))
-  return `http://127.0.0.1:${((app.driver.server as Server).address() as AddressInfo).port}`
+  return `http://127.0.0.1:${((app.adapter.server as Server).address() as AddressInfo).port}`
 }
 
 /** Fake request (raw = Fetch `Request`) for direct `forward()` calls. */

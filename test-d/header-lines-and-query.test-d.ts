@@ -1,5 +1,5 @@
 import { AsterFlow } from 'asterflow'
-import type { UpgradeRegistry } from '@asterflow/adapter'
+import type { UpgradeRegistry } from 'asterflow'
 import type { Mixin } from '@asterflow/plugin'
 import { AsterRequest } from '@asterflow/request'
 import { AsterResponse } from '@asterflow/response'
@@ -32,8 +32,8 @@ describe('Round 2 core APIs', () => {
   })
 
   test('UpgradeRegistry replace/clear and Mixin.once', () => {
-    expect(registry.replaceBunWebSocket({ message() {} })).type.toBe<void>()
-    expect(registry.clearBunWebSocket()).type.toBe<void>()
+    expect(registry.set({ message() {} })).type.toBe<void>()
+    expect(registry.set(undefined)).type.toBe<void>()
     expect(mixin.once).type.toBe<boolean>()
   })
 })

@@ -19,7 +19,7 @@ bunx @asterflow/cli@next init my-app     # AsterFlow 3.0 beta
 npx @asterflow/cli@next init my-app      # a Node project with npm (Node 20.19, 22.12 or later)
 ```
 
-The project uses the package manager that started the CLI. With npm, pnpm or yarn the default adapter is `node`, and neither `init` nor the project needs Bun. With `bunx` it is `bun`.
+The project uses the package manager that started the CLI. With npm, pnpm or yarn the default runtime is `node`, and neither `init` nor the project needs Bun. With `bunx` it is `bun`.
 
 `next` is the dist-tag of the beta; `latest` still installs AsterFlow 2.x. A prerelease CLI scaffolds and adds prerelease packages, and a stable CLI adds stable ones. The package is a command: it has no importable API.
 
@@ -54,15 +54,15 @@ export default new Method()
 
 ### Entry shape
 
-`src/index.ts` is one idiomatic chain: `export default new AsterFlow({ driver }).use(a).use(b)....controller(x).listen(...)`. Plugins come in dependency order (`cookie` before `session`, `jwt` before `auth`), then one `.controller(...)` per example (none in `fs` mode, where `import './routes.gen'` registers the routes). Multi-line plugin options are indented inside the chain. Core flattens the app `Def` in `WithExtension`/`WithRoutes`, so even a chain with every plugin and example typechecks without TS2589; `test-d/cli-entry-depth.test-d.ts` guards that.
+`src/index.ts` is one idiomatic chain: `export default new AsterFlow().use(a).use(b)....controller(x).listen(...)`. Plugins come in dependency order (`cookie` before `session`, `jwt` before `auth`), then one `.controller(...)` per example (none in `fs` mode, where `import './routes.gen'` registers the routes). Multi-line plugin options are indented inside the chain. Core flattens the app `Def` in `WithExtension`/`WithRoutes`, so even a chain with every plugin and example typechecks without TS2589; `test-d/cli-entry-depth.test-d.ts` guards that.
 
 ## ❓ How to Use
 
 Scaffold a new project - interactively, or fully via flags:
 
 ```bash
-bunx @asterflow/cli@next init my-app                                   # prompts: adapter, plugins, examples
-bunx @asterflow/cli@next init my-app --adapter bun --plugins fs,auth,csrf,websocket --yes
+bunx @asterflow/cli@next init my-app                                   # prompts: runtime, plugins, examples
+bunx @asterflow/cli@next init my-app --runtime bun --plugins fs,auth,csrf,websocket --yes
 bunx @asterflow/cli@next init my-app --plugins cors,helmet --no-examples --no-install
 ```
 
@@ -71,13 +71,13 @@ bunx @asterflow/cli@next init my-app --plugins cors,helmet --no-examples --no-in
 | `--plugins <ids>` | Comma-separated plugin ids (see `asterflow list`). Dependencies are added automatically. Empty selection falls back to `fs,multipart`. |
 | `--routes <ids>` | Only these example ids (e.g. `hello,login,me`), or `none`. |
 | `--no-examples` | Do not generate example routes. |
-| `--adapter <id>` | `bun` (default when Bun is the package manager), `node` (default otherwise), which runs on Node in development too (`tsx watch`). |
+| `--runtime <id>` | `bun` (default when Bun is the package manager), `node` (default otherwise), which runs on Node in development too (`tsx watch`). |
 | `--yes` | Accept defaults for everything not given. |
 | `--no-install` / `--no-git` | Skip dependency install / `git init`. |
 | `--name <name>` | Package name; by default a valid name derived from the directory. |
 | `--use-npm`, `--use-pnpm`, `--use-yarn`, `--use-bun` | Package manager. Without it: the one that started the CLI, then Bun if it is installed, then npm. |
 
-If the project needs Bun and it is not on the `PATH`, `init` stops before writing anything. Pass `--adapter node --use-npm`, or `--no-install` to only write the files. When the install fails the files stay in place, the command to retry is printed and the exit code is 1. An existing `.gitignore` is kept and only receives the missing entries.
+If the project needs Bun and it is not on the `PATH`, `init` stops before writing anything. Pass `--runtime node --use-npm`, or `--no-install` to only write the files. When the install fails the files stay in place, the command to retry is printed and the exit code is 1. An existing `.gitignore` is kept and only receives the missing entries.
 
 Manage an existing project:
 
@@ -97,7 +97,7 @@ Projects created by `init` do not commit `src/routes.gen.ts`: it is in `.gitigno
 
 `add` installs every package with the version range of the CLI that runs it, never the bare name, so a beta project does not receive 2.x plugins. A failed install exits with 1. It creates `.env` with random secrets when `.gitignore` lists it, and otherwise tells you to.
 
-`add` never rewrites your `src/index.ts`. It takes the adapter from the `start` script (`node` or `bun`). Without one of them it uses Node when the project depends on `express` or `fastify`, otherwise Bun. A project with either dependency also gets a warning with a link to the [migration guide](../../docs/migration/2.x-to-3.0.md), because 3.0 has no adapter for them. `add` prints the import and `.use(...)` lines to paste and writes a full reference entry for all plugins: `src/index.ts` if the project has none, otherwise `src/index.ts.example` to diff against. The packages it installs include everything the generated files import: `@asterflow/adapter` for the reference entry, `@asterflow/router` for the examples and the route manifest of `fs`, and `zod` for the examples that use it. When you add `rate-limit` or `csrf`, examples you already have are re-rendered for the new plugin and written as `<file>.example` copies (for example `.rateLimit(...)` added; `openapi` needs no copies since it documents every route by itself), so you can merge them by hand.
+`add` never rewrites your `src/index.ts`. It takes the runtime from the `start` script (`node` or `bun`). Without one of them it uses Node when the project depends on `express` or `fastify`, otherwise Bun. A project with either dependency also gets a warning with a link to the [migration guide](../../docs/migration/2.x-to-3.0.md), because 3.0 has no adapter for them. `add` prints the import and `.use(...)` lines to paste and writes a full reference entry for all plugins: `src/index.ts` if the project has none, otherwise `src/index.ts.example` to diff against. The packages it installs include everything the generated files import: `@asterflow/router` for the examples and the route manifest of `fs`, and `zod` for the examples that use it. When you add `rate-limit` or `csrf`, examples you already have are re-rendered for the new plugin and written as `<file>.example` copies (for example `.rateLimit(...)` added; `openapi` needs no copies since it documents every route by itself), so you can merge them by hand.
 
 `add fs` also does what `init` does for the route manifest: it adds `@asterflow/cli` to the devDependencies, the `predev` and `prebuild` scripts, and the generated files to `.gitignore`. The printed lines include `import './routes.gen'`, which registers the routes. A `predev` or `prebuild` script you already have is kept, and the command to add to it is printed.
 

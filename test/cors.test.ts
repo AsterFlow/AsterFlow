@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test'
 import type { ServerResponse } from 'node:http'
 import { z } from 'zod'
-import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
+import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../core/src/index'
 import { Plugin, type AnyPlugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
@@ -10,9 +9,10 @@ import { Method, mount, type AnyRouter } from '../packages/router/src/index'
 import { CorsRuntime } from '../plugins/cors/src/controllers/CorsRuntime'
 import * as cors from '../plugins/cors/src/index'
 import defaultExport, { CorsPolicy, corsPlugin, type CorsOptions } from '../plugins/cors/src/index'
+import { offline, standalone } from './helpers/runtime'
 
 // Bun: the tests' `raw` is a web `Request`, exactly the Bun runtime's raw type.
-const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
+const adapter = standalone('bun')
 
 let warn: Mock<Logger['warn']>
 let error: Mock<Logger['error']>
@@ -55,7 +55,7 @@ interface AppSetup {
   extra?: AnyRouter[]
 }
 function makeApp(options?: Partial<CorsOptions>, { before = [], after = [], extra = [] }: AppSetup = {}): App {
-  const app: App = new AsterFlow({ driver })
+  const app: App = offline(new AsterFlow(), 'bun')
   for (const plugin of before) app.use(plugin)
   app.use(corsPlugin, options)
   for (const plugin of after) app.use(plugin)
@@ -70,8 +70,8 @@ const listen = async (app: App) => {
 
 interface Init { method?: string, headers?: Record<string, string>, body?: string }
 
-/** App driver (per-app copy of the Bun `driver` above, with the mixins). */
-const driverOf = (app: App) => app.driver as Adapter<Runtime.Bun>
+/** App adapter (per-app copy of the Bun `adapter` above, with the mixins). */
+const adapterOf = (app: App) => app.adapter as Adapter
 
 /** Request built with the app's effective class (with mixins). */
 function makeRequest(app: App, path: string, init: Init = {}) {
@@ -86,7 +86,7 @@ function makeRequest(app: App, path: string, init: Init = {}) {
 }
 
 async function call(app: App, path: string, init: Init = {}) {
-  const response = await driverOf(app).dispatch(makeRequest(app, path, init), (r) => r)
+  const response = await adapterOf(app).dispatch(makeRequest(app, path, init), (r) => r)
   if (!response) throw new Error('dispatch resolved undefined')
   return { response, status: Number(response.getStatus()), header: response.context.header, web: response.toResponse() }
 }
@@ -99,7 +99,7 @@ async function callNode(app: App, path: string, init: Init = {}) {
     writeHead: (status: number, headers: Record<string, unknown>) => { heads.push({ status, headers }) },
     end: (body: unknown) => { bodies.push(body) }
   }
-  await driverOf(app).dispatch(makeRequest(app, path, init), (r) => r.toServerResponse(output as unknown as ServerResponse))
+  await adapterOf(app).dispatch(makeRequest(app, path, init), (r) => r.toServerResponse(output as unknown as ServerResponse))
   return { head: heads[0]!, body: bodies[0], writes: heads.length }
 }
 
@@ -145,14 +145,14 @@ describe('cors plugin: exports and registration', () => {
     expect(warn.mock.calls[0]?.[0]).toContain('not anchored')
   })
 
-  test('an app without the plugin, sharing the driver, is untouched', async () => {
+  test('an app without the plugin, sharing the adapter, is untouched', async () => {
     await listen(makeApp())
-    const plain = await listen(new AsterFlow({ driver }).controller(routes()[0]!) as App)
+    const plain = await listen(offline(new AsterFlow(), 'bun').controller(routes()[0]!) as App)
     const { header } = await call(plain, '/hello', { headers: ORIGIN })
     expect(header['Access-Control-Allow-Origin']).toBeUndefined()
     expect(header.Vary).toBeUndefined()
-    expect(driver.classes.get(AsterResponse)).toBe(AsterResponse)
-    expect(Object.getPrototypeOf(driver)).toBe(Adapter.prototype)
+    expect(adapter.classes.get(AsterResponse)).toBe(AsterResponse)
+    expect(Object.getPrototypeOf(adapter)).toBe(Adapter.prototype)
   })
 
   test('dispatch before listen(): the hook is inert', async () => {

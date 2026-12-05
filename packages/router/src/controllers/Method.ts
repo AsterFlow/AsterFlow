@@ -1,7 +1,7 @@
 // Route builder: `new Method({ path }).type(Method.POST).use(...).schema(...).handler(...)`.
 // The state lives under a symbol (invisible to autocomplete); core and plugins read it
 // through `inspect(route)`. `Props` travels in a phantom symbol key.
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from '@asterflow/request'
 import { BodyReadError, type AsterRequest } from '@asterflow/request'
 import { HttpErrorBody } from '@asterflow/response'
 import {

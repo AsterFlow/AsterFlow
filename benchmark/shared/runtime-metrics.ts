@@ -5,7 +5,7 @@
  * Bun does not emit them, so on Bun GC is reported as unsupported and the JSC heap
  * statistics (`bun:jsc` `heapStats()`) are attached instead.
  */
-import { monitorEventLoopDelay, PerformanceObserver, type IntervalHistogram } from 'node:perf_hooks'
+import { monitorEventLoopDelay, PerformanceObserver } from 'node:perf_hooks'
 
 /** Nanoseconds per millisecond (histograms report nanoseconds). */
 const NS_PER_MS = 1e6
@@ -37,7 +37,7 @@ export interface RuntimeSnapshot {
  * Samples GC and event loop delay from `start()` until `reset()`/`stop()`.
  */
 export class RuntimeMonitor {
-  readonly #loop: IntervalHistogram = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS })
+  readonly #loop: ReturnType<typeof monitorEventLoopDelay> = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS })
   #observer: PerformanceObserver | undefined
   #gcCount = 0
   #gcPause = 0

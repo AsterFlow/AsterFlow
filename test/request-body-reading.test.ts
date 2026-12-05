@@ -3,11 +3,13 @@ import { IncomingMessage } from 'node:http'
 import { connect, Socket } from 'node:net'
 import { z } from 'zod'
 import { BodyAbortedError, BodyReadError, BodyTimeoutError, BodyTooLargeError, InvalidBodyError } from '../packages/request/src/controllers/BodyReadError'
-import { createBunRequest, createNodeRequest, DEFAULT_MAX_BODY_BYTES } from '../packages/request/src/index'
+import { DEFAULT_MAX_BODY_BYTES } from '../packages/request/src/index'
 import { BodyParser } from '../packages/request/src/utils/BodyParser'
 import { requestTarget } from '../packages/request/src/utils/requestTarget'
 import { Method, extend } from '../packages/router/src/index'
 import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 const until = async (done: () => boolean) => {

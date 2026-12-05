@@ -10,7 +10,7 @@
 
 </div>
 
-> The core framework - ties together adapters, routing, plugins and responses into one typed `AsterFlow` app.
+> The core framework - ties together routing, plugins, responses and the Bun/Node.js runtime into one typed `AsterFlow` app.
 
 ## 📦 Installation
 
@@ -18,17 +18,17 @@
 bun add asterflow@next @asterflow/router@next zod
 ```
 
-`@asterflow/router` has `Method`, `Router` and `Middleware`. Add `@asterflow/adapter@next` to pick another runtime and `@asterflow/response@next` to create responses outside a handler.
+`@asterflow/router` has `Method`, `Router` and `Middleware`. Add `@asterflow/response@next` to create responses outside a handler. The runtime needs no package: the app runs on Bun under Bun and on Node.js otherwise.
 
 ### ✨ Features
 
-- **`new AsterFlow(options)`** - creates an app around a `driver` (an `@asterflow/adapter` instance, defaults to `adapters.node`)
+- **`new AsterFlow(options)`** - creates an app served by the runtime of the process (`Bun.serve` under Bun, `node:http` under Node.js); `app.runtime` says which
 - **`.controller(route)`** - registers a `Method`, or the routes of a `Router` (a group: `group.path('/sub').handler(...)`; one without routes throws)
 - **`.group({ basePath, controllers })`** - registers a group of controllers under a shared path prefix
 - **Route `use` middlewares** - run before the schema, and any of them can return (or throw) a response to stop the request. They receive the body, so it is read first (up to `maxBodyBytes`); to refuse a request before its body is read, use an `onRequest` hook
 - **Schema validation** - with any Standard Schema (zod 3.25+ or 4, valibot, arktype...), the handler receives the parsed value as `schema`; an invalid body answers 422 `VALIDATION_FAILED` with the list of issues. zod is an optional peer: install the library you use
 - **Plugin system** - `.use(plugin, config)` registers an `@asterflow/plugin` instance, applies its instance extensions, and wires up its `beforeInitialize`/`afterInitialize`/`onRequest`/`onResponse`/`onSend`/`onFinal`/`beforeClose`/`onClose` hooks
-- **Graceful shutdown** - `app.close({ force? })` runs the plugins' `beforeClose`, stops the server (`driver.close()`) and runs `onClose`. Concurrent calls share one promise; once it settles, a new `close()` runs again, so listen → close → listen → close works and a failed close can be retried. A hook that throws does not stop the others: the server stops, `onClose` runs and `close()` then rejects with the error (an `AggregateError` for several). A `close()` issued while `listen()` is still starting waits for it and then stops that server. Calling `listen()` again while the app is listening throws
+- **Graceful shutdown** - `app.close({ force? })` runs the plugins' `beforeClose`, stops the server and runs `onClose`. Concurrent calls share one promise; once it settles, a new `close()` runs again, so listen → close → listen → close works and a failed close can be retried. A hook that throws does not stop the others: the server stops, `onClose` runs and `close()` then rejects with the error (an `AggregateError` for several). A `close()` issued while `listen()` is still starting waits for it and then stops that server. Calling `listen()` again while the app is listening throws
 - **Streaming request bodies** - the core reads `request.getBody()` before middlewares and the handler, which buffers the body. Streaming consumers (proxies, uploads) either claim `request.getBodyStream()` in an `onRequest` hook, or mark the route with `extend(route, { rawBody: true })` (from `@asterflow/router`): the core then skips the body read and the schema, and the handler reads the live stream
 - **Merged plugin context** - every plugin's context is resolved once, when `.listen()` is called, and handed to every handler as `context.plugins` (not recomputed per request)
 - **Trie-based route matching** - `app.routes` stores and matches the routes with `reminist`, keyed by HTTP method
@@ -57,7 +57,7 @@ const auth = new Middleware({
   }
 })
 
-const app = new AsterFlow() // defaults to the Node adapter
+const app = new AsterFlow() // Bun under Bun, Node.js otherwise
 
 app.controller(
   new Method({ path: '/users' })
@@ -95,7 +95,7 @@ const app = new AsterFlow()
 await app.listen({ port: 3000 })
 ```
 
-Stop the server with `app.close()`; `app.driver.server` exposes the native server while it runs:
+Stop the server with `app.close()`; `app.server` exposes the native server while it runs:
 
 ```ts
 await app.listen({ port: 3000 })
@@ -119,7 +119,7 @@ function assertOwner(owner: string, user: string) {
 
 ## Request bodies
 
-Every adapter parses the body by its `Content-Type`, with the same result: JSON (`application/json`, `+json`), urlencoded forms, or text.
+Every runtime parses the body by its `Content-Type`, with the same result: JSON (`application/json`, `+json`), urlencoded forms, or text.
 
 | Body | Answer |
 | --- | --- |
@@ -201,7 +201,6 @@ app.controller(new Method({ path: '/users' }).type('post').schema(schema).handle
 
 ## 🔗 Related Packages
 
-- [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter) - supplies the `driver` (Bun, Node) that `.listen()` delegates to
 - [@asterflow/router](https://www.npmjs.com/package/@asterflow/router) - `Method`/`Router`/`Middleware` classes registered by `.controller()` and `.group()`
 - [@asterflow/plugin](https://www.npmjs.com/package/@asterflow/plugin) - plugin instances and types consumed by `.use()`
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response) - `AsterResponse` is what every request handler works with and returns

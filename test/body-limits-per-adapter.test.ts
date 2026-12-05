@@ -4,15 +4,15 @@ import { Socket, type AddressInfo } from 'net'
 import { PassThrough } from 'stream'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
+import type { Adapter } from '../core/src/index'
 import { BodyTooLargeError } from '../packages/request/src/controllers/BodyReadError'
-import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
+import { IncomingBody } from '../core/src/runtime/IncomingBody'
 import { BodyParser } from '../packages/request/src/utils/BodyParser'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Method, inspect, extend, Router } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { on, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   protected override createChild(): this {
@@ -24,7 +24,7 @@ class MemoryLogger extends Logger {
   }
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { graceMs?: number }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { graceMs?: number }): Promise<void>, adapter: Adapter }
 
 const apps: App[] = []
 afterEach(async () => {
@@ -32,19 +32,19 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
 })
 
-const httpUrl = (app: App) => `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+const httpUrl = (app: App) => `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 
-function makeApp(driver: AnyAdapter, maxBodyBytes?: number) {
-  return new AsterFlow({ driver, logger: new MemoryLogger(), maxBodyBytes })
+function makeApp(runtime: RuntimeName, maxBodyBytes?: number) {
+  return on(new AsterFlow({ logger: new MemoryLogger(), maxBodyBytes }), runtime)
 }
 
 async function listen(app: unknown, runtime: 'node' | 'bun'): Promise<string> {
   const target = app as App
   apps.push(target)
-  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
+  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
-    return (target.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (target.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
   return httpUrl(target)
 }
@@ -82,9 +82,9 @@ const schemaRoute = () => new Method({ path: '/echo', type: ['post'] })
   .schema(z.object({ a: z.string() }))
   .handler(({ response, schema }) => response.success(schema))
 
-describe('HEAD Content-Length on every adapter', () => {
+describe('HEAD Content-Length on Bun and Node', () => {
   test('node: HEAD has the GET length and no body', async () => {
-    const app = makeApp(adapters.node).controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
+    const app = makeApp('node').controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
     const url = await listen(app, 'node')
     const head = await raw(`${url}/item`, { method: 'HEAD' })
     expect(head.status).toBe(200)
@@ -93,7 +93,7 @@ describe('HEAD Content-Length on every adapter', () => {
   })
 
   test('bun: HEAD has the GET length and no body', async () => {
-    const app = makeApp(adapters.bun).controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
+    const app = makeApp('bun').controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
     const url = await listen(app, 'bun')
     const get = await fetch(`${url}/item`)
     const length = (await get.arrayBuffer()).byteLength
@@ -133,7 +133,7 @@ describe('HEAD Content-Length on every adapter', () => {
 
 describe('maxBodyBytes on Node getBody()', () => {
   test('413 for declared and chunked, ok at the limit', async () => {
-    const app = makeApp(adapters.node, 16).controller(schemaRoute())
+    const app = makeApp('node', 16).controller(schemaRoute())
     const url = await listen(app, 'node')
     const json = { 'content-type': 'application/json' }
     const ok = await raw(`${url}/echo`, { method: 'POST', headers: json, chunks: ['{"a":"1234567"}'] })
@@ -212,7 +212,7 @@ describe('Bun getBody() with maxBodyBytes', () => {
         return response.status(413).send(BodyTooLargeError.is(err) ? 'too large' : 'other')
       }
     })
-    const url = await listen(makeApp(adapters.bun, 8).controller(route), 'bun')
+    const url = await listen(makeApp('bun', 8).controller(route), 'bun')
     const post = (chunks: string[]) => fetch(`${url}/raw`, {
       method: 'POST',
       body: new ReadableStream({ start(controller) { for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk)); controller.close() } }),
@@ -227,7 +227,7 @@ describe('Bun getBody() with maxBodyBytes', () => {
 
 describe('Node body reading', () => {
   test('a large chunked upload over the limit gets a 413, not a reset', async () => {
-    const url = await listen(makeApp(adapters.node, 1024).controller(schemaRoute()), 'node')
+    const url = await listen(makeApp('node', 1024).controller(schemaRoute()), 'node')
     const big = Buffer.alloc(100 * 1024, 'a')
     const res = await raw(`${url}/echo`, { method: 'POST', headers: { 'content-type': 'application/json' }, chunks: [big, big, big] })
     expect(res.status).toBe(413)

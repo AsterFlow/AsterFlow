@@ -1,5 +1,4 @@
 import { AsterFlow } from 'asterflow'
-import { Adapter, Runtime } from '@asterflow/adapter'
 import { Method, type PluginContexts } from '@asterflow/router'
 import { AsterResponse } from '@asterflow/response'
 import {
@@ -68,7 +67,7 @@ describe('cookie classes', () => {
     expect(CookieError).type.not.toBeConstructableWith('x', 'NOPE')
     expect(DEFAULT_COOKIE_CONFIG).type.toBe<CookieConfig>()
     expect(CookieState.of({})).type.toBe<ResolvedCookieState | undefined>()
-    const host = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const host = new AsterFlow()
     expect(CookieState.for(host)).type.toBe<ResolvedCookieState | undefined>()
     expect(CookieState.for).type.not.toBeCallableWith({})
     expect(CookieState.signer({})).type.toBe<CookieSigner>()

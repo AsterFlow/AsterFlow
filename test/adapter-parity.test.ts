@@ -5,7 +5,7 @@ import { NodeProbe } from './helpers/node-probe'
 
 const JSON_TYPE = 'application/json'
 
-/** The contract: the same request gets the same answer on every adapter. */
+/** The contract: the same request gets the same answer on Bun and Node. */
 const EXPECTED: Record<string, Partial<MatrixRow>> = {
   json: { status: 200, body: { type: 'object', value: { a: 1 } } },
   jsonSuffix: { status: 200, body: { type: 'object', value: { a: 1 } } },
@@ -48,6 +48,10 @@ describe.skipIf(NodeProbe.skip)('on real Node', () => {
   beforeAll(async () => {
     result = await NodeProbe.run(NodeProbe.node!, NodeProbe.bundle('test/fixtures/node-probes/adapter-lifecycle.ts'))
   }, 60_000)
+
+  test('a plain app picks Node.js by itself', () => {
+    expect(result.runtime).toBe('node')
+  })
 
   test('the same request gets the same answer', () => {
     expect(result.matrix).toMatchObject(EXPECTED)

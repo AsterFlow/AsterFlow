@@ -36,7 +36,7 @@ With `--filter` only the timestamped file is written: a partial run never replac
 
 The pipeline and plugin suites check the status of every request once before timing it, and a benchmark that throws makes the run exit with code 1 without writing a result.
 
-The Node run drives the Bun request wrapper (`createBunRequest` over the standard `Request`), so its numbers compare builds on Node; they do not predict the Node adapter. Use the HTTP suite for that.
+The Node run drives the Bun request wrapper (`request()` of `core/src/runtime/bun.ts` over the standard `Request`), so its numbers compare builds on Node; they do not predict the Node.js runtime. Use the HTTP suite for that.
 
 ## HTTP benchmarks
 

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
 import { MemoryStore, SessionStoreCheck, sessionPlugin, type SessionConfig, type SessionRecord, type SessionSetOptions, type SessionStore } from '../plugins/session/src/index'
+import { offline } from './helpers/runtime'
 
 const SECRET = 'a-session-secret-with-at-least-32-bytes!'
 
@@ -52,7 +52,7 @@ afterAll(() => {
 })
 
 async function start(config: Partial<SessionConfig>, routes: Record<string, Handler>) {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app = offline(new AsterFlow())
     .use(sessionPlugin, { secrets: SECRET, store: new MemoryStore({ cleanupInterval: 0 }), ...config })
   for (const [path, handler] of Object.entries(routes)) app.controller(new Method({ path }).handler(handler))
   await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
@@ -63,7 +63,7 @@ async function start(config: Partial<SessionConfig>, routes: Record<string, Hand
       getMethod: () => 'GET',
       getTarget: () => path
     })
-    const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
+    const response = await app.adapter.dispatch(request as never, (value) => value) as AsterResponse
     const lines = response.serialize().headers.getSetCookie()
     return { status: response.getStatus(), body: response.body as unknown as Record<string, unknown>, lines, cookie: lines[0]?.split(';')[0] }
   }

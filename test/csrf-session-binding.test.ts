@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, type MethodHandler, type OptionsProps } from '../packages/router/src/index'
 import { csrfPlugin, type CsrfConfig } from '../plugins/csrf/src/index'
 import { MemoryStore, sessionPlugin, type SessionConfig } from '../plugins/session/src/index'
+import { offline } from './helpers/runtime'
 
 const ORIGIN = 'https://app.test'
 const SESSION_SECRET = 'a-session-secret-with-at-least-32-bytes!'
@@ -43,7 +43,7 @@ const routes: Record<string, Handler> = {
 }
 
 async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> = {}) {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app = offline(new AsterFlow())
     .use(sessionPlugin, { secrets: SESSION_SECRET, store: new MemoryStore({ cleanupInterval: 0 }), cookie: { secure: true }, ...session })
     .use(csrfPlugin, { selfOrigin: ORIGIN, secrets: CSRF_SECRET, ...csrf })
   for (const [path, handler] of Object.entries(routes)) app.controller(new Method({ path }).handler(handler))
@@ -61,7 +61,7 @@ async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> 
         getMethod: () => method,
         getTarget: () => path
       })
-      const response = await app.driver.dispatch(request as never, (value) => value) as AsterResponse
+      const response = await app.adapter.dispatch(request as never, (value) => value) as AsterResponse
       for (const line of response.serialize().headers.getSetCookie()) {
         const [pair] = line.split(';')
         const at = pair!.indexOf('=')
@@ -152,7 +152,7 @@ describe('double-submit mode with @asterflow/session', () => {
 
   test('csrfRotate({ sessionId }) serves a resolver that reads the incoming request', async () => {
     let current = 'old'
-    const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const app = offline(new AsterFlow())
       .use(csrfPlugin, { selfOrigin: ORIGIN, secrets: CSRF_SECRET, sessionId: async () => current })
       .controller(new Method({ path: '/login' }).handler(async ({ request, response }) => {
         const token = await request.csrfRotate({ sessionId: 'new' })
@@ -162,7 +162,7 @@ describe('double-submit mode with @asterflow/session', () => {
     await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
     const send = async (method: string, path: string, headers: Record<string, string>) => {
       const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({ host: 'app.test', origin: ORIGIN, ...headers }), getMethod: () => method, getTarget: () => path })
-      return await app.driver.dispatch(request as never, (value) => value) as AsterResponse
+      return await app.adapter.dispatch(request as never, (value) => value) as AsterResponse
     }
     const login = await send('GET', '/login', {})
     const { token, again } = login.body as unknown as { token: string, again: string }

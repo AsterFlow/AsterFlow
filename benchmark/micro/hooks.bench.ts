@@ -5,8 +5,8 @@
 import { bench, group } from 'mitata'
 import { AsterFlow } from '../../core/src/index.ts'
 import { ClassRegistry, HookRunner, Mixin, Plugin, type AnyPlugin } from '../../packages/plugin/src/index.ts'
-import { createBunRequest } from '../../packages/request/src/index.ts'
 import { AsterResponse, HttpErrorBody, isAsterResponse } from '../../packages/response/src/index.ts'
+import { request as createBunRequest } from '../../core/src/runtime/bun.ts'
 
 const app = new AsterFlow()
 const COUNTS = [0, 1, 5, 20] as const

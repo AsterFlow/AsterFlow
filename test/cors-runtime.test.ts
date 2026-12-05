@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
-import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import type { AnyAdapter, Runtime } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type Adapter } from '../core/src/index'
 import { Method } from '../packages/router/src/index'
 import { corsPlugin } from '../plugins/cors/src/index'
+import { on, type RuntimeName } from './helpers/runtime'
 
 // Real servers (port 0) on each runtime: the final `onSend` covers the native send path
 // of Node and Bun, not only a simulated transport.
@@ -24,12 +22,12 @@ afterEach(async () => {
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
-  driver: Adapter<Runtime.Node>
+  adapter: Adapter
 }
 
 interface Target {
   name: string
-  driver: AnyAdapter
+  runtime: RuntimeName
   listen(app: LooseApp): Promise<string>
 }
 
@@ -38,24 +36,24 @@ const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as
 const targets: Target[] = [
   {
     name: 'node',
-    driver: adapters.node,
+    runtime: 'node',
     async listen(app) {
-      await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
+      await app.listen({ port: 0, hostname: '127.0.0.1' })
+      return httpUrl(app.adapter.server as HttpServer)
     }
   },
   {
     name: 'bun',
-    driver: adapters.bun,
+    runtime: 'bun',
     async listen(app) {
       await app.listen({ port: 0, hostname: '127.0.0.1' })
-      return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+      return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
     }
   }
 ]
 
 async function start(target: Target): Promise<string> {
-  const app = new AsterFlow({ driver: target.driver as Adapter<Runtime.Node>, logger: new QuietLogger() })
+  const app = on(new AsterFlow({ logger: new QuietLogger() }), target.runtime)
     .use(corsPlugin, { origin: 'https://a.test', credentials: true, maxAge: 60 })
     .controller(new Method({ path: '/hello' }).handler(({ response }) => response.setHeader('Vary', 'Accept').success({ ok: true })))
   const loose = app as unknown as LooseApp

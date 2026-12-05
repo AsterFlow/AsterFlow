@@ -3,16 +3,14 @@ import { request as httpRequest, type Server as HttpServer } from 'http'
 import type { AddressInfo } from 'net'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
+import type { Adapter } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import { Method } from '../packages/router/src/index'
-import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
 import { BodyTooLargeError } from '../packages/request/src/controllers/BodyReadError'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { AsterResponse } from '../packages/response/src/controllers/Response'
 import type { IncomingMessage } from 'http'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override createChild(): this {
@@ -21,7 +19,7 @@ class QuietLogger extends Logger {
   protected override write(): void {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close()
@@ -30,8 +28,8 @@ afterEach(async () => {
 async function listen(app: unknown): Promise<string> {
   const target = app as App
   apps.push(target)
-  await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
+  await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
+  return `http://127.0.0.1:${((target.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 /** Chunked POST; resolves with the status as soon as the response arrives (EPIPE after that is expected). */
@@ -71,7 +69,7 @@ describe('413 with an error path slower than the drain timeout', () => {
       await tick((done) => setTimeout(done, 0))
       await tick((done) => setTimeout(done, 0))
     })
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger(), maxBodyBytes: 1024, body: { drainTimeoutMs: 0 } })
+    const app = on(new AsterFlow({ logger: new QuietLogger(), maxBodyBytes: 1024, body: { drainTimeoutMs: 0 } }), 'node')
       .use(slow)
       .controller(new Method({ path: '/echo', type: ['post'] }).schema(z.object({ a: z.string() })).handler(({ response, schema }) => response.success(schema)))
     const url = await listen(app)
@@ -106,31 +104,5 @@ describe('BodyLimit callbacks', () => {
     await limited.cancel('stop').catch(() => undefined)
     expect(source.cancelled()).toBe('stop')
     expect(BodyTooLargeError.is(new BodyTooLargeError(1))).toBe(true)
-  })
-})
-
-describe('AdapterErrors fallbacks', () => {
-  test('toResponse, missingHandler, toError and bare', async () => {
-    const thrown = new AsterResponse().status(418)
-    expect(AdapterErrors.toResponse(thrown)).toBe(thrown)
-    const original = console.error
-    const logged: unknown[] = []
-    console.error = (...args: unknown[]) => { logged.push(args) }
-    try {
-      expect(AdapterErrors.toResponse(new Error('x')).getStatus()).toBe(500)
-    } finally {
-      console.error = original
-    }
-    expect(logged).toHaveLength(1)
-    const errors: unknown[] = []
-    AdapterErrors.toResponse('s', { error: (...args: unknown[]) => { errors.push(args) } } as never)
-    expect(errors).toHaveLength(1)
-    expect(AdapterErrors.missingHandler().getStatus()).toBe(500)
-    expect(AdapterErrors.toError('boom')).toMatchObject({ message: 'boom', cause: 'boom' })
-    const err = new Error('e')
-    expect(AdapterErrors.toError(err)).toBe(err)
-    const bare = AdapterErrors.bare()
-    expect(bare.status).toBe(500)
-    expect(await bare.text()).toBe('')
   })
 })

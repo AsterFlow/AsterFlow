@@ -17,6 +17,20 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 - `@asterflow/router` and `asterflow` need Node 20.19+ or 22.12+ (`engines.node` is `^20.19.0 || >=22.12.0`): TypeBox is loaded with `require()` of an ES module.
 - `MiddlewareRunner.run(route, args)` is `Middleware.run(route, args)`. `RouteInspector.isMethod(value)` was removed: use `value instanceof MethodClass`, which also recognizes the routes of another copy of the package.
 - `RouteInspector` and `SchemaValidator` are plain functions of `@asterflow/router`: `inspect(route)`, `extend(route, data)`, `augment(name, method)` (was `addMethod`), `mount(route, path)`, `validate(schema, value)` and `vendor(schema)` (was `kind`).
+- The app picks the runtime by itself: `Bun.serve` under Bun, `node:http` under Node.js. The `driver` option, `adapters.node`, `adapters.bun` and the package `@asterflow/adapter` were removed; the runtime code is part of `asterflow`. Run `bun remove @asterflow/adapter`.
+- `app.driver` is `app.adapter`. `app.runtime` says which runtime serves the app and `app.server` is the native server after `listen()`; `app.is(Runtime.Bun)` narrows both. `@types/bun` is a dependency of `@asterflow/core`, so `app.server` is always the real `Bun.Server` type.
+- `listen()` without `port` uses `3000` on Node.js too (it picked a free port).
+- `listen()` takes `{ port, hostname }` on both runtimes and returns a promise: the callback, `host` and the other options of `Bun.serve` were removed.
+- `createBunRequest` and `createNodeRequest` were removed from `@asterflow/request`.
+- The Bun websocket handler of `adapter.upgrades` is set with `set(handler)`, cleared with `set(undefined)` and read with `socket`, before `listen()`: calling `set()` while the server runs throws, the server is no longer reloaded. `setBunWebSocket`, `replaceBunWebSocket`, `clearBunWebSocket` and `bunWebSocket` were removed.
+- `AsterFlowOptions` and `ServerHandle` have no type parameter, and the definition of `AsterFlow<{ ... }>` has no `drive`.
+- `checkBodySetting` is no longer exported by `@asterflow/request`: it was only for the runtime code of `asterflow`.
+- `@asterflow/cli`: `init --adapter <id>` is `init --runtime <id>`. The old flag is refused.
+
+### Fixed
+
+- On Bun, an upgrade handler that returns `true` without the socket handlers of `upgrades.set()` no longer lets the request reach the routes after the upgrade. Without them the handlers do not run and the request is routed normally.
+- On Bun, an upgrade handler that returns `true` without a successful `server.upgrade()` gets the AsterFlow 500 (logged, through `onSend`/`onFinal`) instead of an empty error from Bun.
 
 ## 3.0.0-beta.2
 
@@ -93,7 +107,7 @@ Published with the npm tag `next`.
 
 - Every error is `{ error, code, message, details? }`. Validation issues are in `details.issues` and the 404 code is `ROUTE_NOT_FOUND`.
 - A handler that throws answers 500 instead of 400, and the reason is hidden in production.
-- Bodies are limited to 1 MiB (`maxBodyBytes`), parsed by `Content-Type` on every adapter, and malformed ones answer `400 INVALID_BODY`.
+- Bodies are limited to 1 MiB (`maxBodyBytes`), parsed by `Content-Type` on Bun and Node, and malformed ones answer `400 INVALID_BODY`.
 - A handler that returns nothing sends an empty body. Null-body statuses send no body and no default `Content-Type`.
 - `response.setCookie` throws for invalid names, values and attributes.
 

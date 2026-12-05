@@ -93,7 +93,7 @@ describe('interactive init', () => {
     expect(offered).toEqual(expect.arrayContaining(['login', 'me', 'cookie-set', 'admin', 'ws-echo']))
 
     const entry = await readFile(join(target, 'src/index.ts'), 'utf-8')
-    expect(entry).toContain('adapters.node')
+    expect(entry).toContain('new AsterFlow()')
     expect(entry).toContain('  .controller(hello)\n  .controller(admin)\n  .controller(wsEcho)\n')
     expect(entry).not.toContain('login')
     expect(existsSync(join(target, 'src/examples/wsEcho.ts'))).toBe(true)
@@ -106,13 +106,13 @@ describe('interactive init', () => {
     offline()
     await fakeInstaller(1)
     await runInit({ directory: join(root, 'explained'), name: 'explained' })
-    expect(notes.join('\n')).toContain('--adapter <id>   bun')
+    expect(notes.join('\n')).toContain('--runtime <id>   bun')
     expect(notes.join('\n')).toContain('--routes <ids>   hello,upload')
     expect(notes.join('\n')).toContain('--no-git')
 
     notes.length = 0
-    await runInit({ directory: join(root, 'explained-none'), name: 'explained-none', adapter: 'bun', plugins: 'helmet', routes: 'none', install: false, git: false })
-    expect(notes.join('\n')).not.toContain('--adapter <id>')
+    await runInit({ directory: join(root, 'explained-none'), name: 'explained-none', runtime: 'bun', plugins: 'helmet', routes: 'none', install: false, git: false })
+    expect(notes.join('\n')).not.toContain('--runtime <id>')
   })
 
   test('cancelling at any prompt stops without scaffolding', async () => {

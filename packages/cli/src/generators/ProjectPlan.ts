@@ -4,14 +4,14 @@ import { pluginCatalog, type PluginCatalog } from '../registry/catalog/PluginCat
 import type { PluginSpec } from '../registry/catalog/PluginSpec'
 import type { AutoAddedPlugin, EnvVarSpec, GeneratedFile } from '../types/catalog'
 import type { ProjectPlanOptions } from '../types/generators'
-import type { AdapterDefinition } from '../types/registry'
+import type { RuntimeDefinition } from '../types/registry'
 
 /** Everything the generators need, computed once. */
 export class ProjectPlan {
   /** Versions of the external dependencies the examples import (same as the init package.json). */
   static readonly EXTERNAL_VERSIONS: Readonly<Record<string, string>> = { zod: '^3.25.67' }
 
-  readonly adapter: AdapterDefinition
+  readonly runtime: RuntimeDefinition
   /** New plugins of this run, in `.use(...)` order. */
   readonly plugins: PluginSpec[]
   readonly added: AutoAddedPlugin[]
@@ -22,7 +22,7 @@ export class ProjectPlan {
 
   constructor(options: ProjectPlanOptions) {
     this.catalog = options.catalog ?? pluginCatalog
-    this.adapter = options.adapter
+    this.runtime = options.runtime
     const addMode = options.existingPluginIds !== undefined
     const existing = options.existingPluginIds ?? []
     const resolution = this.catalog.resolve(options.pluginIds)
@@ -48,11 +48,9 @@ export class ProjectPlan {
 
   /** npm packages that the new files import besides the plugins, sorted. */
   get extraDependencies(): string[] {
-    if (this.plugins.length === 0 && this.examples.length === 0) return []
     // The route manifest of fs imports the router even without examples.
     const usesRouter = this.examples.length > 0 || this.plugins.some((spec) => spec.id === 'fs')
     return [...new Set([
-      '@asterflow/adapter',
       ...usesRouter ? ['@asterflow/router'] : [],
       ...this.examples.flatMap((example) => example.dependencies)
     ])].sort()

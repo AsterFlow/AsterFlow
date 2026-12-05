@@ -9,9 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AsterFlow, Logger, type AnyAsterflow } from '../../core/src/index.ts'
-import { Adapter, Runtime } from '../../packages/adapter/src/index.ts'
 import type { AnyPlugin } from '../../packages/plugin/src/index.ts'
-import { createBunRequest, Request as AsterRequest } from '../../packages/request/src/index.ts'
+import { Request as AsterRequest } from '../../packages/request/src/index.ts'
 import { Method } from '../../packages/router/src/index.ts'
 import { authPlugin, BearerStrategy } from '../../plugins/auth/src/index.ts'
 import { compressionPlugin } from '../../plugins/compression/src/index.ts'
@@ -29,6 +28,7 @@ import { sessionPlugin } from '../../plugins/session/src/index.ts'
 import { staticPlugin } from '../../plugins/static/src/index.ts'
 import { websocketPlugin } from '../../plugins/websocket/src/index.ts'
 import { expectStatus } from '../shared/expect-status.ts'
+import { request as createBunRequest } from '../../core/src/runtime/bun.ts'
 
 /** Logger that writes nothing, so warnings do not pollute the timings. */
 class SilentLogger extends Logger {
@@ -69,7 +69,9 @@ const SETUPS: readonly Setup[] = [
  * @returns The app (not started).
  */
 function createApp(plugins: Setup[1]): AnyAsterflow {
-  const app: AnyAsterflow = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }), logger: new SilentLogger() })
+  const app: AnyAsterflow = new AsterFlow({ logger: new SilentLogger() })
+  // Measures `listen()` without opening a server.
+  Object.assign(app.adapter, { listen: async () => {} })
   for (const [plugin, config] of plugins) app.use(plugin, config)
   app.controller(new Method({ path: '/ping' }).handler(({ response }) => response.success({ pong: true })))
   return app
@@ -92,9 +94,8 @@ const HEADERS = { origin: 'https://a.test', 'accept-encoding': 'gzip, br', cooki
 const started = await Promise.all(SETUPS.map(async ([name, plugins]) => [name, await start(createApp(plugins))] as const))
 
 const pings = started.map(([name, app]) => {
-  const driver = app.driver as Adapter<Runtime.Bun>
   const RequestClass = app.classes.get(AsterRequest)
-  return [`plugin ${name}`, () => driver.dispatch(createBunRequest(new Request('http://bench/ping', { headers: HEADERS }), RequestClass), (response) => response.toResponse())] as const
+  return [`plugin ${name}`, () => app.adapter.dispatch(createBunRequest(new Request('http://bench/ping', { headers: HEADERS }), RequestClass), (response) => response.toResponse())] as const
 })
 for (const [name, ping] of pings) await expectStatus(name, ping)
 

@@ -1,4 +1,4 @@
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from '@asterflow/request'
 import type { AsterRequest } from '@asterflow/request'
 import type { AnySchema, InferSchema } from '@asterflow/router'
 import type { WebSocketConnection } from '../controllers/WebSocketConnection'

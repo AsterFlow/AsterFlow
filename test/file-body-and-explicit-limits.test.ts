@@ -3,9 +3,11 @@ import { writeFileSync } from 'fs'
 import { join } from 'path'
 import { createServer } from 'http'
 import { PassThrough } from 'stream'
-import { AsterRequest, BodyTooLargeError, createBunRequest, createNodeRequest, type RequestAbstract } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError, type RequestAbstract } from '../packages/request/src/index'
 import { AsterResponse, FileBody, ResponseStream } from '../packages/response/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 const chunked = (chunks: string[]) => {
   const stream = new PassThrough() as PassThrough & Record<string, unknown>

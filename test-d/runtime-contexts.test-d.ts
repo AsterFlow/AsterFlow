@@ -1,6 +1,6 @@
 import { Plugin, type AnyAsterRequest as PluginAnyRequest, type HookArgs, type HookRoute, type PluginProps, type Runtime as PluginRuntime } from '@asterflow/plugin'
 import type { AnyAsterRequest, AsterRequest, BodyState, Runtime as RequestRuntime } from '@asterflow/request'
-import type { Runtime } from '@asterflow/adapter'
+import type { Runtime } from 'asterflow'
 import { Method, type PluginContexts } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { describe, expect, test } from 'tstyche'

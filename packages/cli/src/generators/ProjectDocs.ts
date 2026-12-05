@@ -9,14 +9,14 @@ export class ProjectDocs {
 
   /** @param packageManager - The commands of the README are written for it. */
   render(name: string, plan: ProjectPlan, packageManager: PackageManager = 'bun'): string {
-    const onNode = plan.adapter.id === 'node'
+    const onNode = plan.runtime.id === 'node'
     const commands = [
       ['dev', onNode ? 'development on Node.js, restarts on changes' : 'development (Bun runs the TypeScript sources)'],
       ['build', 'bundle to dist/'],
       ['start', `run the bundle with ${onNode ? 'Node.js' : 'Bun'}`],
       ['typecheck', 'check the types']
     ].map(([script, purpose]) => `${scriptCommand(packageManager, script!).padEnd(18)} # ${purpose}`)
-    const sections = [`# ${name}\n\nAsterFlow app (${plan.adapter.label}).\n\n\`\`\`sh\n${commands.join('\n')}\n\`\`\``]
+    const sections = [`# ${name}\n\nAsterFlow app (${plan.runtime.label}).\n\n\`\`\`sh\n${commands.join('\n')}\n\`\`\``]
 
     if (plan.plugins.length > 0) {
       sections.push(['## Plugins', '', ...plan.plugins.flatMap((spec) => [

@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 const base = {
   getBody: () => 'base-body',
@@ -69,10 +69,6 @@ describe('Bun request adapter', () => {
     expect(await createBunRequest(raw).getBody()).toEqual({})
   })
 
-  test('rejects a missing request', () => {
-    // @ts-expect-error - runtime validation for a missing request
-    expect(() => createBunRequest(undefined)).toThrow()
-  })
 })
 
 describe('Node request adapter', () => {
@@ -115,10 +111,6 @@ describe('Node request adapter', () => {
     expect(await request.getBody()).toEqual({})
   })
 
-  test('rejects a missing request', () => {
-    // @ts-expect-error - runtime validation for a missing request
-    expect(() => createNodeRequest(undefined)).toThrow()
-  })
 })
 
 describe('HeaderMap.flatten', () => {

@@ -5,10 +5,8 @@ import { open, type FileHandle } from 'fs/promises'
 import type { Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
 import { join } from 'path'
-import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import type { AnyAdapter, Runtime, UpgradeContext } from '../packages/adapter/src/types/adapter'
+import { AsterFlow, Logger, type LogDetails, type LogLevel, UpgradeRegistry } from '../core/src/index'
+import type { Adapter, Runtime, UpgradeContext } from '../core/src/index'
 import { ClassRegistry, MixinConflictError } from '../packages/plugin/src/mixin/ClassRegistry'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
@@ -19,6 +17,7 @@ import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
 import { Match, Method } from '../packages/router/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -34,16 +33,15 @@ class MemoryLogger extends Logger {
   }
 }
 
-type RuntimeName = 'node' | 'bun'
 const RUNTIMES: RuntimeName[] = ['node', 'bun']
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.close({ force: true })
 })
 
 function makeApp(runtime: RuntimeName, logger: Logger = new MemoryLogger()) {
-  return new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger })
+  return on(new AsterFlow({ logger }), runtime)
 }
 
 async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
@@ -51,10 +49,10 @@ async function listen(app: unknown, runtime: RuntimeName): Promise<string> {
   apps.push(target)
   if (runtime === 'bun') {
     await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
-    return `http://127.0.0.1:${(target.driver.server as Bun.Server<unknown>).port}`
+    return `http://127.0.0.1:${(target.adapter.server as Bun.Server<unknown>).port}`
   }
-  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, host: '127.0.0.1' }])
-  return `http://127.0.0.1:${((target.driver.server as HttpServer).address() as AddressInfo).port}`
+  if (runtime === 'node') await Reflect.apply(target.listen, target, [{ port: 0, hostname: '127.0.0.1' }])
+  return `http://127.0.0.1:${((target.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 /** Raw HTTP request; returns the text until `until` shows up or the connection closes. */
@@ -183,65 +181,45 @@ describe('replaceable Bun websocket handler', () => {
     return server.upgrade(request, { data: undefined })
   }
 
-  test('registry: replace/clear notify, are no-ops when unchanged and setBunWebSocket still throws', () => {
+  test('registry: set() does not notify handler listeners', () => {
     const registry = new UpgradeRegistry()
     let calls = 0
     registry.onChange(() => calls++)
-    const first = { message() {} }
-    registry.replaceBunWebSocket(first)
-    registry.replaceBunWebSocket(first)
-    expect(calls).toBe(1)
-    expect(() => registry.setBunWebSocket({ message() {} })).toThrow('already registered')
-    registry.clearBunWebSocket()
-    registry.clearBunWebSocket()
-    expect(calls).toBe(2)
-    expect(registry.bunWebSocket).toBeUndefined()
+    registry.set({ message() {} })
+    registry.set(undefined)
+    expect(calls).toBe(0)
+    expect(registry.socket).toBeUndefined()
   })
 
-  test('replacing while listening reloads (twice in a row) and survives close()/listen()', async () => {
+  test('replaced between close() and listen(), the new handler serves', async () => {
     const app = makeApp('bun')
-    app.driver.onUpgrade(upgrade)
-    app.driver.upgrades.setBunWebSocket({ message(ws, message) { ws.send(`one:${message}`) } })
+    app.adapter.onUpgrade(upgrade)
+    app.adapter.upgrades.set({ message(ws, message) { ws.send(`one:${message}`) } })
     const base = await listen(app, 'bun')
-    const ws = () => `${base.replace('http', 'ws')}/socket`
-    expect(await exchange(ws(), 'a')).toBe('one:a')
-
-    app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`two:${message}`) } })
-    expect(await exchange(ws(), 'b')).toBe('two:b')
-    app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`three:${message}`) } })
-    expect(await exchange(ws(), 'c')).toBe('three:c')
-    // Removed while the server runs: the current one stays until the next listen().
-    app.driver.upgrades.clearBunWebSocket()
-    app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`four:${message}`) } })
+    expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('one:a')
+    expect(() => app.adapter.upgrades.set({ message() {} })).toThrow('before listen()')
 
     await app.close()
     apps.splice(0)
+    app.adapter.upgrades.set({ message(ws, message) { ws.send(`two:${message}`) } })
     const again = await listen(app, 'bun')
-    expect(await exchange(`${again.replace('http', 'ws')}/socket`, 'd')).toBe('four:d')
+    expect(await exchange(`${again.replace('http', 'ws')}/socket`, 'b')).toBe('two:b')
   })
 
   test('cleared before listen(): Bun.serve gets no websocket', async () => {
     const logger = new MemoryLogger()
     const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => response.status(426).send('no')))
-    app.driver.onUpgrade(() => true)
-    app.driver.upgrades.replaceBunWebSocket({ message() {} })
-    app.driver.upgrades.clearBunWebSocket()
+    let called = 0
+    app.adapter.onUpgrade(() => ++called > 0)
+    app.adapter.upgrades.set({ message() {} })
+    app.adapter.upgrades.set(undefined)
     const base = await listen(app, 'bun')
     const res = await fetch(`${base}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
     expect(res.status).toBe(426)
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(true)
+    expect(called).toBe(0)
+    expect(logger.lines).toEqual([])
   })
 
-  test('replacing while listen() got params.websocket is logged and ignored', async () => {
-    const logger = new MemoryLogger()
-    const app = new AsterFlow({ driver: adapters.bun, logger })
-    app.driver.onUpgrade(upgrade)
-    apps.push(app as unknown as App)
-    await app.listen({ port: 0, hostname: '127.0.0.1', websocket: { message(ws: Bun.ServerWebSocket<unknown>, message: string | Buffer) { ws.send(`own:${message}`) } } } as never)
-    app.driver.upgrades.replaceBunWebSocket({ message(ws, message) { ws.send(`new:${message}`) } })
-    expect(logger.lines.some((line) => line.startsWith('error:A websocket handler was registered after listen()'))).toBe(true)
-    expect(await exchange(`ws://127.0.0.1:${app.driver.server!.port}/socket`, 'z')).toBe('own:z')
-  })
 })
 
 describe('sliced BunFile on the Node adapter', () => {

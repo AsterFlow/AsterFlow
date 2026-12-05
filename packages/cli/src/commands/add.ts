@@ -10,22 +10,22 @@ import { FS_GENERATED, FS_SCRIPTS } from '../generators/packageJson'
 import { isGitignored, writeGitignore } from '../helpers/copyTemplate'
 import { CLI_VERSION, otherMajor, resolveAsterflowVersion } from '../helpers/npmVersion'
 import { EntryGenerator } from '../generators/appEntry'
-import { ADAPTER_REGISTRY } from '../registry/adapters'
+import { RUNTIMES } from '../registry/runtimes'
 import { pluginCatalog } from '../registry/catalog/PluginCatalog'
 import { log } from '../utils/log'
 import { detectPackageManager, installCommand } from '../utils/packageManager'
 import type { AddOptions, PackageShape } from '../types/commands'
-import type { AdapterDefinition } from '../types/registry'
+import type { RuntimeDefinition } from '../types/registry'
 
 const execAsync = promisify(exec)
 
 /** Frameworks that 2.x had an adapter for. */
 const REMOVED_ADAPTERS = ['express', 'fastify']
 
-/** Project adapter: the runtime of the `start` script; without one, Node for an Express or Fastify project, otherwise Bun. */
-function detectAdapter(pkg: PackageShape, removed: string[]): AdapterDefinition {
+/** Project runtime: the runtime of the `start` script; without one, Node for an Express or Fastify project, otherwise Bun. */
+function detectRuntime(pkg: PackageShape, removed: string[]): RuntimeDefinition {
   const runtime = /^(node|bun)\b/.exec(pkg.scripts?.start ?? '')?.[1]
-  return ADAPTER_REGISTRY[runtime ?? (removed.length > 0 ? 'node' : 'bun')]!
+  return RUNTIMES[runtime ?? (removed.length > 0 ? 'node' : 'bun')]!
 }
 
 const MIGRATION_GUIDE = 'https://github.com/AsterFlow/AsterFlow/blob/main/docs/migration/2.x-to-3.0.md'
@@ -82,11 +82,11 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
   const deps = pkg.dependencies ?? {}
   const existing = pluginCatalog.all().filter((spec) => deps[spec.packageName]).map((spec) => spec.id)
   const removed = REMOVED_ADAPTERS.filter((name) => deps[name])
-  const adapter = detectAdapter(pkg, removed)
+  const runtime = detectRuntime(pkg, removed)
   // Not an error: the project may keep its old server next to the app while it migrates.
-  if (removed.length > 0) log.warn(`This project depends on ${removed.join(' and ')}, which AsterFlow 3 has no adapter for: the generated entry uses adapters.${adapter.id}. See ${MIGRATION_GUIDE}`)
+  if (removed.length > 0) log.warn(`This project depends on ${removed.join(' and ')}, which AsterFlow 3 has no adapter for: the generated scripts run on ${runtime.label}. See ${MIGRATION_GUIDE}`)
 
-  const plan = new ProjectPlan({ adapter, pluginIds: requested, existingPluginIds: existing, examples })
+  const plan = new ProjectPlan({ runtime, pluginIds: requested, existingPluginIds: existing, examples })
   const alreadyPresent = requested.filter((id) => existing.includes(id))
   const toAdd = plan.plugins
 
@@ -136,7 +136,7 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
 
   // Existing examples rendered with the new context (e.g. `.rateLimit(...)`),
   // written as `<file>.example` - never over the user's file.
-  const full = new ProjectPlan({ adapter, pluginIds: [...existing, ...plan.plugins.map((spec) => spec.id)], examples })
+  const full = new ProjectPlan({ runtime, pluginIds: [...existing, ...plan.plugins.map((spec) => spec.id)], examples })
   if (examples && toAdd.some((spec) => RERENDERS_EXAMPLES.includes(spec.id))) {
     const own = new Set(plan.examples.map((example) => example.id))
     const previous = full.examples.filter((example) => !own.has(example.id) && existsSync(join(targetDir, example.file(full.ctx))))
@@ -209,8 +209,8 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
 
   // Reference entry with every plugin (and the present examples) for the user to compare.
   const present = full.examples.filter((example) => existsSync(join(targetDir, example.file(full.ctx))) || plan.examples.includes(example))
-  const reference = new ProjectPlan({ adapter, pluginIds: full.plugins.map((spec) => spec.id), examples: present.map((example) => example.id) })
-  log.info(`Wire it up in src/index.ts (${adapter.label}; plugin imports before the routes) - full reference entry:`)
+  const reference = new ProjectPlan({ runtime, pluginIds: full.plugins.map((spec) => spec.id), examples: present.map((example) => example.id) })
+  log.info(`Wire it up in src/index.ts (${runtime.label}; plugin imports before the routes) - full reference entry:`)
   const support = full.exampleFiles().filter((file) => file.path === 'src/lib/env.ts' && !plan.exampleFiles().some((own) => own.path === file.path))
   report(await writer.writeAll([...support, { path: 'src/index.ts', content: new EntryGenerator().render(reference) }]))
   for (const line of EntryGenerator.envImport(plan)) log.step(`${line}  (first import of the file)`)
@@ -227,6 +227,6 @@ export async function runAdd({ names, directory, examples = true, dryRun = false
     if (plan.usesFs) log.step('Run `asterflow generate` to register the new example routes.')
     else for (const example of plan.examples) log.step(`import { ${example.exportName} } from './examples/${example.exportName}'  ->  app.controller(${example.exportName})`)
   }
-  if (plan.envVars.length > 0 && adapter.id === 'node') log.step(NODE_ENV_HINT)
+  if (plan.envVars.length > 0 && runtime.id === 'node') log.step(NODE_ENV_HINT)
   summarize()
 }

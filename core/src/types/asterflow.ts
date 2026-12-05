@@ -1,21 +1,17 @@
-import type { Adapter, AnyAdapter, Runtime } from '@asterflow/adapter'
 import type { Routes } from '@asterflow/router'
 import type { Logger } from '../controllers/Logger'
 import type { AsterFlowInstance } from '../controllers/Asterflow'
 
 /** Single definition that types the app; each `.controller()`/`.use()` replaces only the field that changes. */
 export interface AsterFlowDef {
-  /** Adapter (driver) of the HTTP runtime. */
-  drive: AnyAdapter
   /** Typed route table. */
   routes: Routes
   /** Extensions accumulated by the plugins (`.use()`). */
   extension: object
 }
 
-/** Default definition of `new AsterFlow()`: Node adapter, no routes and no extensions. */
+/** Default definition of `new AsterFlow()`: no routes and no extensions. */
 export interface DefaultAsterFlowDef extends AsterFlowDef {
-  drive: Adapter<Runtime.Node>
   routes: Routes
   extension: {}
 }
@@ -31,20 +27,14 @@ export type AnyAsterflow = AsterFlowInstance<AsterFlowDef>
 export type ExtendedAsterflow<AF extends AnyAsterflow> =
   AF extends AsterFlowInstance<infer Def> ? AF & Def['extension'] : AF
 
-/**
- * Options of the `new AsterFlow(options)` constructor.
- *
- * @typeParam Drive - Runtime adapter.
- */
-export type AsterFlowOptions<Drive extends AnyAdapter> = {
-  /** Runtime adapter (default: Node adapter). */
-  driver?: Drive
+/** Options of the `new AsterFlow(options)` constructor. */
+export type AsterFlowOptions = {
   /** Root logger; the adapter and the plugins receive children of it. Accepts `Logger` subclasses. */
   logger?: Logger
   /**
    * Request body limit in bytes (default: 1 MiB; `Infinity` turns it off). Enforced
    * while reading (chunked included) by `getBody()` and `getBodyStream()` on every
-   * adapter; above it the route answers 413 (`PAYLOAD_TOO_LARGE`).
+   * runtime; above it the route answers 413 (`PAYLOAD_TOO_LARGE`).
    */
   maxBodyBytes?: number
   /**

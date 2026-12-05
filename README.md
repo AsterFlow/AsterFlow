@@ -14,7 +14,7 @@ AsterFlow is a TypeScript framework for HTTP APIs. You write a route once and ru
 
 ## Install
 
-Create a project, choosing the adapter and the plugins:
+Create a project, choosing the runtime and the plugins:
 
 ```bash
 bunx @asterflow/cli@next init my-app     # Node and npm: npx @asterflow/cli@next init my-app
@@ -69,8 +69,8 @@ An invalid body answers 422 with the failed fields, and the handler does not run
 
 ## What you get
 
-- **One application, two servers.** Node (default) and Bun, with the same routes, body parsing and errors. See [adapters](docs/adapters.md).
-- **Any Standard Schema**: zod 3, zod 4, valibot, arktype or any other Standard Schema. Each one is optional. See [schemas](docs/schemas.md).
+- **One application, two runtimes.** It runs on Bun under Bun and on Node.js otherwise, with the same routes, body parsing and errors, and nothing to configure. See [runtime](docs/runtime.md).
+- **Any Standard Schema or TypeBox**: zod 3, zod 4, valibot, arktype, TypeBox or any other Standard Schema. Each one is optional. See [schemas](docs/schemas.md).
 - **Predictable routing.** Typed parameters, groups, files as routes, and an error at startup for two routes that would match the same request. See [routing](docs/routing.md).
 - **Safe defaults.** Bodies are limited, errors do not leak, guards are never skipped and a wrong configuration stops the startup. See [security](docs/security.md).
 - **Plugins with hooks for the whole life of a request**, isolated per application. See [plugins](docs/plugins.md).
@@ -92,7 +92,7 @@ Add them to a project with `bunx @asterflow/cli@next add cors helmet`, or by han
 | | |
 | --- | --- |
 | Start | [Getting started](docs/getting-started.md), [migrating from 2.x](docs/migration/2.x-to-3.0.md), [changelog](CHANGELOG.md) |
-| Guides | [Routing](docs/routing.md), [schemas](docs/schemas.md), [middleware](docs/middleware.md), [plugins and hooks](docs/plugins.md), [adapters](docs/adapters.md) |
+| Guides | [Routing](docs/routing.md), [schemas](docs/schemas.md), [middleware](docs/middleware.md), [plugins and hooks](docs/plugins.md), [runtime](docs/runtime.md) |
 | Reference | [Errors](docs/errors.md), [security defaults](docs/security.md), [limits](docs/limits.md) |
 | Project | [Versioning](VERSIONING.md), [release process](docs/releasing.md) |
 
@@ -102,7 +102,6 @@ Add them to a project with `bunx @asterflow/cli@next add cors helmet`, or by han
 | --- | --- |
 | [`asterflow`](core/README.md) | the application: routes, plugins and the life of a request |
 | [`@asterflow/router`](packages/router/README.md) | `Method`, `Router`, `Middleware` and the validation of schemas |
-| [`@asterflow/adapter`](packages/adapter/README.md) | connects the application to Node and Bun |
 | [`@asterflow/request`](packages/request/README.md) | one typed request over both runtimes |
 | [`@asterflow/response`](packages/response/README.md) | response helpers, cookies, files and streams |
 | [`@asterflow/plugin`](packages/plugin/README.md) | to write plugins |

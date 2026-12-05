@@ -2,19 +2,19 @@ import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { join } from 'node:path'
-import { Adapter, Runtime } from '@asterflow/adapter'
 import { openapiPlugin } from '@asterflow/openapi'
 import { AsterRequest, Request } from '@asterflow/request'
 import { Method, validate, vendor, type SchemaIssue } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
+import { offline } from './helpers/runtime'
 import { Type } from 'typebox'
 
 interface DispatchApp {
   listen(...args: never[]): unknown
-  driver: { dispatch<T>(request: AsterRequest, send: (response: import('@asterflow/response').AsterResponse) => T | Promise<T>): Promise<T | undefined> }
+  adapter: { dispatch<T>(request: AsterRequest, send: (response: import('@asterflow/response').AsterResponse) => T | Promise<T>): Promise<T | undefined> }
 }
 
-const makeApp = () => new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+const makeApp = () => offline(new AsterFlow())
 
 async function send(app: DispatchApp, target: string, body?: unknown): Promise<Response> {
   const req = new AsterRequest(new IncomingMessage(new Socket()), {
@@ -23,7 +23,7 @@ async function send(app: DispatchApp, target: string, body?: unknown): Promise<R
     getMethod: () => body === undefined ? 'GET' : 'POST',
     getTarget: () => target
   })
-  const res = await app.driver.dispatch(req, (out) => out.toResponse())
+  const res = await app.adapter.dispatch(req, (out) => out.toResponse())
   if (!res) throw new Error(`No response for ${target}`)
   return res
 }
@@ -184,7 +184,7 @@ test('cookies take a TypeBox schema', async () => {
     .cookies(Type.Object({ n: Type.Number() }))
     .handler(({ request, response }) => response.success({ n: request.cookies.n })))
   await Reflect.apply(app.listen, app, [{}])
-  const call = (cookie?: string) => app.driver.dispatch(new (app.classes.get(Request))(new IncomingMessage(new Socket()), {
+  const call = (cookie?: string) => app.adapter.dispatch(new (app.classes.get(Request))(new IncomingMessage(new Socket()), {
     getBody: async () => undefined,
     getHeaders: (): Record<string, string> => cookie === undefined ? {} : { cookie },
     getMethod: () => 'GET',

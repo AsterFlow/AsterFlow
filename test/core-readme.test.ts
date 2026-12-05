@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test'
 import { symlinkSync, writeFileSync } from 'node:fs'
-import type { Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import type { AsterFlow } from '../core/src/index'
 import { tempDir } from './helpers/temp-dir'
@@ -21,7 +19,7 @@ test('the quick start of the asterflow README serves its route', async () => {
   writeFileSync(join(dir, 'app.ts'), `${source}\nexport { app }\n`)
   const { app } = await import(join(dir, 'app.ts')) as { app: AsterFlow }
   try {
-    const { port } = (app.driver.server as Server).address() as AddressInfo
+    const { port } = app.server as Bun.Server<unknown>
     const post = (headers: Record<string, string>, body: string) => fetch(`http://localhost:${port}/users`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
     const created = await post({ authorization: 'token' }, '{"name":"Ada"}')
     expect(created.status).toBe(201)

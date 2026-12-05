@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { CookieSigner } from '../plugins/cookie/src/index'
-import { AsterRequest, BodyTooLargeError, Request, createBunRequest, createNodeRequest } from '../packages/request/src/index'
+import { AsterRequest, BodyTooLargeError, Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, inspect, type AnyRouter, type MethodClass } from '../packages/router/src/index'
 import { Plugin } from '../packages/plugin/src/index'
@@ -25,6 +24,9 @@ import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfSession'
 import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
 import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
 import defaultExport from '../plugins/csrf/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { offline } from './helpers/runtime'
 
 const SECRET = 'a-primary-secret-with-at-least-32-bytes!'
 const OLD_SECRET = 'an-older-secret-with-at-least-32-bytes!!'
@@ -41,7 +43,7 @@ const route = (path: string, fn: Handler = ({ response }) => response.success({ 
 }
 
 function makeApp(config: Partial<CsrfConfig> = { secrets: SECRET }, routes: AnyRouter[] = [], session?: () => unknown) {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app = offline(new AsterFlow())
   if (session) {
     app.use(fakeSession(session))
   }
@@ -85,7 +87,7 @@ function makeRequest(app: App, path: string, { method = 'GET', headers = {}, bod
 }
 
 async function call(app: App, path: string, init?: Call) {
-  return await app.driver.dispatch(makeRequest(app, path, init) as never, (r) => r) as AsterResponse
+  return await app.adapter.dispatch(makeRequest(app, path, init) as never, (r) => r) as AsterResponse
 }
 
 const statusOf = (response: AsterResponse) => response.serialize().status
@@ -326,7 +328,7 @@ describe('double-submit tokens', () => {
     let token = ''
     let reads = 0
     const seen: unknown[] = []
-    const ordered = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+    const ordered = offline(new AsterFlow())
       .use(Plugin.create({ name: 'pre-body' }).on('onRequest', async ({ request }) => {
         if (request.getMethod() === 'POST') seen.push(await request.getBody())
       }))
@@ -362,7 +364,7 @@ describe('body limits and token shape', () => {
     let reads = 0
     const post = async (headers: Record<string, string>, body: unknown = { _csrf: token }) => {
       const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers }, body, onRead: () => reads++ })
-      const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
       return outcome(res)
     }
     return { token, cookie, post, reads: () => reads }
@@ -387,7 +389,7 @@ describe('body limits and token shape', () => {
         headers: { host: HOST, origin: ORIGIN, cookie, 'content-type': 'application/json', ...headers }
       })
       const request = createNodeRequest(raw as never, Ctor)
-      const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
       return { res, request }
     }
     const small = JSON.stringify({ _csrf: token })
@@ -409,7 +411,7 @@ describe('body limits and token shape', () => {
 
   test('maxBodyBytes never raises the app limit', async () => {
     const app = makeApp({ secrets: SECRET, allowUnboundTokens: true, maxBodyBytes: 10_000 }, [route('/form', async ({ request, response }) => response.success({ token: await request.csrfToken() })), route('/submit')])
-    app.driver.limits = { ...app.driver.limits, maxBodyBytes: 20 }
+    app.adapter.limits = { ...app.adapter.limits, maxBodyBytes: 20 }
     await listen(app)
     const { token, cookie } = await issue(app)
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' }, body: { _csrf: token } })
@@ -419,7 +421,7 @@ describe('body limits and token shape', () => {
       limit = request.limits?.maxBodyBytes
       return getBody()
     }
-    await app.driver.dispatch(request as never, (r) => r)
+    await app.adapter.dispatch(request as never, (r) => r)
     expect(limit).toBe(20)
     expect(request.limits?.maxBodyBytes).toBe(20)
   })
@@ -445,7 +447,7 @@ describe('body limits and token shape', () => {
     let reads = 0
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' }, body: { _csrf: token }, onRead: () => reads++ })
     request.bodyState = 'streamed'
-    const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+    const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
     expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
     expect(reads).toBe(0)
   })
@@ -465,7 +467,7 @@ describe('adapters', () => {
     const { token, cookie } = await issue(app)
     const Ctor = app.classes.get(Request) as never
     const dispatch = async (request: unknown) => {
-      const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
       return outcome(res)
     }
     return { token, cookie, Ctor, dispatch }
@@ -760,7 +762,7 @@ describe('round-2 hardening', () => {
   async function counted(app: App, headers: Record<string, string>, body: unknown) {
     let reads = 0
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...headers }, body, onRead: () => reads++ })
-    const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+    const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
     return { res, reads }
   }
 
@@ -786,15 +788,15 @@ describe('round-2 hardening', () => {
     // The fake base applies no limit: simulates the core's `BodyTooLargeError`.
     const request = makeRequest(app, '/submit', { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'application/json' }, body: { _csrf: token } })
     request.getBody = () => Promise.reject(new BodyTooLargeError(10))
-    const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+    const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
     expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
     expect(CsrfFailures.BODY_NOT_INSPECTED.message).toContain('send the token in the header')
   })
 
-  test('maxBodyBytes below the app limit: every adapter rejects with 403 (never 413) and restores the app limit', async () => {
-    // Guards CsrfGuard.#read's premise: each adapter reads `maxBodyBytes` synchronously when `getBody()` starts.
+  test('maxBodyBytes below the app limit: both runtimes reject with 403 (never 413) and restores the app limit', async () => {
+    // Guards CsrfGuard.#read's premise: each runtime reads `maxBodyBytes` synchronously when `getBody()` starts.
     const app = await standard({ maxBodyBytes: 50 })
-    app.driver.limits = { ...app.driver.limits, maxBodyBytes: 10_000 }
+    app.adapter.limits = { ...app.adapter.limits, maxBodyBytes: 10_000 }
     const { token, cookie } = await issue(app)
     const Ctor = app.classes.get(Request) as never
     const { Readable } = await import('node:stream')
@@ -811,7 +813,7 @@ describe('round-2 hardening', () => {
     for (const create of factories) {
       const request = create()
       request.limits = { maxBodyBytes: 10_000 }
-      const res = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+      const res = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
       expect(statusOf(res)).toBe(403)
       expect(json(res)).toMatchObject({ code: 'CSRF_TOKEN_MISSING', message: CsrfFailures.BODY_NOT_INSPECTED.message })
       expect(request.limits?.maxBodyBytes).toBe(10_000)
@@ -829,7 +831,7 @@ describe('round-2 hardening', () => {
       (body: string, extra: object) => createBunRequest(new globalThis.Request(`${ORIGIN}/submit`, { method: 'POST', body, headers: { ...headers, ...extra } }), Ctor)
     ]
     for (const create of factories) {
-      const send = async (value: string, extra: object = {}) => await app.driver.dispatch(create(JSON.stringify({ _csrf: value }), extra) as never, (r) => r) as AsterResponse
+      const send = async (value: string, extra: object = {}) => await app.adapter.dispatch(create(JSON.stringify({ _csrf: value }), extra) as never, (r) => r) as AsterResponse
       expect(statusOf(await send(token))).toBe(200)
       // Negative: the same body with a wrong token proves the body was inspected.
       expect(json(await send('wrong')).code).toBe('CSRF_TOKEN_INVALID')

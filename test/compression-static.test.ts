@@ -3,12 +3,12 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request, type AsterRequest } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { compressionPlugin } from '../plugins/compression/src/index'
 import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
 // @asterflow/static with @asterflow/compression: precompressed variants, Range (206/416),
 // conditional 304 and HEAD are never re-encoded, in both registration orders.
@@ -37,7 +37,7 @@ type Order = 'static-first' | 'compression-first'
 async function build(order: Order): Promise<AnyAsterflow> {
   // Strong ETag: If-Range only matches the original ETag, never the weakened one.
   const config: StaticConfig = { root, precompressed: true, etag: 'strong' }
-  const app: AnyAsterflow = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app: AnyAsterflow = offline(new AsterFlow())
   if (order === 'static-first') app.use(staticPlugin, config).use(compressionPlugin)
   else app.use(compressionPlugin).use(staticPlugin, config)
   await Reflect.apply(app.listen, app, [{}])
@@ -52,7 +52,7 @@ async function call(app: AnyAsterflow, url: string, headers: Record<string, stri
     getMethod: () => method,
     getTarget: () => url
   }) as AsterRequest
-  const response = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+  const response = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
   const web = response.toResponse({ method })
   const bytes = new Uint8Array(await web.arrayBuffer())
   return { status: web.status, bytes, header: (name: string) => web.headers.get(name) }

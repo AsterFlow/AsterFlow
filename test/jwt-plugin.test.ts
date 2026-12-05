@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, inspect, mount, type AnyRouter } from '../packages/router/src/index'
 import { JWT, JWTError, jwtPlugin, type JWTPluginConfig } from '../plugins/jwt/src/index'
 import defaultExport from '../plugins/jwt/src/index'
+import { offline } from './helpers/runtime'
 
 const SECRET = 'plugin-test-secret-with-at-least-32-bytes'
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const signer = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })
 /** No default `expiresIn`: the payload's `exp` applies. */
 const rawSigner = new JWT({ secret: SECRET })
@@ -16,7 +15,7 @@ const rawSigner = new JWT({ secret: SECRET })
 type App = ReturnType<typeof makeApp>
 
 function makeApp(config: Partial<JWTPluginConfig> = { secret: SECRET }, ...routes: AnyRouter[]) {
-  const app = new AsterFlow({ driver }).use(jwtPlugin, config)
+  const app = offline(new AsterFlow()).use(jwtPlugin, config)
   for (const route of routes) app.controller(route)
   return app
 }
@@ -30,7 +29,7 @@ async function call(app: App, path: string, headers: Record<string, string> = {}
     getMethod: () => method,
     getTarget: () => path
   })
-  return await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+  return await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` })

@@ -3,13 +3,15 @@ import type { Server as HttpServer, IncomingMessage } from 'http'
 import { createServer as createHttpsServer } from 'https'
 import type { AddressInfo } from 'net'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import type { AnyAdapter } from '../packages/adapter/src/types/adapter'
-import { AsterRequest, createBunRequest, createNodeRequest } from '../packages/request/src/index'
+import type { Adapter } from '../core/src/index'
+import { AsterRequest } from '../packages/request/src/index'
 import { BodyLimit } from '../packages/request/src/utils/BodyLimit'
-import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
+import { IncomingBody } from '../core/src/runtime/IncomingBody'
 import { ForwardedHeader } from '../packages/request/src/utils/ForwardedHeader'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { on } from './helpers/runtime'
 
 // Self-signed certificate (CN=localhost, valid for 100 years), only for the TLS tests.
 const TLS = {
@@ -38,7 +40,7 @@ class QuietLogger extends Logger {
   override error() {}
 }
 
-type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, driver: AnyAdapter }
+type App = { listen: (...args: never[]) => Promise<void>, close(options?: { force?: boolean }): Promise<void>, adapter: Adapter }
 const apps: App[] = []
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -50,15 +52,15 @@ type Runtime = 'node' | 'bun'
 type Options = ConstructorParameters<typeof AsterFlow>[0]
 
 async function serve(runtime: Runtime, build: (app: AsterFlow) => unknown, options: Options = {}): Promise<string> {
-  const base = new AsterFlow({ driver: adapters[runtime] as AnyAdapter, logger: new QuietLogger(), ...options })
+  const base = on(new AsterFlow({ logger: new QuietLogger(), ...options }), runtime)
   const app = (build(base) ?? base) as unknown as App
   apps.push(app)
   if (runtime === 'bun') {
     await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-    return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+    return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
   }
-  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, host: '127.0.0.1' }])
-  return `http://127.0.0.1:${((app.driver.server as HttpServer).address() as AddressInfo).port}`
+  if (runtime === 'node') await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+  return `http://127.0.0.1:${((app.adapter.server as HttpServer).address() as AddressInfo).port}`
 }
 
 // Chunked body (no Content-Length): the limit is hit while reading, not in `checkDeclared`.
@@ -69,7 +71,7 @@ const chunked = (size: number) => new ReadableStream<Uint8Array>({
   }
 })
 
-describe('getBody() 413 uses the app drain settings on every adapter', () => {
+describe('getBody() 413 uses the app drain settings on Bun and Node', () => {
   test('node: IncomingBody.drain receives the app cap and timeout', async () => {
     const spy = spyOn(IncomingBody, 'drain')
     try {

@@ -1,12 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import zlib from 'node:zlib'
-import { AsterFlow } from '../../../core/src/index'
-import { Adapter, Runtime } from '../../../packages/adapter/src/index'
+import { AsterFlow, Runtime } from '../../../core/src/index'
 import { Request } from '../../../packages/request/src/index'
 import { AcceptEncoding, AsterResponse } from '../../../packages/response/src/index'
 import { Compressor } from '../src/index'
 
-const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }) })
+const app = new AsterFlow()
 const TEXT = 'lorem ipsum dolor sit amet '.repeat(200)
 
 /** Request with the given `Accept-Encoding`. */

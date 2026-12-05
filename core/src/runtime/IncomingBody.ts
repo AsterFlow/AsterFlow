@@ -1,7 +1,6 @@
-import type { MessageDrainOptions } from '../types/bodyLimit'
+import { BodyAbortedError } from '@asterflow/request'
+import { MAX_TIMER_MS, type MessageDrainOptions } from '@asterflow/request/internal'
 import type { IncomingMessage } from 'http'
-import { BodyAbortedError } from '../controllers/BodyReadError'
-import { MAX_TIMER_MS } from './BodyLimit'
 
 /** Bytes discarded by `drain()` without an explicit `cap`. */
 const DRAIN_CAP = 64 * 1024

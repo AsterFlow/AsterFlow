@@ -8,7 +8,6 @@ const ROOT = resolve(import.meta.dir, '..')
 const FILE = join(ROOT, 'test', 'completions.virtual.ts')
 const IMPORTS = `
 import { AsterFlow } from 'asterflow'
-import { adapters } from '@asterflow/adapter'
 import { authPlugin } from '@asterflow/auth'
 import { compressionPlugin } from '@asterflow/compression'
 import { cookiePlugin } from '@asterflow/cookie'
@@ -82,7 +81,7 @@ describe('the editor suggests', () => {
     ['new Router({ path: \'/x\', | })', ['controllers', 'description', 'name', 'use']],
     ['new Middleware({ | })', ['name', 'onRun']],
     ['new Middleware({ name: \'x\', onRun({ | }) {} })', ['context', 'next', 'request', 'response', 'schema']],
-    ['new AsterFlow({ | })', ['body', 'driver', 'logger', 'maxBodyBytes', 'trustProxy']],
+    ['new AsterFlow({ | })', ['body', 'logger', 'maxBodyBytes', 'trustProxy']],
     ['new AsterFlow().group({ | })', ['basePath', 'controllers']],
     ['Plugin.create({ | })', ['flatten', 'name']],
     ['new AsterFlow().use(plugin, { | })', ['level']]
@@ -91,8 +90,7 @@ describe('the editor suggests', () => {
 
   // The options of a plugin change often: one known name shows that the editor has them.
   const included: [string, string][] = [
-    ['new AsterFlow({ driver: adapters.node }).listen({ | })', 'port'],
-    ['new AsterFlow({ driver: adapters.bun }).listen({ | })', 'port'],
+    ['new AsterFlow().listen({ | })', 'port'],
     ['plugin.on(\'|\')', 'onRequest'],
     ['plugin.on(\'onRequest\', ({ | }) => {})', 'request'],
     ['new AsterFlow().use(authPlugin, { | })', 'strategies'],

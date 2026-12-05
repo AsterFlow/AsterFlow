@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import type { ServerResponse } from 'http'
-import type { IncomingMessage } from 'http'
+import type { ServerResponse, IncomingMessage } from 'http'
 import { PassThrough } from 'stream'
 import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { ClassRegistry, Mixin, MixinPhaseError, Plugin } from '../packages/plugin/src/index'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
+import { IncomingBody } from '../core/src/runtime/IncomingBody'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   readonly lines: string[] = []
@@ -104,14 +103,14 @@ describe('HEAD responses carry no body on any transport', () => {
     expect(calls[1]).toEqual([])
   })
 
-  for (const [name, driver] of Object.entries(adapters)) {
+  for (const [name, runtime] of [['bun', 'bun'], ['node', 'node']] as const) {
     test(`${name}: dispatch marks HEAD after onSend (hooks still see the body), also on the 500 path`, async () => {
       const seen: unknown[] = []
-      const app = new AsterFlow({ driver, logger: new QuietLogger() })
+      const app = on(new AsterFlow({ logger: new QuietLogger() }), runtime)
         .use(Plugin.create({ name: 'peek' }).on('onSend', ({ response }) => { seen.push(response.serialize().body) }))
         .controller(new Method({ path: '/r' }).handler(({ response }) => response.success('body')))
         .controller(new Method({ path: '/boom' }).handler(() => { throw new Error('x') }))
-      const run = (path: string) => app.driver.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.toResponse())
+      const run = (path: string) => app.adapter.dispatch(createBunRequest(new Request(`http://x${path}`, { method: 'HEAD' })) as never, (response: AsterResponse) => response.toResponse())
       const ok = await run('/r')
       expect(ok?.body).toBeNull()
       expect(ok?.headers.get('Content-Length')).toBe('4')

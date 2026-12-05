@@ -1,16 +1,16 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { HookRunner, Plugin } from '../packages/plugin/src/index'
-import { createBunRequest } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody, isAsterResponse, Outgoing } from '../packages/response/src/index'
 import { Method, Middleware } from '../packages/router/src/index'
 import { Compressor } from '../plugins/compression/src/index'
 import { CorsPolicy, type CorsRequestInfo } from '../plugins/cors/src/index'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { staticPlugin } from '../plugins/static/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { offline } from './helpers/runtime'
 
-const createApp = () => new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }) })
+const createApp = () => offline(new AsterFlow(), 'bun')
 const makeRequest = (path = '/x', headers: Record<string, string> = {}) => createBunRequest(new Request(`http://t${path}`, { headers }))
 
 describe('lazy handler url', () => {
@@ -20,8 +20,8 @@ describe('lazy handler url', () => {
       .controller(new Method({ path: '/read' }).type(Method.GET).handler(({ request, response, url }) => response.success(url === request.url)))
     const skipped = makeRequest('/skip')
     Object.defineProperty(skipped, 'url', { get: () => { throw new Error('url was parsed') } })
-    expect((await app.driver.onRequest!(skipped, new AsterResponse())).body).toBe('ok')
-    expect((await app.driver.onRequest!(makeRequest('/read?a=1'), new AsterResponse())).body).toBe(true)
+    expect((await app.adapter.onRequest!(skipped, new AsterResponse())).body).toBe('ok')
+    expect((await app.adapter.onRequest!(makeRequest('/read?a=1'), new AsterResponse())).body).toBe(true)
   })
 
   test('url is own, enumerable, spreadable and assignable', async () => {
@@ -35,7 +35,7 @@ describe('lazy handler url', () => {
       expect(request.url).not.toBe(other)
       return args.response.success('checked')
     }))
-    expect((await app.driver.onRequest!(request, new AsterResponse())).body).toBe('checked')
+    expect((await app.adapter.onRequest!(request, new AsterResponse())).body).toBe('checked')
   })
 
   test('framework args win over middleware context keys of the same name', async () => {
@@ -46,7 +46,7 @@ describe('lazy handler url', () => {
       return args.response.success('ok')
     }))
     const request = makeRequest('/m')
-    await app.driver.onRequest!(request, new AsterResponse())
+    await app.adapter.onRequest!(request, new AsterResponse())
     expect(seen.extra).toBe(7)
     expect(seen.url).toBe(request.url)
   })
@@ -128,9 +128,9 @@ describe('onRequest/onSend loops', () => {
         .use(Plugin.create({ name: event }).on(event, ({ router }) => { routes.push(router?.path) }))
         .controller(new Method({ path: '/r' }).type(Method.GET).handler(({ response }) => response.success('ok')))
       const request = makeRequest('/r')
-      const response = await single.driver.onRequest!(request, new AsterResponse())
-      await single.driver.onSend!(request, response)
-      await single.driver.onFinal!(request, response)
+      const response = await single.adapter.onRequest!(request, new AsterResponse())
+      await single.adapter.onSend!(request, response)
+      await single.adapter.onFinal!(request, response)
     }
     expect(routes).toEqual(['/r', '/r'])
   })
@@ -169,9 +169,9 @@ describe('plugin hooks that do not apply', () => {
 
     const app = createApp().use(staticPlugin, { root: import.meta.dir, prefix: '/assets' })
     const handle = spyOn(StaticServer.prototype, 'handle')
-    await app.driver.onRequest!(makeRequest('/other'), new AsterResponse())
+    await app.adapter.onRequest!(makeRequest('/other'), new AsterResponse())
     expect(handle).not.toHaveBeenCalled()
-    await app.driver.onRequest!(makeRequest('/assets/none.txt'), new AsterResponse())
+    await app.adapter.onRequest!(makeRequest('/assets/none.txt'), new AsterResponse())
     expect(handle).toHaveBeenCalledTimes(1)
     handle.mockRestore()
   })

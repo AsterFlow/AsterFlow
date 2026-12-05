@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { createServer } from 'http'
-import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
-import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
+import { UpgradeRegistry } from '../core/src/index'
 import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
 import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
@@ -10,16 +7,6 @@ import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
 describe('rarely used helpers', () => {
   test('HeaderMap.flatten joins arrays, drops undefined and lowercases keys', () => {
     expect(HeaderMap.flatten({ 'X-A': ['1', '2'], b: undefined, c: 'v' })).toEqual({ 'x-a': '1, 2', c: 'v' })
-  })
-
-  test('AdapterErrors statics', async () => {
-    const wrapped = AdapterErrors.toError('boom')
-    expect(wrapped.message).toBe('boom')
-    expect(wrapped.cause).toBe('boom')
-    const err = new Error('x')
-    expect(AdapterErrors.toError(err)).toBe(err)
-    expect(AdapterErrors.bare().status).toBe(500)
-    expect(AdapterErrors.missingHandler()).toBeDefined()
   })
 
   test('HttpErrorBody statics', () => {
@@ -38,12 +25,6 @@ describe('rarely used helpers', () => {
     expect(calls).toBe(2)
     expect(off() as unknown).toBe(true)
     expect(off() as unknown).toBe(false)
-  })
-
-  test('NodeServer.closeServer resolves when not running and rejects other errors', async () => {
-    await NodeServer.closeServer(createServer())
-    const failing = { close: (cb: (err: Error & { code?: string }) => void) => cb(Object.assign(new Error('nope'), { code: 'EOTHER' })) }
-    await expect(NodeServer.closeServer(failing as never)).rejects.toThrow('nope')
   })
 
   test('ResponseStream.toWeb cancel returns the iterator', async () => {

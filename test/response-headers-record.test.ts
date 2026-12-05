@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { ServerResponse } from 'http'
-import { createBunRequest } from '../packages/request/src/index'
 import { AsterResponse, type DefaultHeader, type OutgoingBody } from '../packages/response/src'
 import { Compressor } from '../plugins/compression/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
 
 /** Minimal `ServerResponse` that records `writeHead`. */
 function fakeOutput(method = 'GET', existingCookie?: string | string[]) {

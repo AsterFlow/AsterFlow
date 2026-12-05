@@ -2,10 +2,10 @@ import * as esbuild from 'esbuild'
 import { readFile, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
 import type { WorkspacePackage } from '../release/Workspace'
-import { isCommandOnly } from '../utils'
+import { entryNames, isCommandOnly } from '../utils'
 import { DependencyRules } from './DependencyRules'
 
-const OUTPUTS = { cjs: 'cjs/index.cjs', esm: 'mjs/index.js' } as const
+const OUTPUTS = { cjs: (name: string) => `cjs/${name}.cjs`, esm: (name: string) => `mjs/${name}.js` } as const
 
 /** Bundles the source of one package into a single file per module format. */
 export class Bundler {
@@ -13,17 +13,19 @@ export class Bundler {
 
   /**
    * @param entry - Package to bundle.
-   * @param outdir - Receives `cjs/index.cjs` and, unless the package is only a command, `mjs/index.js`.
+   * @param outdir - Receives `cjs/<entry>.cjs` and, unless the package is only a command, `mjs/<entry>.js`, for every entry of `exports`.
    * @param version - Version the code reads from its own `package.json`, when it differs from the source manifest.
    * @throws When the bundle contains source of another package or imports an undeclared one.
    */
   async bundle(entry: WorkspacePackage, outdir: string, version?: string): Promise<void> {
     const formats = isCommandOnly(entry.manifest) ? ['cjs'] as const : ['cjs', 'esm'] as const
-    for (const format of formats) {
-      const outfile = join(outdir, OUTPUTS[format])
+    for (const format of formats) for (const name of entryNames(entry.manifest)) {
+      const outfile = join(outdir, OUTPUTS[format](name))
+      const plugins = [Bundler.externals, Bundler.manifest(resolve(this.root, entry.path, 'package.json'), version)]
+      if (name !== 'index') plugins.push(Bundler.classes(entry.name))
       const { metafile } = await esbuild.build({
         absWorkingDir: this.root,
-        entryPoints: [`${entry.path}/src/index.ts`],
+        entryPoints: [`${entry.path}/src/${name}.ts`],
         outfile,
         format,
         platform: 'node',
@@ -33,7 +35,7 @@ export class Bundler {
         logLevel: 'warning',
         // `import.meta` is empty in the CJS bundle; the code that reads it has a fallback.
         logOverride: { 'empty-import-meta': 'silent' },
-        plugins: [Bundler.externals, Bundler.manifest(resolve(this.root, entry.path, 'package.json'), version)]
+        plugins
       })
       Bundler.verify(entry, metafile)
       await writeFile(outfile, Bundler.restoreClassNames(await readFile(outfile, 'utf-8')))
@@ -61,6 +63,19 @@ export class Bundler {
     name: 'externals',
     setup(build) {
       build.onResolve({ filter: /^[^./]/ }, ({ kind, path }) => kind === 'entry-point' ? undefined : { path, external: true })
+    }
+  }
+
+  /**
+   * In a subpath entry, `src/controllers/*` comes from the main entry of the package: a second
+   * copy of a class would break `instanceof` between the two entries.
+   */
+  private static classes(name: string): esbuild.Plugin {
+    return {
+      name: 'classes',
+      setup(build) {
+        build.onResolve({ filter: /\/controllers\// }, ({ kind }) => kind === 'entry-point' ? undefined : { path: name, external: true })
+      }
     }
   }
 

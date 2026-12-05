@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { AsterFlow, Logger } from '../../core/src/index.ts'
-import type { AnyAdapter } from '../../packages/adapter/src/index.ts'
 import type { AnyPlugin } from '../../packages/plugin/src/index.ts'
 import { Method, type AnyRouter } from '../../packages/router/src/index.ts'
 import { authPlugin, BearerStrategy } from '../../plugins/auth/src/index.ts'
@@ -171,17 +170,16 @@ function addActiveRoutes(app: RouteSink, id: MatrixId): void {
 }
 
 /**
- * Builds a matrix app on a driver with the shared bench routes plus the
+ * Builds a matrix app on an adapter with the shared bench routes plus the
  * active-path routes of its plugin (see {@link addActiveRoutes}). The shared
  * `echo` scenario skips the CSRF-guarded apps (`csrf`, `web-stack`), which answer 403 to a token-less `POST /echo`; their guarded POST is measured by the `csrf` scenario.
  *
- * @param driver - Native adapter.
  * @param id - Matrix entry.
  * @param options - Runtime options (proxy upstream).
  * @returns The configured app (not started).
  */
-export function createMatrixApp<D extends AnyAdapter>(driver: D, id: MatrixId, options: MatrixOptions = {}) {
-  const app = new AsterFlow({ driver, logger: new SilentLogger() })
+export function createMatrixApp(id: MatrixId, options: MatrixOptions = {}) {
+  const app = new AsterFlow({ logger: new SilentLogger() })
   for (const [plugin, config] of pluginMatrix(options)[id] ?? []) Reflect.apply(app.use, app, [plugin, config])
   addActiveRoutes(app, id)
   return app

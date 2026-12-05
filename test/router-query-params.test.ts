@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
-import { Adapter, Runtime } from '@asterflow/adapter'
 import { fsRoutingPlugin } from '@asterflow/fs'
 import { openapiPlugin } from '@asterflow/openapi'
 import { AsterRequest } from '@asterflow/request'
@@ -10,14 +9,15 @@ import { Method, Middleware, mount } from '@asterflow/router'
 import { AsterFlow } from 'asterflow'
 import { z } from 'zod'
 import { z as z4 } from 'zod4'
+import { offline } from './helpers/runtime'
 
 interface DispatchApp {
   listen(...args: never[]): unknown
-  driver: { dispatch<T>(request: AsterRequest, send: (response: AsterResponse) => T | Promise<T>): Promise<T | undefined> }
+  adapter: { dispatch<T>(request: AsterRequest, send: (response: AsterResponse) => T | Promise<T>): Promise<T | undefined> }
 }
 
 function makeApp() {
-  return new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  return offline(new AsterFlow())
 }
 
 async function send(app: DispatchApp, pathname: string, method = 'GET'): Promise<Response> {
@@ -27,7 +27,7 @@ async function send(app: DispatchApp, pathname: string, method = 'GET'): Promise
     getMethod: () => method,
     getTarget: () => pathname
   })
-  const res = await app.driver.dispatch(req, (out) => out.toResponse())
+  const res = await app.adapter.dispatch(req, (out) => out.toResponse())
   if (!res) throw new Error(`No response returned for ${method} ${pathname}`)
   return res
 }

@@ -3,13 +3,13 @@
  * (hooks, handler, onSend, onFinal) and serialization to a Web `Response`.
  */
 import { bench, group } from 'mitata'
-import { adapters } from '../../packages/adapter/src/index.ts'
-import { createBunRequest, Request as AsterRequest } from '../../packages/request/src/index.ts'
+import { Request as AsterRequest } from '../../packages/request/src/index.ts'
 import { ECHO_BODY, createBenchApp } from '../shared/app.ts'
 import { expectStatus } from '../shared/expect-status.ts'
+import { request as createBunRequest } from '../../core/src/runtime/bun.ts'
 
-const app = createBenchApp(adapters.bun)
-const driver = app.driver
+const app = createBenchApp()
+const adapter = app.adapter
 
 /**
  * Dispatches one Web request through the app and serializes the response.
@@ -17,7 +17,7 @@ const driver = app.driver
  * @param input - Web request.
  * @returns The Web response.
  */
-const dispatch = (input: Request) => driver.dispatch(createBunRequest(input, driver.classes.get(AsterRequest)), (response) => response.toResponse())
+const dispatch = (input: Request) => adapter.dispatch(createBunRequest(input, adapter.classes.get(AsterRequest)), (response) => response.toResponse())
 
 /** Benchmarked requests: name, request factory and the status that proves the intended path runs. */
 const CASES: ReadonlyArray<readonly [name: string, create: () => Request, status: number]> = [

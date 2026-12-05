@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { createBunRequest, InvalidBodyError } from '../packages/request/src/index'
+import { InvalidBodyError } from '../packages/request/src/index'
 import { AsterResponse, HttpErrorBody } from '../packages/response/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { Method, extend, Router } from '../packages/router/src/index'
-import { NodeProbe } from './helpers/node-probe'
 import { ADAPTER_NAMES, serveApp } from './helpers/serve-app'
+import { request as createBunRequest } from '../core/src/runtime/bun'
 
 class Recorder extends Logger {
   readonly lines: Array<[LogLevel, string, LogDetails | undefined]> = []
@@ -56,17 +55,8 @@ describe('wrong arguments say what to pass', () => {
   const opened: { close(): Promise<void> }[] = []
   afterEach(async () => { await Promise.all(opened.splice(0).map((app) => app.close())) })
 
-  test('driver', () => {
-    for (const driver of ['bun', {}, () => undefined]) expect(() => create({ driver })).toThrow('driver must be an adapter, such as adapters.bun')
-  })
-
   test('app.use()', () => {
     for (const plugin of [undefined, {}, () => undefined]) expect(() => call(new AsterFlow(), 'use', plugin)).toThrow(new TypeError('app.use() expects a plugin created with Plugin.create()'))
-  })
-
-  test.skipIf(NodeProbe.skip)('adapters.bun on Node', async () => {
-    const bundle = NodeProbe.bundle('test/fixtures/node-probes/bun-adapter-on-node.ts')
-    expect(await NodeProbe.run<string>(NodeProbe.node!, bundle)).toStartWith('adapters.bun needs the Bun runtime')
   })
 
   test('a Router without routes', () => {
@@ -99,7 +89,7 @@ describe('response status', () => {
     for (const status of [200, 499, 599]) expect(new AsterResponse().status(status).getStatus()).toBe(status)
   })
 
-  test('a wrong one is a 500 on every adapter', async () => {
+  test('a wrong one is a 500 on Bun and Node', async () => {
     for (const name of ADAPTER_NAMES) {
       const { url, close } = await serveApp(name, (app) => app.controller(new Method({ path: '/' }).handler(({ response }) => response.status(999).send('x'))))
       expect((await fetch(url)).status).toBe(500)
@@ -111,8 +101,8 @@ describe('response status', () => {
 describe('client errors', () => {
   test('a refused parameter is logged at debug level only', async () => {
     const logger = new Recorder()
-    const app = new AsterFlow({ driver: adapters.bun, logger }).controller(new Method({ path: '/n/:id.number' }).handler(({ response }) => response.send('ok')))
-    const res = await app.driver.dispatch(createBunRequest(new Request('http://t/n/abc')), (response) => response.toResponse())
+    const app = new AsterFlow({ logger }).controller(new Method({ path: '/n/:id.number' }).handler(({ response }) => response.send('ok')))
+    const res = await app.adapter.dispatch(createBunRequest(new Request('http://t/n/abc')), (response) => response.toResponse())
     expect(res!.status).toBe(400)
     expect(logger.lines).toEqual([['debug', 'Invalid route params', expect.objectContaining({ Path: '/n/abc' })]])
   })
@@ -153,7 +143,7 @@ describe('the reason of a 500', () => {
   })
 })
 
-test('a missing Bun.file() is the AsterFlow 500 on every adapter', async () => {
+test('a missing Bun.file() is the AsterFlow 500 on Bun and Node', async () => {
   for (const name of ADAPTER_NAMES) {
     const { url, close } = await serveApp(name, (app) => app.controller(new Method({ path: '/' }).handler(({ response }) => response.stream(Bun.file('/nope/missing')))))
     const res = await fetch(url)

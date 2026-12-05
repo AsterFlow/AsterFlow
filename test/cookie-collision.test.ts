@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { CookieSigner, cookiePlugin } from '../plugins/cookie/src/index'
 import { csrfPlugin } from '../plugins/csrf/src/index'
 import { sessionPlugin } from '../plugins/session/src/index'
+import { offline } from './helpers/runtime'
 
 // cookie + session + csrf together: `secrets`/`cookie` must not collide in the flattened `plugins`.
 const COOKIE_SECRET = 'cookie-plugin-secret-with-at-least-32-bytes'
@@ -20,7 +20,7 @@ afterAll(() => { warn.mockRestore() })
 let seenPlugins: Record<string, unknown> = {}
 
 function makeApp() {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app = offline(new AsterFlow())
     .use(cookiePlugin, { secrets: COOKIE_SECRET })
     .use(sessionPlugin, { secrets: SESSION_SECRET, cookieName: 'my.sid', cookie: { path: '/app' } })
     .use(csrfPlugin, { secrets: CSRF_SECRET, cookie: { name: 'my.csrf', path: '/' } })
@@ -55,7 +55,7 @@ describe('cookie + session + csrf', () => {
       getMethod: () => 'GET',
       getTarget: () => '/all'
     })
-    const response = await app.driver.dispatch(req as never, (r) => r) as AsterResponse
+    const response = await app.adapter.dispatch(req as never, (r) => r) as AsterResponse
     // `serialize()` is the flush point: csrf appends its cookie there.
     const lines = (Reflect.apply(Reflect.get(response, 'serialize') as () => { headers: Headers }, response, []).headers).getSetCookie()
     const value = (name: string) => lines.find((l) => l.startsWith(`${name}=`))?.split(';')[0]!.slice(name.length + 1)

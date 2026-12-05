@@ -1,16 +1,15 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request, type AsterRequest } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import { ApiKeyStrategy, AuthError, AuthMiddleware, AuthResult, AuthStrategy, BearerStrategy, authPlugin, type AuthOutcome } from '../plugins/auth/src/index'
 import { JWT } from '../plugins/jwt/src/index'
+import { offline } from './helpers/runtime'
 
 const SECRET = 'auth-test-secret-with-at-least-32-bytes!!'
 const NOBODY = [null, undefined, false] as const
 const jwt = new JWT({ secret: SECRET, sign: { expiresIn: '1h' } })
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 
 class CustomStrategy extends AuthStrategy<unknown> {
   readonly name = 'custom'
@@ -28,7 +27,7 @@ class CustomStrategy extends AuthStrategy<unknown> {
 let handled = 0
 
 async function start(strategy: AuthStrategy<unknown>) {
-  const app = new AsterFlow({ driver })
+  const app = offline(new AsterFlow())
     .use(authPlugin, { strategies: [strategy] })
     .controller(new Method({ path: '/me' }).auth().handler(({ response }) => {
       handled++
@@ -50,7 +49,7 @@ async function start(strategy: AuthStrategy<unknown>) {
       getMethod: () => 'GET',
       getTarget: () => path
     }) as AsterRequest
-    return await app.driver.dispatch(request as never, (response) => response) as AsterResponse
+    return await app.adapter.dispatch(request as never, (response) => response) as AsterResponse
   }
 }
 
@@ -136,7 +135,7 @@ describe('strategies are checked by listen()', () => {
 
 test('the strategies, which hold the keys, never reach the plugins of a handler', async () => {
   let seen: object = {}
-  const app = new AsterFlow({ driver })
+  const app = offline(new AsterFlow())
     .use(authPlugin, { strategies: [new ApiKeyStrategy({ keys: { 'a-key-of-the-service': { id: 'svc' } } })] })
     .controller(new Method({ path: '/plugins' }).handler(({ response, plugins }) => {
       seen = plugins
@@ -144,7 +143,7 @@ test('the strategies, which hold the keys, never reach the plugins of a handler'
     }))
   await (Reflect.apply(app.listen, app, [{}]) as Promise<void>)
   const request = new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/plugins' })
-  await app.driver.dispatch(request as never, (response) => response)
+  await app.adapter.dispatch(request as never, (response) => response)
   expect(seen).not.toHaveProperty('strategies')
   expect(app.plugin(authPlugin)?.strategies).toHaveLength(1)
 })

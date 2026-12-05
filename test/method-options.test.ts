@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { AsterFlow } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { createBunRequest } from '../packages/request/src/index'
 import { Method, Middleware, inspect, Router, type AnyRouter } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
 
 const auth = new Middleware({ name: 'auth', onRun: ({ request, response, next }) => request.getHeader('x-user') ? next({ user: 'ana' }) : response.unauthorized({ error: 'no' }) })
 const params = z.object({ id: z.coerce.number() })
@@ -25,9 +24,9 @@ const declared = new Method({
 })
 
 async function send(route: AnyRouter, path: string, body: object, headers: Record<string, string> = { 'x-user': '1' }) {
-  const app = new AsterFlow({ driver: adapters.bun }).controller(route)
+  const app = new AsterFlow().controller(route)
   const request = new Request(`http://t${path}`, { method: 'PATCH', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
-  const response = await app.driver.dispatch(createBunRequest(request), (sent) => sent)
+  const response = await app.adapter.dispatch(createBunRequest(request), (sent) => sent)
   return { status: response?.getStatus(), body: response?.serialize().body }
 }
 

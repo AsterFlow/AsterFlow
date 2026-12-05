@@ -278,7 +278,7 @@ export class OpenApiService {
     if (payload.etag !== '' && extra.ETag === payload.etag && OpenApiService.#matches(request.getHeaders()['if-none-match'], payload.etag)) {
       return OpenApiService.#empty(response, 304, contentType)
     }
-    // HEAD: same headers as the GET (including the size), empty body on every adapter.
+    // HEAD: same headers as the GET (including the size), empty body on Bun and Node.
     if (head) return OpenApiService.#empty(response, 200, contentType, payload.length)
     return response.status(200).send(payload.body)
   }

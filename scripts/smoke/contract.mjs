@@ -1,7 +1,7 @@
 /**
  * HTTP contract of the published packages, run by scripts/smoke-packages.ts in an
- * empty project with nothing but `npm install`. Runs on Node and on Bun, with
- * every adapter the runtime supports.
+ * empty project with nothing but `npm install`. Runs on Node and on Bun; the app
+ * picks the runtime by itself.
  *
  * Usage: `node contract.mjs '["asterflow","@asterflow/cors",...]'`
  */
@@ -17,18 +17,17 @@ for (const name of JSON.parse(process.argv[2])) {
 }
 
 const { AsterFlow } = await import('asterflow')
-const { adapters } = await import('@asterflow/adapter')
 const { helmetPlugin } = await import('@asterflow/helmet')
 const { z } = await import('zod')
 // An ESM app with routes and plugins of the CommonJS builds, as a CommonJS dependency would provide them.
 const { Method, Router } = require('@asterflow/router')
 const { cookiePlugin } = require('@asterflow/cookie')
 
-/** Builds the same app for every adapter. */
-function createApp(adapter) {
+/** Builds the app. */
+function createApp() {
   const router = new Router({ path: '/multi' })
   router.path('/:name').type('get').handler(({ response, url }) => response.success({ name: url.getParams().name }))
-  return new AsterFlow({ driver: adapters[adapter] })
+  return new AsterFlow()
     .use(helmetPlugin)
     .use(cookiePlugin, {})
     .controller(new Method({ path: '/users/:id.number' }).type(Method.GET).handler(({ response, url }) => response.success({ id: url.getParams().id })))
@@ -39,21 +38,18 @@ function createApp(adapter) {
 }
 
 /** Listens on a free port. Returns the origin and how to stop. */
-async function start(adapter) {
-  const app = createApp(adapter)
+async function start() {
+  const app = createApp()
   const host = '127.0.0.1'
-  if (adapter === 'bun') {
-    await app.listen({ port: 0, hostname: host })
-    return { origin: `http://${host}:${app.driver.server.port}`, close: () => app.close({ force: true }) }
-  }
-  await app.listen({ port: 0, host })
-  return { origin: `http://${host}:${app.driver.server.address().port}`, close: () => app.close({ force: true }) }
+  await app.listen({ port: 0, hostname: host })
+  const port = app.runtime === 'bun' ? app.server.port : app.server.address().port
+  return { origin: `http://${host}:${port}`, runtime: app.runtime, close: () => app.close({ force: true }) }
 }
 
 const post = (origin, body) => fetch(`${origin}/echo`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
 
-for (const adapter of process.versions.bun ? ['bun', 'node'] : ['node']) {
-  const { origin, close } = await start(adapter)
+{
+  const { origin, runtime, close } = await start()
   try {
     const user = await fetch(`${origin}/users/42`)
     assert.deepEqual([user.status, await user.json()], [200, { id: 42 }])
@@ -74,5 +70,6 @@ for (const adapter of process.versions.bun ? ['bun', 'node'] : ['node']) {
   } finally {
     await close()
   }
-  console.log(`contract ok: ${process.versions.bun ? `bun ${process.versions.bun}` : `node ${process.versions.node}`}, ${adapter} adapter`)
+  assert.equal(runtime, process.versions.bun ? 'bun' : 'node')
+  console.log(`contract ok: ${process.versions.bun ? `bun ${process.versions.bun}` : `node ${process.versions.node}`}, ${runtime} runtime`)
 }

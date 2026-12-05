@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { AsterFlow } from '../core/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { staticPlugin } from '../plugins/static/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
 let base = ''
 let one = ''
@@ -27,7 +27,7 @@ beforeAll(async () => {
 
 
 async function twice() {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  const app = offline(new AsterFlow())
     .use(staticPlugin, { root: one, prefix: '/static', maxAge: 10 })
     .use(staticPlugin, { root: two, prefix: '/pre', maxAge: 99 })
   await Reflect.apply(app.listen, app, [{}])
@@ -38,7 +38,7 @@ type App = Awaited<ReturnType<typeof twice>>
 async function call(app: App, url: string, headers: Record<string, string> = {}) {
   const Ctor = app.classes.get(Request)
   const request = new Ctor({} as never, { getBody: () => undefined, getHeaders: () => headers, getMethod: () => 'GET', getTarget: () => url })
-  const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
+  const response = await app.adapter.dispatch(request, (r: AsterResponse) => r)
   if (!(response instanceof AsterResponse)) throw new Error(`no response for ${url}`)
   const web = response.toResponse({ method: 'GET' })
   return { status: web.status, text: await web.text(), header: (n: string) => web.headers.get(n) }

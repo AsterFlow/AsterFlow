@@ -7,7 +7,7 @@ import type { FileBodyOptions } from '../types/responseStream'
  * opened once (`FileBody.open`) and the fd is released at the end of the send, on
  * client abort or when the response discards the body (`HEAD`, 204/304),
  * without reopening by path. It is an `AsyncIterable<Uint8Array>` with `destroy()`, so
- * `response.stream(body, { length: body.size })` works on every adapter
+ * `response.stream(body, { length: body.size })` works on Bun and Node
  * (Node: `pipeline`; Bun: becomes a `ReadableStream`).
  *
  * Bun: `Bun.serve` sendfile only applies to `Bun.file(path)`; an already open fd

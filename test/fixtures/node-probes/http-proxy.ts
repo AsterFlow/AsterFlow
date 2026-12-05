@@ -11,8 +11,8 @@ import { createServer as createTlsServer } from 'node:https'
 import { connect, createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from 'node:net'
 import type { TLSSocket } from 'node:tls'
 import { AsterFlow, Logger } from '../../../core/src/index'
-import { adapters } from '../../../packages/adapter/src/index'
 import { httpProxyPlugin, type HttpProxyConfig } from '../../../plugins/http-proxy/src/index'
+import { on } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -147,10 +147,10 @@ class HttpProxyProbe {
 
   /** App with the proxy plugin; returns its port. */
   async proxy(config: HttpProxyConfig): Promise<number> {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() }).use(httpProxyPlugin, config)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node').use(httpProxyPlugin, config)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
     this.#closers.push(() => app.close({ force: true }))
-    return ((app.driver.server as Server).address() as AddressInfo).port
+    return ((app.adapter.server as Server).address() as AddressInfo).port
   }
 
   listen(server: TcpServer): Promise<number> {

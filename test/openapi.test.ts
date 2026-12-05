@@ -3,8 +3,6 @@ import { IncomingMessage } from 'node:http'
 import { Socket } from 'node:net'
 import { z } from 'zod'
 import { AsterFlow } from '../core/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime } from '../packages/adapter/src/types/adapter'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
 import { AsterRequest } from '../packages/request/src/controllers/Request'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
@@ -25,6 +23,7 @@ import { OpenApiOptions } from '../plugins/openapi/src/controllers/OpenApiOption
 import { OpenApiService } from '../plugins/openapi/src/controllers/OpenApiService'
 import { ScalarPage } from '../plugins/openapi/src/controllers/ScalarPage'
 import * as publicApi from '../plugins/openapi/src/index'
+import { offline } from './helpers/runtime'
 
 afterEach(() => {
   mock.restore()
@@ -34,11 +33,11 @@ afterEach(() => {
 
 /** The minimum of an app to dispatch requests (accepts any `AsterFlow`, no casts). */
 interface DispatchApp {
-  driver: { dispatch<T>(request: AsterRequest, send: (response: AsterResponse) => T | Promise<T>): Promise<T | undefined> }
+  adapter: { dispatch<T>(request: AsterRequest, send: (response: AsterResponse) => T | Promise<T>): Promise<T | undefined> }
 }
 
 function newApp() {
-  return new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
+  return offline(new AsterFlow())
 }
 
 async function listen(app: { listen(...args: never[]): unknown }): Promise<void> {
@@ -64,7 +63,7 @@ function makeRequest(path: string, method = 'GET', headers: Record<string, strin
 }
 
 async function fetchApp(app: DispatchApp, path: string, method = 'GET', headers: Record<string, string> = {}): Promise<Response> {
-  return (await app.driver.dispatch(makeRequest(path, method, headers), (response) => response.toResponse())) as Response
+  return (await app.adapter.dispatch(makeRequest(path, method, headers), (response) => response.toResponse())) as Response
 }
 
 const ok = ({ response }: { response: AsterResponse }) => response.success({ ok: true })

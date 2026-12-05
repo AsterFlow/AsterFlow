@@ -16,7 +16,7 @@ describe.each([['router', routerManifest as Manifest], ['plugin', pluginManifest
   })
 
   test('the types name declared packages', () => {
-    expect(Object.keys(manifest.dependencies ?? {})).toEqual(expect.arrayContaining(['@asterflow/adapter', '@asterflow/request', '@asterflow/response']))
+    expect(Object.keys(manifest.dependencies ?? {})).toEqual(expect.arrayContaining(['@asterflow/request', '@asterflow/response']))
   })
 })
 

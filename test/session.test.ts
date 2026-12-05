@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
-import { AsterFlow, Logger } from '../core/src/index'
-import { Adapter, Runtime, type AnyAdapter } from '../packages/adapter/src/index'
+import { AsterFlow, Logger, Runtime } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
@@ -20,6 +19,7 @@ import defaultExport, {
 } from '../plugins/session/src/index'
 import { SessionManager } from '../plugins/session/src/controllers/SessionManager'
 import { SessionRequest } from '../plugins/session/src/controllers/SessionRequest'
+import { offline } from './helpers/runtime'
 
 declare module '../plugins/session/src/types/session' {
   interface SessionData {
@@ -72,7 +72,7 @@ function track<A extends { close(): Promise<void> }>(app: A): A {
 }
 
 function makeApp(config: SessionConfig & Pick<Required<SessionConfig>, 'secrets'>, ...routes: AnyRouter[]) {
-  const app = track(new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }) }).use(sessionPlugin, config))
+  const app = track(offline(new AsterFlow(), 'bun').use(sessionPlugin, config))
   for (const r of routes) app.controller(r)
   return app
 }
@@ -88,7 +88,7 @@ async function call(app: App, path: string, cookie?: string) {
     getMethod: () => raw.method,
     getTarget: () => new URL(raw.url).pathname
   })
-  const response = (await app.driver.dispatch(request, (r) => r)) as AsterResponse
+  const response = (await app.adapter.dispatch(request, (r) => r)) as AsterResponse
   const out = response.toResponse()
   return { status: out.status, cookies: out.headers.getSetCookie(), body: await out.text() }
 }
@@ -641,7 +641,7 @@ describe('integration', () => {
     })
     let attempts = 0
     // The first `send` throws: the adapter builds the 500 and runs the `onSend` hooks again (the final one too).
-    const response = (await app.driver.dispatch(request, (r) => {
+    const response = (await app.adapter.dispatch(request, (r) => {
       if (attempts++ === 0) throw new Error('send failed')
       return r
     })) as AsterResponse
@@ -707,14 +707,14 @@ describe('integration', () => {
 
   describe('with cookiePlugin (shared cookie state)', () => {
     const both = (cookie: Parameters<typeof cookiePlugin.config>[0] & object, session: SessionConfig, order: 'cookie-first' | 'session-first' = 'cookie-first') => {
-      const base = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }) })
+      const base = offline(new AsterFlow(), 'bun')
       const options = { store: new MemoryStore({ cleanupInterval: 0 }), ...session }
       const app = order === 'cookie-first'
         ? base.use(cookiePlugin, cookie).use(sessionPlugin, options)
         : base.use(sessionPlugin, options).use(cookiePlugin, cookie)
       return track(app)
     }
-    async function send(app: Pick<App, 'classes' | 'driver'>, path: string) {
+    async function send(app: Pick<App, 'classes' | 'adapter'>, path: string) {
       const raw = new globalThis.Request(`http://local${path}`)
       const request = new (app.classes.get(Request))<Runtime.Bun>(raw, {
         getBody: () => undefined,
@@ -722,7 +722,7 @@ describe('integration', () => {
         getMethod: () => raw.method,
         getTarget: () => path
       })
-      const response = (await app.driver.dispatch(request, (r) => r)) as AsterResponse
+      const response = (await app.adapter.dispatch(request, (r) => r)) as AsterResponse
       return { lines: response.toResponse().headers.getSetCookie(), plugin: response.getSetCookies?.() }
     }
 
@@ -838,7 +838,7 @@ describe('Session', () => {
 })
 
 describe('adapters', () => {
-  /** Output of each adapter: Bun uses `toResponse`, Node uses `toServerResponse`. */
+  /** Output of each runtime: Bun uses `toResponse`, Node uses `toServerResponse`. */
   const senders = {
     [Runtime.Bun]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
     [Runtime.Node]: (r: AsterResponse) => {
@@ -857,9 +857,9 @@ describe('adapters', () => {
   const web = (cookie?: string) => new globalThis.Request('http://local/inc', cookie === undefined ? {} : { headers: { cookie } })
   type Raw<R extends Runtime> = ConstructorParameters<typeof Request<R>>[0]
 
-  async function roundTrip<R extends Runtime>(driver: Adapter<R> & AnyAdapter, toRaw: (r: globalThis.Request) => Raw<R>, send: (r: AsterResponse) => string[]) {
+  async function roundTrip<R extends Runtime>(runtime: R, toRaw: (r: globalThis.Request) => Raw<R>, send: (r: AsterResponse) => string[]) {
     const store = new SpyStore()
-    const app = track(new AsterFlow({ driver }).use(sessionPlugin, { secrets: SECRET, store }))
+    const app = track(offline(new AsterFlow(), runtime).use(sessionPlugin, { secrets: SECRET, store }))
     app.controller(route('/inc', counter))
     await listen(app)
     const dispatch = async (cookie?: string) => {
@@ -870,8 +870,7 @@ describe('adapters', () => {
         getMethod: () => raw.method,
         getTarget: () => new URL(raw.url).pathname
       })
-      // `app.driver` is the copy bound to the app (Object.create); `driver` is only the prototype.
-      return (await app.driver.dispatch(request, send)) ?? []
+      return (await app.adapter.dispatch(request, send)) ?? []
     }
     const first = await dispatch()
     expect(first.filter((l) => l.startsWith('sid='))).toHaveLength(1)
@@ -882,7 +881,7 @@ describe('adapters', () => {
   }
 
   test('login round trip emits exactly one sid Set-Cookie (bun)', () =>
-    roundTrip(new Adapter({ runtime: Runtime.Bun, listen: () => {} }), (r) => r, senders[Runtime.Bun]))
+    roundTrip(Runtime.Bun, (r) => r, senders[Runtime.Bun]))
   test('login round trip emits exactly one sid Set-Cookie (node)', () =>
-    roundTrip(new Adapter({ runtime: Runtime.Node, listen: () => {} }), (r) => r as unknown as Raw<Runtime.Node>, senders[Runtime.Node]))
+    roundTrip(Runtime.Node, (r) => r as unknown as Raw<Runtime.Node>, senders[Runtime.Node]))
 })

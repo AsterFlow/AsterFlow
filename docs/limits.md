@@ -7,7 +7,7 @@
 | `maxBodyBytes` | 1 MiB | `413 PAYLOAD_TOO_LARGE` |
 | `body.timeoutMs` | 30 s for the body to arrive | `408 BODY_TIMEOUT` |
 
-`Infinity` turns `maxBodyBytes` off. It counts the bytes that arrive, so a chunked request without `Content-Length` is limited too, on every adapter. On Bun, a single request or stream that raises the limit above 128 MiB also needs `maxRequestBodySize` in `listen()`; the app option does not.
+`Infinity` turns `maxBodyBytes` off. It counts the bytes that arrive, so a chunked request without `Content-Length` is limited too, on Bun and Node. On Bun, a single request or stream that raises the limit above 128 MiB also needs `maxRequestBodySize` in `listen()`; the app option does not.
 
 ```ts
 import { AsterFlow } from 'asterflow'
@@ -37,7 +37,7 @@ The body of a route that streams it (`rawBody`, used by `@asterflow/http-proxy`)
 
 ## Closing
 
-`app.close()` waits at most 3 seconds for the requests in progress, on every adapter, and then closes what is left. `close({ graceMs: 10_000 })` changes it, `graceMs: Infinity` waits without a limit and `force: true` does not wait.
+`app.close()` waits at most 3 seconds for the requests in progress, on Bun and Node, and then closes what is left. `close({ graceMs: 10_000 })` changes it, `graceMs: Infinity` waits without a limit and `force: true` does not wait.
 
 ## Types
 

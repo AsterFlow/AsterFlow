@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { createBunRequest } from '../packages/request/src/index'
 import { Method, extend } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
 
 /** Keeps every warning with its details. */
 class Recorder extends Logger {
@@ -45,7 +44,7 @@ describe('a route that nobody answers', () => {
   test('without a handler, listen() refuses to start', async () => {
     const app = new AsterFlow().controller(new Method({ path: '/x', type: ['get', 'post'] }))
     await expect(app.listen({ port: 0 })).rejects.toThrow('Route GET|POST /x has no handler: finish it with .handler(fn)')
-    expect(app.driver.server).toBeUndefined()
+    expect(app.adapter.server).toBeUndefined()
   })
 
   test('answered by a plugin, it needs that plugin registered', async () => {
@@ -59,9 +58,9 @@ describe('a route that nobody answers', () => {
 
 describe('a query declared in the path', () => {
   const respond = async (path: string, target: string) => {
-    const app = new AsterFlow({ driver: adapters.bun, logger: new Recorder() })
+    const app = new AsterFlow({ logger: new Recorder() })
       .controller(new Method({ path: path as '/s?page.number=1&~q' }).handler(({ url, response }) => response.send({ ...url.getSearchParams() })))
-    const res = await app.driver.dispatch(createBunRequest(new Request(`http://t${target}`)), (response) => response.toResponse())
+    const res = await app.adapter.dispatch(createBunRequest(new Request(`http://t${target}`)), (response) => response.toResponse())
     return { status: res!.status, body: await res!.json() }
   }
 

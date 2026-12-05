@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Plugin } from '../packages/plugin/src/index'
-import { createNodeRequest, Request } from '../packages/request/src/index'
+import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, mount } from '../packages/router/src/index'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { offline } from './helpers/runtime'
 import {
   MemoryStore,
   rateLimitPlugin,
@@ -33,7 +34,6 @@ beforeEach(() => {
   CaptureLogger.records = []
 })
 
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 
 const routes = [
   new Method({ path: '/hello' }).handler(({ request, response }) => response.success({ remaining: request.rateLimit?.remaining ?? null, key: request.rateLimit?.key ?? null })),
@@ -68,7 +68,7 @@ const routes = [
 
 function makeApp(config: Partial<RateLimitConfig> = {}) {
   // `staggerWindows: false` keeps the header values exact; the offset has its own test.
-  let app = new AsterFlow({ driver, logger: new CaptureLogger() }).use(rateLimitPlugin, { clock, staggerWindows: false, ...config })
+  let app = offline(new AsterFlow({ logger: new CaptureLogger() })).use(rateLimitPlugin, { clock, staggerWindows: false, ...config })
   for (const route of routes) app = app.controller(route) as typeof app
   return app
 }
@@ -97,7 +97,7 @@ async function call(app: App, path = '/hello', init: CallInit = {}): Promise<Ast
     getTarget: () => path,
     ...('ip' in init ? { getIp: () => init.ip } : {})
   })
-  return (await app.driver.dispatch(request as never, (response) => response))!
+  return (await app.adapter.dispatch(request as never, (response) => response))!
 }
 
 const header = (response: AsterResponse, name: string) => (response.context.header as Record<string, string>)[name]
@@ -307,7 +307,7 @@ describe('rate-limit plugin', () => {
     const dispatch = async () => {
       open = true
       const request = createNodeRequest({ socket, headers: {}, method: 'GET', url: '/count' } as never, app.classes.get(Request))
-      return (await app.driver.dispatch(request as never, (response) => response))!
+      return (await app.adapter.dispatch(request as never, (response) => response))!
     }
     const first = await dispatch()
     expect(first.getStatus()).toBe(200)
@@ -486,7 +486,7 @@ describe('rate-limit plugin', () => {
     test('node: the key is the IncomingMessage socket address', async () => {
       const app = await listen(makeApp({ limit: 1 }))
       const request = createNodeRequest({ socket: { remoteAddress: '4.4.4.4' }, headers: {}, method: 'GET', url: '/hello' } as never, app.classes.get(Request))
-      const response = (await app.driver.dispatch(request as never, (sent) => sent))!
+      const response = (await app.adapter.dispatch(request as never, (sent) => sent))!
       expect(response.body).toEqual({ remaining: 0, key: '4.4.4.4' })
       expect(request.rateLimit?.key).toBe('4.4.4.4')
     })
@@ -494,7 +494,7 @@ describe('rate-limit plugin', () => {
     test('node: X-Forwarded-For does not change the key', async () => {
       const app = await listen(makeApp({ limit: 1 }))
       const request = createNodeRequest({ socket: { remoteAddress: '4.4.4.5' }, headers: { 'x-forwarded-for': '9.9.9.9' }, method: 'GET', url: '/hello' } as never, app.classes.get(Request))
-      const response = (await app.driver.dispatch(request as never, (sent) => sent))!
+      const response = (await app.adapter.dispatch(request as never, (sent) => sent))!
       expect(response.body).toEqual({ remaining: 0, key: '4.4.4.5' })
     })
   })
@@ -504,7 +504,7 @@ describe('rate-limit plugin', () => {
     ['throws', () => { throw new Error('boom') }, 500]
   ] as const) {
     test(`headers are on the response that is sent when the onSend of a later plugin ${title}`, async () => {
-      const app = new AsterFlow({ driver, logger: new CaptureLogger() })
+      const app = offline(new AsterFlow({ logger: new CaptureLogger() }))
         .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 2, window: 10_000, keyGenerator: () => 'client' })
         .use(Plugin.create({ name: 'later' }).on('onSend', hook))
       app.controller(new Method({ path: '/x' }).handler(({ response }) => response.success({ ok: true })))
@@ -517,7 +517,7 @@ describe('rate-limit plugin', () => {
 
   test('headers are written in onSend, so a response replaced by an earlier plugin still carries them', async () => {
     const replacer = Plugin.create({ name: 'replacer' }).on('onSend', () => new AsterResponse().success({ replaced: true }))
-    let app = new AsterFlow({ driver, logger: new CaptureLogger() })
+    let app = offline(new AsterFlow({ logger: new CaptureLogger() }))
       .use(replacer)
       .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 1 })
     for (const route of routes) app = app.controller(route) as typeof app
@@ -607,7 +607,7 @@ describe('route without path (fs style)', () => {
         return response.success({ ok: true })
       })
     mount(route, '/login')
-    const app = new AsterFlow({ driver, logger: new CaptureLogger() })
+    const app = offline(new AsterFlow({ logger: new CaptureLogger() }))
       .use(rateLimitPlugin, { clock, staggerWindows: false, limit: 100 })
       .controller(route)
     await Reflect.apply(app.listen, app, [{}])
@@ -616,7 +616,7 @@ describe('route without path (fs style)', () => {
       const request = new (app.classes.get(Request))(raw as never, {
         getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'POST', getTarget: () => '/login'
       })
-      return (await app.driver.dispatch(request as never, (response) => response))!.getStatus()
+      return (await app.adapter.dispatch(request as never, (response) => response))!.getStatus()
     }
     expect(await send()).toBe(200)
     expect(await send()).toBe(429)

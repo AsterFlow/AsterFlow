@@ -9,11 +9,11 @@ import { connect, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { AsterFlow, Logger } from '../../../core/src/index'
-import { adapters } from '../../../packages/adapter/src/index'
 import { Plugin } from '../../../packages/plugin/src/index'
 import { Method } from '../../../packages/router/src/index'
 import { multipartPlugin } from '../../../plugins/multipart/src/index'
 import { staticPlugin } from '../../../plugins/static/src/index'
+import { on, nodeServer } from '../../helpers/runtime'
 
 class QuietLogger extends Logger {
   protected override write(): void {}
@@ -30,7 +30,7 @@ class ContentPluginsProbe {
     mkdirSync(this.#root)
     mkdirSync(this.#temp)
     writeFileSync(join(this.#root, 'big.bin'), Buffer.alloc(200_000, 1))
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .use(multipartPlugin, { fileHandling: { keepInMemory: false, tempDir: this.#temp }, limits: { bodyBytes: 2_000_000 } })
       .use(staticPlugin, { root: this.#root, prefix: '/files', setHeaders: () => { throw new Error('boom') } })
       .use(staticPlugin, { root: this.#root, prefix: '/hooked' })
@@ -39,8 +39,8 @@ class ContentPluginsProbe {
       }))
     app.controller(new Method({ path: '/throw' }).type(Method.POST).handler(() => { throw new Error('boom') }))
     app.controller(new Method({ path: '/echo' }).type(Method.POST).handler(({ request, response }) => response.stream(Readable.from(request.files![0]!.stream()))))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const { port } = app.driver.server!.address() as AddressInfo
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const { port } = nodeServer(app).address() as AddressInfo
     const origin = `http://127.0.0.1:${port}`
 
     const content = 'x'.repeat(300_000)

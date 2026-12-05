@@ -1,14 +1,11 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { readdir } from 'node:fs/promises'
-import { mkdir, rename, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
+import { readdir, mkdir, rename, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { existsSync, readlinkSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { AsterFlow, Logger } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
@@ -20,6 +17,7 @@ import { StaticRange } from '../plugins/static/src/controllers/StaticRange'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { StaticError, staticPlugin, type StaticConfig } from '../plugins/static/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { on, offline, type RuntimeName } from './helpers/runtime'
 
 let base: string
 let root: string
@@ -63,7 +61,7 @@ afterAll(() => { warn.mockRestore() })
 
 
 function makeApp(config: Partial<StaticConfig>, ...routes: Method<any>[]) {
-  const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) }).use(staticPlugin, { root, ...config })
+  const app = offline(new AsterFlow()).use(staticPlugin, { root, ...config })
   for (const route of routes) app.controller(route)
   return app
 }
@@ -84,7 +82,7 @@ function makeRequest(app: App, url: string, headers: Record<string, string> = {}
 
 async function call(app: App, url: string, headers: Record<string, string> = {}, method = 'GET') {
   const request = makeRequest(app, url, headers, method)
-  const response = await app.driver.dispatch(request, (r: AsterResponse) => r)
+  const response = await app.adapter.dispatch(request, (r: AsterResponse) => r)
   // dispatch returns `T | undefined`: narrows without a cast (a type regression fails here).
   if (!(response instanceof AsterResponse)) throw new Error(`dispatch returned no response for ${url}`)
   const web = response.toResponse({ method })
@@ -530,11 +528,11 @@ describe('range requests', () => {
     }
     for (let i = 0; i < 20; i++) await batch()
     // Body cancelled on a real server: the ReadStream closes the fd on abort.
-    const real = new AsterFlow({ driver: adapters.node }).use(staticPlugin, { root })
-    await real.listen({ port: 0, host: '127.0.0.1' })
+    const real = on(new AsterFlow(), 'node').use(staticPlugin, { root })
+    await real.listen({ port: 0, hostname: '127.0.0.1' })
     try {
       for (let i = 0; i < 5; i++) {
-        const res = await fetch(`${httpUrl(real.driver.server as HttpServer)}/a.txt`)
+        const res = await fetch(`${httpUrl(real.adapter.server as HttpServer)}/a.txt`)
         await res.body?.cancel()
       }
     } finally {
@@ -661,27 +659,27 @@ describe('lifecycle', () => {
 
 const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
-/** Builds the test app (two plugin mounts) on each adapter's typed driver. */
-const withStatic = <D extends typeof adapters[keyof typeof adapters]>(driver: D) => new AsterFlow({ driver })
+/** Builds the test app (two plugin mounts) on each runtime. */
+const withStatic = (runtime: RuntimeName) => on(new AsterFlow(), runtime)
   .use(staticPlugin, { root, prefix: '/static' })
   .use(staticPlugin, { root, prefix: '/pre', precompressed: true })
 
-// Real servers (port 0): each adapter sends the descriptor stream through its transport.
+// Real servers (port 0): each runtime sends the descriptor stream through its transport.
 const targets: { name: string, start(): Promise<{ origin: string, close(): Promise<void> }> }[] = [
   {
     name: 'node',
     async start() {
-      const app = withStatic(adapters.node)
-      await app.listen({ port: 0, host: '127.0.0.1' })
-      return { origin: httpUrl(app.driver.server as HttpServer), close: () => app.close() }
+      const app = withStatic('node')
+      await app.listen({ port: 0, hostname: '127.0.0.1' })
+      return { origin: httpUrl(app.adapter.server as HttpServer), close: () => app.close() }
     }
   },
   {
     name: 'bun',
     async start() {
-      const app = withStatic(adapters.bun)
+      const app = withStatic('bun')
       await app.listen({ port: 0, hostname: '127.0.0.1' })
-      return { origin: (app.driver.server as { url: URL }).url.origin, close: () => app.close() }
+      return { origin: (app.adapter.server as { url: URL }).url.origin, close: () => app.close() }
     }
   }
 ]

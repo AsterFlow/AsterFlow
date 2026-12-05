@@ -4,18 +4,14 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { connect, type AddressInfo } from 'net'
 import { Readable } from 'stream'
 import { z } from 'zod'
-import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { Adapter } from '../packages/adapter/src/controllers/Adapter'
-import { Runtime, type AnyAdapter, type ServerHandle } from '../packages/adapter/src/types/adapter'
-import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
-import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
+import { AsterFlow, Logger, type LogLevel, type Adapter, type ServerHandle } from '../core/src/index'
 import { Mixin } from '../packages/plugin/src/mixin/Mixin'
 import { Plugin } from '../packages/plugin/src/controllers/Plugin'
-import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
+import { IncomingBody } from '../core/src/runtime/IncomingBody'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
 import { Method, Middleware, extend } from '../packages/router/src/index'
+import { on, standalone, nodeServer, type RuntimeName } from './helpers/runtime'
 
 class MemoryLogger extends Logger {
   readonly lines: string[]
@@ -74,12 +70,12 @@ function signal<T = void>() {
 interface LooseApp {
   listen(...args: unknown[]): Promise<void>
   close(options?: { force?: boolean }): Promise<void>
-  driver: Adapter<Runtime.Node>
+  adapter: Adapter
 }
 
 interface Target {
   name: string
-  driver: AnyAdapter
+  runtime: RuntimeName
   listen(app: LooseApp): Promise<string>
 }
 
@@ -88,24 +84,24 @@ const httpUrl = (server: HttpServer) => `http://127.0.0.1:${(server.address() as
 const targets: Target[] = [
   {
     name: 'node',
-    driver: adapters.node,
+    runtime: 'node',
     async listen(app) {
-      await app.listen({ port: 0, host: '127.0.0.1' })
-      return httpUrl(app.driver.server as HttpServer)
+      await app.listen({ port: 0, hostname: '127.0.0.1' })
+      return httpUrl(app.adapter.server as HttpServer)
     }
   },
   {
     name: 'bun',
-    driver: adapters.bun,
+    runtime: 'bun',
     async listen(app) {
       await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
-      return (app.driver.server as unknown as Bun.Server<unknown>).url.origin
+      return (app.adapter.server as unknown as Bun.Server<unknown>).url.origin
     }
   }
 ]
 
-function makeApp(driver: AnyAdapter, logger = new MemoryLogger()) {
-  const app = new AsterFlow({ driver: driver as Adapter<Runtime.Node>, logger })
+function makeApp(runtime: RuntimeName, logger = new MemoryLogger()) {
+  const app = on(new AsterFlow({ logger }), runtime)
   cleanup.push(() => app.close({ force: true }))
   return app
 }
@@ -232,13 +228,13 @@ describe('AsterResponse transport edge cases', () => {
   })
 
   test('a lazily opened file that fails becomes a clean 500 instead of a truncated 200 (node)', async () => {
-    const app = makeApp(adapters.node)
+    const app = makeApp('node')
       .controller(new Method({ path: '/missing' }).handler(({ response }) => response.stream(createReadStream('/definitely/not/here.txt'))))
       .controller(new Method({ path: '/present' }).handler(({ response }) => response.stream(createReadStream(import.meta.path), { contentType: 'text/plain' })))
       .controller(new Method({ path: '/bun-missing' }).handler(({ response }) => response.stream(Bun.file('/definitely/not/here.txt'))))
       .controller(new Method({ path: '/bun-present' }).handler(({ response }) => response.stream(Bun.file(import.meta.path))))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const url = httpUrl(app.driver.server!)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const url = httpUrl(nodeServer(app))
 
     const missing = await fetch(`${url}/missing`)
     expect(missing.status).toBe(500)
@@ -342,10 +338,10 @@ describe('streaming request bodies', () => {
         const text = await drain(request.getBodyStream()!, first.resolve)
         return response.success({ text })
       })
-    const app = makeApp(adapters.node).controller(route)
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    const app = makeApp('node').controller(route)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
-    const sent = await upload(httpUrl(app.driver.server!), '/upload', first.promise)
+    const sent = await upload(httpUrl(nodeServer(app)), '/upload', first.promise)
     expect(sent.status).toBe(200)
     expect(JSON.parse(sent.body)).toEqual({ text: 'first-second' })
     expect(seen).toEqual({ didRead: false, schema: undefined, middleware: undefined })
@@ -354,28 +350,28 @@ describe('streaming request bodies', () => {
   test('an onRequest hook can claim the live stream (node)', async () => {
     const first = signal()
     let didRead: boolean | undefined
-    const app = makeApp(adapters.node).use(Plugin.create({ name: 'proxy' }).on('onRequest', async ({ request, response }) => {
+    const app = makeApp('node').use(Plugin.create({ name: 'proxy' }).on('onRequest', async ({ request, response }) => {
       didRead = (request.raw as unknown as IncomingMessage).readableDidRead
       const text = await drain(request.getBodyStream()!, first.resolve)
       return response.success({ text })
     }))
-    await app.listen({ port: 0, host: '127.0.0.1' })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
 
-    const sent = await upload(httpUrl(app.driver.server!), '/anything', first.promise)
+    const sent = await upload(httpUrl(nodeServer(app)), '/anything', first.promise)
     expect(JSON.parse(sent.body)).toEqual({ text: 'first-second' })
     expect(didRead).toBe(false)
   })
 
   test('cancelling the request stream still lets the plugin answer 502 (node)', async () => {
-    const app = makeApp(adapters.node).use(Plugin.create({ name: 'proxy' }).on('onRequest', async ({ request, response }) => {
+    const app = makeApp('node').use(Plugin.create({ name: 'proxy' }).on('onRequest', async ({ request, response }) => {
       if (request.getTarget() !== '/proxy') return
       const reader = request.getBodyStream()!.getReader()
       await reader.read()
       await reader.cancel(new Error('upstream failed'))
       return response.status(502).send('bad gateway')
     })).controller(new Method({ path: '/ok' }).handler(({ response }) => response.success({ ok: true })))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const url = httpUrl(app.driver.server!)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const url = httpUrl(nodeServer(app))
 
     const sent = await fetch(`${url}/proxy`, { method: 'POST', body: 'x'.repeat(1 << 20) })
     expect(sent.status).toBe(502)
@@ -385,41 +381,20 @@ describe('streaming request bodies', () => {
 })
 
 describe('adapter lifecycle details', () => {
-  test.each(targets)('$name: the user callback runs on success and receives the listen error', async ({ driver }) => {
-    const listen = async (app: ReturnType<typeof makeApp>, port: number) => {
-      const calls: unknown[] = []
-      const failure = await Reflect.apply(app.listen, app, [{ port, host: '127.0.0.1', hostname: '127.0.0.1' }, (err: unknown) => calls.push(err)]).then(() => undefined, (err: unknown) => err)
-      return { calls, failure }
-    }
-    const app = makeApp(driver)
-    expect(await listen(app, 0)).toEqual({ calls: [null], failure: undefined })
-    const server = app.driver.server as unknown as { port?: number, address: () => AddressInfo }
+  test.each(targets)('$name: a listen error rejects and leaves no server', async ({ runtime }) => {
+    const app = makeApp(runtime)
+    await Reflect.apply(app.listen, app, [{ port: 0, hostname: '127.0.0.1' }])
+    const server = app.adapter.server as unknown as { port?: number, address: () => AddressInfo }
 
-    const busy = makeApp(driver)
-    const { calls, failure } = await listen(busy, server.port ?? server.address().port)
-    expect(failure).toBeInstanceOf(Error)
-    expect(calls).toEqual([failure])
-    expect(busy.driver.server).toBeUndefined()
-  })
-
-  test('adapter-level guards reject a second listen() on a standalone driver', async () => {
-    const node = Object.create(adapters.node) as Adapter<Runtime.Node>
-    const errors: Array<Error | null> = []
-    node.handle = { server: createServer(), stop: async () => {} }
-    await expect(node.listen({ port: 0 }, (err) => errors.push(err))).rejects.toThrow('already listening')
-    expect(errors[0]).toBeInstanceOf(Error)
-
-    const bun = Object.create(adapters.bun) as Adapter<Runtime.Bun>
-    bun.handle = { server: {} as Bun.Server<unknown>, stop: async () => {} }
-    const bunErrors: Array<Error | null> = []
-    await expect(bun.listen({ port: 0 }, (err) => bunErrors.push(err))).rejects.toThrow('already listening')
-    expect(bunErrors[0]?.message).toContain('already listening')
+    const busy = makeApp(runtime)
+    await expect(Reflect.apply(busy.listen, busy, [{ port: server.port ?? server.address().port, hostname: '127.0.0.1' }])).rejects.toThrow()
+    expect(busy.adapter.server).toBeUndefined()
   })
 
   test('Adapter.close(): a failing stop keeps the handle so close can be retried', async () => {
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
+    const adapter = standalone('node')
     let attempts = 0
-    const handle: ServerHandle<Runtime.Node> = {
+    const handle: ServerHandle = {
       server: createServer(),
       async stop() {
         attempts++
@@ -436,49 +411,12 @@ describe('adapter lifecycle details', () => {
     expect(adapter.handle).toBeUndefined()
     expect(attempts).toBe(2)
   })
-
-  test('NodeServer.closeServer(): a server that is not listening resolves; other errors reject', async () => {
-    await NodeServer.closeServer(createServer())
-    const broken = { close: (done: (err?: Error) => void) => done(Object.assign(new Error('close failed'), { code: 'EOTHER' })) }
-    await expect(NodeServer.closeServer(broken as unknown as HttpServer)).rejects.toThrow('close failed')
-  })
-
-  test('NodeServer.serverOptions(): only claimable, non-h2c upgrades become upgrade events', () => {
-    const adapter = new Adapter({ runtime: Runtime.Node, listen: () => {} })
-    const shouldUpgrade = (NodeServer.serverOptions(adapter) as { shouldUpgradeCallback(request: IncomingMessage): boolean }).shouldUpgradeCallback
-    const req = (upgrade?: string) => ({ headers: { upgrade } }) as unknown as IncomingMessage
-
-    expect(shouldUpgrade(req('websocket'))).toBe(false)
-    adapter.onUpgrade(() => true)
-    expect(shouldUpgrade(req('websocket'))).toBe(true)
-    expect(shouldUpgrade(req('h2c'))).toBe(false)
-    expect(shouldUpgrade(req(' H2C '))).toBe(false)
-    expect(NodeServer.isH2c(req())).toBe(false)
-  })
-
-  test('NodeServer.refuse() destroys a socket that can no longer be written', () => {
-    let destroyed = false
-    NodeServer.refuse({ writable: false, destroy: () => { destroyed = true } } as never)
-    expect(destroyed).toBe(true)
-  })
-
-  test('AdapterErrors helpers', () => {
-    const error = AdapterErrors.toError('plain')
-    expect(error).toBeInstanceOf(Error)
-    expect(error.cause).toBe('plain')
-    const original = new Error('kept')
-    expect(AdapterErrors.toError(original)).toBe(original)
-
-    class Tagged extends AsterResponse {}
-    expect(AdapterErrors.missingHandler(Tagged as typeof AsterResponse)).toBeInstanceOf(Tagged)
-    expect(AdapterErrors.bare().status).toBe(500)
-  })
 })
 
 describe('bare 500 on bun', () => {
   test('a response class whose transport always throws ends as an empty 500', async () => {
     const logger = new MemoryLogger()
-    const app = makeApp(adapters.bun, logger)
+    const app = makeApp('bun', logger)
       .use(Plugin.create({ name: 'broken-transport' }).mixin(
         Mixin.into(AsterResponse).overwrite('toResponse', function () { throw new Error('transport broken') })
       ))
@@ -495,9 +433,10 @@ describe('bare 500 on bun', () => {
 describe('bun upgrade without a websocket handler', () => {
   test('a handler that claims the upgrade falls back to routing with an error log', async () => {
     const logger = new MemoryLogger()
-    const app = makeApp(adapters.bun, logger)
+    const app = makeApp('bun', logger)
       .controller(new Method({ path: '/socket' }).handler(({ response }) => response.status(426).send('Upgrade Required')))
-    app.driver.onUpgrade(() => true)
+    let called = 0
+    app.adapter.onUpgrade(() => ++called > 0)
     const url = await targets[1]!.listen(app as unknown as LooseApp)
     const { port } = new URL(url)
 
@@ -516,7 +455,8 @@ describe('bun upgrade without a websocket handler', () => {
       socket.on('error', reject)
     })
     expect(raw).toStartWith('HTTP/1.1 426')
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler is registered'))).toBe(true)
+    expect(called).toBe(0)
+    expect(logger.lines).toEqual([])
   })
 })
 
@@ -525,13 +465,13 @@ describe.each(targets)('streamed response failures on $name', (target) => {
     const finished = signal()
     async function* infinite() {
       try {
-        // No timer: each adapter's pull/backpressure sets the pace.
+        // No timer: each runtime's pull/backpressure sets the pace.
         for (;;) yield 'x'.repeat(1024)
       } finally {
         finished.resolve()
       }
     }
-    const app = makeApp(target.driver)
+    const app = makeApp(target.runtime)
       .controller(new Method({ path: '/infinite' }).handler(({ response }) => response.stream(infinite(), { contentType: 'text/plain' })))
     const url = await target.listen(app as unknown as LooseApp)
 
@@ -552,7 +492,7 @@ describe.each(targets)('streamed response failures on $name', (target) => {
       await gate.promise
       throw new Error('mid-stream')
     }
-    const app = makeApp(target.driver, logger)
+    const app = makeApp(target.runtime, logger)
       .controller(new Method({ path: '/failing' }).handler(({ response }) => response.stream(failing(), { contentType: 'text/plain' })))
     const url = await target.listen(app as unknown as LooseApp)
 

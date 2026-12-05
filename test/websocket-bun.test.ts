@@ -2,7 +2,6 @@ import { WebSocketTestHelpers } from './websocket-helpers'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { AsterFlow, Logger, type LogDetails, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
 import { Method, inspect, mount } from '../packages/router/src/index'
 import { DEFAULT_CONFIG, WebSocketHub, websocketPlugin, type WebSocketConfig } from '../plugins/websocket/src/index'
 import { WebSocketConnection } from '../plugins/websocket/src/controllers/WebSocketConnection'
@@ -60,7 +59,7 @@ class Client {
 
 function makeApp(config: Partial<WebSocketConfig> = {}) {
   const drained: string[] = []
-  const app = new AsterFlow({ driver: adapters.bun, logger: new MemoryLogger() })
+  const app = new AsterFlow({ logger: new MemoryLogger() })
     .use(websocketPlugin, config)
     .controller(new Method({ path: '/chat/:room' }).ws({
       schema: z.object({ text: z.string() }),
@@ -83,8 +82,8 @@ function makeApp(config: Partial<WebSocketConfig> = {}) {
   return { app, drained }
 }
 
-const url = (app: { driver: { server?: unknown } }, path: string) => `ws://127.0.0.1:${(app.driver.server as Bun.Server<unknown>).port}${path}`
-const http = (app: { driver: { server?: unknown } }, path: string) => url(app, path).replace('ws://', 'http://')
+const url = (app: { adapter: { server?: unknown } }, path: string) => `ws://127.0.0.1:${(app.adapter.server as Bun.Server<unknown>).port}${path}`
+const http = (app: { adapter: { server?: unknown } }, path: string) => url(app, path).replace('ws://', 'http://')
 
 describe('websocket on bun', () => {
   test('open/params/headers, echo, binary, rooms and protocols', async () => {
@@ -162,7 +161,7 @@ describe('websocket on bun', () => {
   test('heartbeat: the Bun handler exposes sendPings/idleTimeout and follows the current upgrader config', async () => {
     const { app } = makeApp({ idleTimeout: 7, maxPayload: 1234 })
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    const handler = app.driver.upgrades.bunWebSocket
+    const handler = app.adapter.upgrades.socket
     expect(handler).toBeInstanceOf(BunSocketHandler)
     if (!(handler instanceof BunSocketHandler)) throw new Error('expected BunSocketHandler')
     expect([handler.sendPings, handler.idleTimeout, handler.maxPayloadLength, handler.perMessageDeflate]).toEqual([true, 7, 1234, false])
@@ -207,34 +206,24 @@ describe('websocket on bun', () => {
     const { app: other } = makeApp()
     await app.listen({ port: 0, hostname: '127.0.0.1' })
     await other.listen({ port: 0, hostname: '127.0.0.1' })
-    const firstHandler = app.driver.upgrades.bunWebSocket
+    const firstHandler = app.adapter.upgrades.socket
     expect(firstHandler).toBeInstanceOf(BunSocketHandler)
-    expect(other.driver.upgrades.bunWebSocket).toBeInstanceOf(BunSocketHandler)
-    expect(other.driver.upgrades.bunWebSocket).not.toBe(firstHandler)
+    expect(other.adapter.upgrades.socket).toBeInstanceOf(BunSocketHandler)
+    expect(other.adapter.upgrades.socket).not.toBe(firstHandler)
     const client = new Client(url(app, '/chat/a'))
     await client.next()
     await app.close()
     expect((await client.closed).code).toBe(1001)
-    expect(app.driver.upgrades.bunWebSocket).toBeUndefined()
-    expect(other.driver.upgrades.bunWebSocket).toBeInstanceOf(BunSocketHandler)
+    expect(app.adapter.upgrades.socket).toBeUndefined()
+    expect(other.adapter.upgrades.socket).toBeInstanceOf(BunSocketHandler)
 
     await app.listen({ port: 0, hostname: '127.0.0.1' })
-    expect(app.driver.upgrades.bunWebSocket).toBeInstanceOf(BunSocketHandler)
-    expect(app.driver.upgrades.bunWebSocket).not.toBe(firstHandler)
+    expect(app.adapter.upgrades.socket).toBeInstanceOf(BunSocketHandler)
+    expect(app.adapter.upgrades.socket).not.toBe(firstHandler)
     const again = new Client(url(app, '/chat/b'))
     expect(JSON.parse((await again.next())[0]!).room).toBe('b')
     again.socket.close()
     await again.closed
-  })
-
-  test('close does not clear a Bun handler that another party registered after listen', async () => {
-    const { app } = makeApp()
-    await app.listen({ port: 0, hostname: '127.0.0.1' })
-    const foreign = new BunSocketHandler(new WebSocketUpgrader(app, DEFAULT_CONFIG, new WebSocketHub()))
-    app.driver.upgrades.replaceBunWebSocket(foreign)
-    await app.close()
-    expect<unknown>(app.driver.upgrades.bunWebSocket).toBe(foreign)
-    app.driver.upgrades.clearBunWebSocket()
   })
 
   test('drain handler and BunTransport mapping', async () => {
@@ -261,7 +250,7 @@ describe('websocket on path-less routes', () => {
     mount(fsRoute, '/fs/:room')
     const plain = new Method().type(Method.GET).ws({ open(conn) { conn.send('mounted') } })
     mount(plain, '/plain')
-    const app = new AsterFlow({ driver: adapters.bun, logger: new MemoryLogger() })
+    const app = new AsterFlow({ logger: new MemoryLogger() })
       .use(websocketPlugin)
       .controller(fsRoute)
       .controller(plain)

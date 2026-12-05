@@ -23,8 +23,8 @@ export interface PluginProps {
   extension: Record<string, unknown>
 }
 
-/** `Runtime` from `@asterflow/adapter` (type only). */
-export type { Runtime } from '@asterflow/adapter'
+/** `Runtime` from `@asterflow/request` (type only). */
+export type { Runtime } from '@asterflow/request'
 /** `AsterRequest<Runtime>` (any runtime), the type of `HookArgs['request']`. */
 export type { AnyAsterRequest } from '@asterflow/request'
 

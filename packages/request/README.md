@@ -22,19 +22,19 @@ bun add @asterflow/request@next
 
 ## ❓ How to use
 
+The app creates one `AsterRequest` per request, on Bun and on Node.js alike, and hands it to the handler:
+
 ```ts
-import { createBunRequest } from '@asterflow/request'
+import { AsterFlow } from 'asterflow'
+import { Method } from '@asterflow/router'
 
-Bun.serve({
-  port: 3000,
-  async fetch(raw, server) {
-    const request = createBunRequest(raw, undefined, server)
-    return Response.json({ path: request.getPath(), ip: request.getIp(), body: await request.getBody() })
-  }
-})
+const app = new AsterFlow().controller(new Method({ path: '/' }).type(Method.POST).handler(async ({ request, response }) => {
+  return response.success({ path: request.getPath(), ip: request.getIp(), body: await request.getBody() })
+}))
+
+await app.listen({ port: 3000 })
+await app.close()
 ```
-
-`createNodeRequest` takes the `IncomingMessage` of `node:http` and gives the same `AsterRequest`.
 
 | Member | Gives |
 | --- | --- |
@@ -79,18 +79,15 @@ Every failure is a `BodyReadError`, with a `code` and the HTTP `status` that fit
 | `BodyAbortedError` | `BODY_ABORTED` | 499 | The client left halfway |
 
 ```ts
-import { BodyReadError, createBunRequest } from '@asterflow/request'
+import { BodyReadError } from '@asterflow/request'
+import { Method } from '@asterflow/router'
 
-Bun.serve({
-  port: 3000,
-  async fetch(raw) {
-    const request = createBunRequest(raw)
-    try {
-      return Response.json(await request.getBody())
-    } catch (err) {
-      if (BodyReadError.is(err)) return new Response(err.message, { status: err.status })
-      throw err
-    }
+export const echo = new Method({ path: '/echo' }).type(Method.POST).handler(async ({ request, response }) => {
+  try {
+    return response.success(await request.getBody())
+  } catch (err) {
+    if (BodyReadError.is(err)) return response.status(err.status).send(err.message)
+    throw err
   }
 })
 ```
@@ -176,7 +173,7 @@ See the [migration guide](../../docs/migration/2.x-to-3.0.md) for what changed f
 ## 🔗 Related packages
 
 - [asterflow](https://www.npmjs.com/package/asterflow): the framework
-- [@asterflow/adapter](https://www.npmjs.com/package/@asterflow/adapter): creates the requests for each runtime
+- [asterflow](https://www.npmjs.com/package/asterflow): creates the requests on Bun and Node.js
 - [@asterflow/response](https://www.npmjs.com/package/@asterflow/response): the other half
 - [@asterflow/multipart](https://www.npmjs.com/package/@asterflow/multipart): file uploads
 

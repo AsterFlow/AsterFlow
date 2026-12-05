@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
 import type { IncomingMessage } from 'http'
 import { PassThrough } from 'stream'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream } from '../packages/response/src/controllers/ResponseStream'
 import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
 
 
 afterEach(() => {

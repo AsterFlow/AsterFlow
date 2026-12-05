@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import type { Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateRouteManifest, hasDefaultExport } from '../plugins/fs/src/utils/codegen'
@@ -197,7 +195,7 @@ describe('fs plugin', () => {
     const app = new AsterFlow().use(fsRoutingPlugin, { path: dir })
     await app.listen({ port: 0 })
     try {
-      const { port } = (app.driver.server as Server).address() as AddressInfo
+      const { port } = app.server as Bun.Server<unknown>
       expect((await fetch(`http://127.0.0.1:${port}/café olé`)).status).toBe(200)
     } finally {
       await app.close()

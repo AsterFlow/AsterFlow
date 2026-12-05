@@ -76,7 +76,7 @@ function isExtendable(base: AnyClass): base is AnyClass & (new (...args: unknown
  * - `register()` accepts mixins until `lock()`; afterwards it throws.
  * - `get(Base)` returns the effective class: `Base` itself when no mixin reaches
  *   it (zero cost) or a compiled subclass (compiled once, cached).
- * - `upgrade(...objects)` swaps the prototype of objects that already exist (app, driver, loggers).
+ * - `upgrade(...objects)` swaps the prototype of objects that already exist (app, adapter, loggers).
  */
 export class ClassRegistry {
   readonly #mixins: Registered[]
@@ -177,8 +177,8 @@ export class ClassRegistry {
 
   /**
    * Inserts the compiled subclass into the prototype chain of existing objects.
-   * Intermediate objects (e.g. the `adapters.node` singleton under the app
-   * driver) are copied, never mutated. An object already upgraded stays as it is.
+   * Intermediate prototypes between the object and its class are copied, never
+   * mutated. An object already upgraded stays as it is.
    *
    * @param objects - Objects created before the lock.
    */

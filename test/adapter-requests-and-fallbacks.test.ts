@@ -1,22 +1,18 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { EventEmitter } from 'events'
-import { createServer, type IncomingMessage, type Server as HttpServer } from 'http'
+import { type IncomingMessage, type Server as HttpServer } from 'http'
 import { connect, type AddressInfo } from 'net'
 import { PassThrough, Readable } from 'stream'
-import { AsterFlow, Logger, type LogLevel } from '../core/src/index'
-import { adapters } from '../packages/adapter/src/index'
-import { UpgradeRegistry } from '../packages/adapter/src/controllers/UpgradeRegistry'
-import { AdapterErrors } from '../packages/adapter/src/utils/AdapterErrors'
-import { NodeServer } from '../packages/adapter/src/utils/NodeServer'
-import { createBunRequest } from '../packages/request/src/adapters/bun'
-import { createNodeRequest } from '../packages/request/src/adapters/node'
+import { AsterFlow, Logger, type LogLevel, UpgradeRegistry } from '../core/src/index'
 import { Request as AsterRequest } from '../packages/request/src/controllers/Request'
 import { HeaderMap } from '../packages/request/src/utils/HeaderMap'
-import { IncomingBody } from '../packages/request/src/utils/IncomingBody'
+import { IncomingBody } from '../core/src/runtime/IncomingBody'
 import { AsterResponse } from '../packages/response/src/controllers/Response'
 import { ResponseStream, ResponseStreamError } from '../packages/response/src/controllers/ResponseStream'
 import { HttpErrorBody } from '../packages/response/src/utils/HttpErrorBody'
 import { Method } from '../packages/router/src/index'
+import { request as createBunRequest } from '../core/src/runtime/bun'
+import { request as createNodeRequest } from '../core/src/runtime/node'
+import { on } from './helpers/runtime'
 
 class QuietLogger extends Logger {
   readonly lines: string[] = []
@@ -73,9 +69,6 @@ describe('Bun request adapter', () => {
     expect(request.getBodyStream()).toBeNull()
   })
 
-  test('a missing request throws', () => {
-    expect(() => createBunRequest(undefined as unknown as Request)).toThrow('[BunAdapter] Request object is required')
-  })
 })
 
 describe('Node request adapter', () => {
@@ -103,11 +96,11 @@ describe('Node request adapter', () => {
   })
 
   test('HeaderMap.flatten joins repeated headers of a real Node request', async () => {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .controller(new Method({ path: '/headers' }).handler(({ request, response }) => response.success(request.getHeaders())))
     cleanup.push(() => app.close({ force: true }))
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    const { port } = (app.driver.server as HttpServer).address() as AddressInfo
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    const { port } = (app.adapter.server as HttpServer).address() as AddressInfo
 
     const raw = await new Promise<string>((resolve, reject) => {
       const socket = connect(port, '127.0.0.1', () => {
@@ -246,48 +239,13 @@ describe('Response helpers', () => {
 })
 
 describe('Adapter fallbacks', () => {
-  test('AdapterErrors converts values and logs without a logger', () => {
-    const wrapped = AdapterErrors.toError('plain')
-    expect(wrapped.message).toBe('plain')
-    expect(wrapped.cause).toBe('plain')
-    const original = console.error
-    const printed: unknown[] = []
-    console.error = (...args: unknown[]) => { printed.push(args[0]) }
-    try {
-      expect(AdapterErrors.toResponse(new Error('x')).serialize().status).toBe(500)
-    } finally {
-      console.error = original
-    }
-    expect(printed).toEqual(['Unhandled exception in adapter:'])
-    const thrown = new AsterResponse().status(418)
-    expect(AdapterErrors.toResponse(thrown)).toBe(thrown)
-    expect(AdapterErrors.missingHandler().serialize().status).toBe(500)
-    expect(AdapterErrors.bare().status).toBe(500)
-  })
-
   test('reportStreamError logs aborts in debug and failures in error', () => {
     const logger = new QuietLogger()
-    const app = new AsterFlow({ driver: adapters.node, logger })
-    const driver = app.driver
-    driver.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: true }))
-    driver.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: false }))
+    const app = on(new AsterFlow({ logger }), 'node')
+    const adapter = app.adapter
+    adapter.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: true }))
+    adapter.reportStreamError(new ResponseStreamError('x', { cause: new Error('c'), aborted: false }))
     expect(logger.lines).toContain('error:Failed to stream the response body')
-  })
-
-  test('closeServer rejects on errors other than ERR_SERVER_NOT_RUNNING', async () => {
-    const failing = { close: (cb: (err?: Error) => void) => cb(Object.assign(new Error('nope'), { code: 'EOTHER' })) } as unknown as HttpServer
-    await expect(NodeServer.closeServer(failing)).rejects.toThrow('nope')
-    const stopped = { close: (cb: (err?: Error) => void) => cb(Object.assign(new Error('x'), { code: 'ERR_SERVER_NOT_RUNNING' })) } as unknown as HttpServer
-    await NodeServer.closeServer(stopped)
-    const real = createServer()
-    await new Promise<void>((resolve) => real.listen(0, '127.0.0.1', resolve))
-    await NodeServer.closeServer(real)
-  })
-
-  test('refuse destroys a socket that is no longer writable', () => {
-    const socket = Object.assign(new EventEmitter(), { writable: false, destroyed: false, destroy() { this.destroyed = true } })
-    NodeServer.refuse(socket as never)
-    expect(socket.destroyed).toBe(true)
   })
 
   test('UpgradeRegistry unsubscribe is idempotent and onChange can be removed', async () => {
@@ -307,7 +265,7 @@ describe('Adapter fallbacks', () => {
 
 describe('AsterFlow route registration', () => {
   test('group() registers controllers under a basePath and routes.list() lists them', () => {
-    const app = new AsterFlow({ driver: adapters.node, logger: new QuietLogger() })
+    const app = on(new AsterFlow({ logger: new QuietLogger() }), 'node')
       .group({ basePath: '/api', controllers: [new Method({ path: '/a' }).handler(({ response }) => response.success({}))] })
     expect(app.routes.list().map((entry) => entry.path)).toContain('/api/a')
   })

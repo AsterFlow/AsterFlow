@@ -1,4 +1,3 @@
-import { adapters, type Adapter, type AnyAdapter, type CloseOptions, type Runtime } from '@asterflow/adapter'
 import type {
   AnyPlugin,
   AnyResolvedPlugin,
@@ -8,25 +7,34 @@ import type {
   PluginRegistry
 } from '@asterflow/plugin'
 import { ClassRegistry, HookRunner, MixinPhaseError, Plugin, PluginConfigError } from '@asterflow/plugin'
-import { BodyReadError, BodyTooLargeError, checkBodySetting, type Request } from '@asterflow/request'
+import { BodyReadError, BodyTooLargeError, type Request, type Runtime } from '@asterflow/request'
+import { checkBodySetting } from '@asterflow/request/internal'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream } from '@asterflow/response'
 import { Method, Routes, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
 import { ErrorLog } from 'url-ast'
 import { Logger } from './Logger'
+import { Adapter } from '../runtime/index'
 import type { AsterFlowDef, AsterFlowOptions, DefaultAsterFlowDef } from '../types/asterflow'
 import type { AsterFlowApp, UseArgs, WithExtension, WithRoutes } from '../types/asterflowInternal'
 import type { RoutePairs } from '../types/routes'
+import type { CloseOptions, ListenOptions, ServerMap } from '../types/runtime'
 
 /**
- * AsterFlow application: routes, plugins and the adapter (driver) that serves them.
+ * AsterFlow application: routes, plugins and the adapter that serves them on the
+ * runtime the process runs on (Bun or Node.js, picked automatically).
  *
  * Hook dispatch is delegated to a `HookRunner` and mixin compilation to a
  * `ClassRegistry`, both from `@asterflow/plugin`.
  *
- * @typeParam Def - Application definition (driver, typed routes, plugin extensions).
+ * @typeParam Def - Application definition (typed routes, plugin extensions).
  */
 export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlowDef> {
-  readonly driver!: Def['drive']
+  /**
+   * Serves the app on the runtime of the process; plugins use it for upgrades (`onUpgrade`) and `dispatch`.
+   *
+   * @internal
+   */
+  readonly adapter: Adapter
   /** Route table: registration (`add`), lookup (`find`, `match`) and introspection (`list`). */
   readonly routes!: Def['routes']
   /** Root logger of the app (`options.logger` or `new Logger()`). */
@@ -49,12 +57,10 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   #listening: Promise<void> | undefined = undefined
 
   /**
-   * @param options - Driver, root logger, body limits and proxy trust.
-   * @throws {TypeError} When `driver` is not an adapter or a body limit is not a number.
+   * @param options - Root logger, body limits and proxy trust.
+   * @throws {TypeError} When a body limit is not a number.
    */
-  constructor(options?: AsterFlowOptions<Def['drive']>) {
-    const base: AnyAdapter = options?.driver ?? adapters.node
-    if (typeof base.clone !== 'function') throw new TypeError('driver must be an adapter, such as adapters.bun: import { adapters } from \'@asterflow/adapter\'')
+  constructor(options?: AsterFlowOptions) {
     this.logger = options?.logger ?? new Logger()
     this.#runner = new HookRunner({
       instance: this,
@@ -62,7 +68,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       createErrorResponse: (err) => new (this.classes.get(AsterResponse))().internalServerError(HttpErrorBody.internal(err))
     })
     this.classes.bindContext((name) => this.#contexts.get(name))
-    const driver = base.clone({
+    this.adapter = new Adapter({
       logger: this.logger.child('adapter'),
       classes: this.classes,
       limits: Object.freeze({
@@ -79,7 +85,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     })
     // Before `listen()` the plugin of a route may still be registered: `start()` checks those routes.
     const check = (entry: RouteEntry): void => { if (this.classes.locked) this.#checkRoute(entry) }
-    Object.assign(this, { driver, routes: new Routes({ logger: this.logger, check }) })
+    Object.assign(this, { routes: new Routes({ logger: this.logger, check }) })
   }
 
   /**
@@ -168,18 +174,38 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
     return this.#contexts.get(typeof target === 'string' ? target : target.name)
   }
 
+  /** Runtime that serves the app: Bun when the process runs on Bun, Node.js otherwise. */
+  get runtime(): Runtime {
+    return this.adapter.runtime
+  }
+
+  /** Native server (`Bun.Server` or `http.Server`, see `runtime`) after `listen()`; `undefined` before it and after `close()`. Narrow it with `is()`. */
+  get server(): ServerMap[Runtime] | undefined {
+    return this.adapter.server
+  }
+
+  /**
+   * Tells whether the app runs on `runtime`, narrowing `runtime` and `server`:
+   * after `if (app.is(Runtime.Bun))`, `app.server` is a `Bun.Server`.
+   *
+   * @param runtime - Runtime to check.
+   */
+  is<R extends Runtime>(runtime: R): this is { readonly runtime: R, readonly server: ServerMap[R] | undefined } {
+    return this.adapter.runtime === runtime
+  }
+
   /**
    * Resolves plugin contexts and starts the server between `beforeInitialize`
    * and `afterInitialize`.
    *
-   * @param args - Arguments of the driver `listen`.
+   * @param options - Port and interface.
    * @throws When the app is already listening (or starting): call `close()` first.
    * Also when a route has no handler or uses a plugin that is not registered, when the server cannot start (port in use) or a lifecycle hook fails: a
    * rejected `listen()` never leaves the server up.
    */
-  async listen(...args: Parameters<Def['drive']['listen']>) {
-    if (this.#listening || this.driver.handle) throw new Error('The app is already listening; call close() before calling listen() again')
-    const listening = this.start(args)
+  async listen(options?: ListenOptions): Promise<void> {
+    if (this.#listening || this.adapter.handle) throw new Error('The app is already listening; call close() before calling listen() again')
+    const listening = this.start(options)
     this.#listening = listening
     try {
       await listening
@@ -189,13 +215,13 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Body of `listen()`: mixins, plugin contexts and the driver `listen`.
+   * Body of `listen()`: mixins, plugin contexts and the adapter `listen`.
    *
-   * @param args - Arguments of the driver `listen`.
+   * @param options - Port and interface.
    */
-  protected async start(args: Parameters<Def['drive']['listen']>): Promise<void> {
+  protected async start(options?: ListenOptions): Promise<void> {
     this.classes.lock()
-    this.classes.upgrade(this, this.driver, this.driver.upgrades, this.routes, ...this.#loggers())
+    this.classes.upgrade(this, this.adapter, this.adapter.upgrades, this.routes, ...this.#loggers())
 
     PluginConfigError.check(this.#plugins)
     for (const entry of this.routes.list()) this.#checkRoute(entry)
@@ -203,11 +229,11 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
 
     await this.#runner.run('beforeInitialize', {})
     try {
-      await Reflect.apply(this.driver.listen, this.driver, args)
+      await this.adapter.listen(options)
       await this.#runner.run('afterInitialize', {})
     } catch (err) {
       // The caller of a rejected `listen()` assumes nothing is running.
-      await this.driver.close({ force: true }).catch((failure: unknown) => this.logger.error('Failed to stop the server after a failed listen()', failure))
+      await this.adapter.close({ force: true }).catch((failure: unknown) => this.logger.error('Failed to stop the server after a failed listen()', failure))
       throw err
     }
   }
@@ -228,14 +254,12 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Every logger the mixins upgrade: the root logger, the driver logger (when
-   * set) and the logger of each plugin.
+   * Every logger the mixins upgrade: the root logger, the adapter logger and the logger of each plugin.
    *
    * @returns The loggers, possibly repeated (`ClassRegistry.upgrade` changes each object once).
    */
   #loggers(): object[] {
-    const loggers: object[] = [this.logger]
-    if (this.driver.logger) loggers.push(this.driver.logger)
+    const loggers: object[] = [this.logger, this.adapter.logger]
     for (const plugin of this.#plugins) loggers.push(plugin.logger)
     return loggers
   }
@@ -269,7 +293,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   }
 
   /**
-   * Stops the server: plugin `beforeClose`, `driver.close()` and `onClose`.
+   * Stops the server: plugin `beforeClose`, `adapter.close()` and `onClose`.
    * Hooks run even without `listen()`. A `listen()` still in progress is
    * awaited first (the server it starts is closed too). Concurrent calls get
    * the same `Promise`; once it settles, a new `close()` runs again (repeated
@@ -277,7 +301,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
    * throws does not stop the others: the server stops, `onClose` runs and the
    * `Promise` then rejects with the error (an `AggregateError` for several).
    *
-   * @param options - Driver close options.
+   * @param options - Close options.
    * @returns Resolves when the app is closed.
    */
   close(options?: CloseOptions): Promise<void> {
@@ -288,7 +312,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
   /**
    * Body of `close()`.
    *
-   * @param options - Driver close options.
+   * @param options - Close options.
    */
   async #runClose(options?: CloseOptions): Promise<void> {
     try {
@@ -298,7 +322,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
       const collect = (err: unknown): void => { errors.push(...(err instanceof AggregateError ? err.errors : [err])) }
       await this.#runner.run('beforeClose', {}).catch(collect)
       let stopped = true
-      await this.driver.close(options).catch((err: unknown) => {
+      await this.adapter.close(options).catch((err: unknown) => {
         stopped = false
         collect(err)
       })
@@ -452,7 +476,7 @@ export class AsterFlowInstance<const Def extends AsterFlowDef = DefaultAsterFlow
 export type AsterFlow<Def extends AsterFlowDef = AsterFlowDef> = AsterFlowApp<Def>
 
 /** Constructor of the AsterFlow application (see `AsterFlowInstance`). */
-export const AsterFlow: new <Drive extends AnyAdapter = Adapter<Runtime.Node>>(
-  options?: AsterFlowOptions<Drive>
+export const AsterFlow: new (
+  options?: AsterFlowOptions
   // Plain literal (no MergeProps/Omit): the chain starts flat; see test-d/ts-depth.test-d.ts (IsFlatDef).
-) => AsterFlowApp<{ drive: Drive, routes: DefaultAsterFlowDef['routes'], extension: DefaultAsterFlowDef['extension'] }> = AsterFlowInstance
+) => AsterFlowApp<{ routes: DefaultAsterFlowDef['routes'], extension: DefaultAsterFlowDef['extension'] }> = AsterFlowInstance

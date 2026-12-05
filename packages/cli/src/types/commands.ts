@@ -9,7 +9,7 @@ export interface ListOptions {
 export interface InitOptions {
   directory?: string
   name?: string
-  adapter?: string
+  runtime?: string
   /** Comma-separated plugin ids, e.g. "fs,multipart" - same style as `asterflow add`. */
   plugins?: string
   /** Comma-separated example ids, e.g. "hello,upload", or "none" - same style as `plugins`. */

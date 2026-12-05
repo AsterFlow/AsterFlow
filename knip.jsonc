@@ -11,7 +11,7 @@
       // and dependencies of the workspaces that the tests also import.
       "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "tsdown", "url-ast", "ws"]
     },
-    "packages/*": { "entry": "src/index.ts" },
+    "packages/*": { "entry": ["src/index.ts", "src/internal.ts"] },
     "plugins/*": { "entry": ["src/index.ts", "bench/*.ts"], "ignoreDependencies": ["mitata"] },
     "benchmark": {
       "entry": ["http/{run,server}.ts", "micro/{index,*.bench}.ts", "scripts/*.ts", "apps/kitchen-sink/routes/**/*.ts"]

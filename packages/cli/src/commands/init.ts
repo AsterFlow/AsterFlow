@@ -16,7 +16,7 @@ import { isFolderEmpty } from '../helpers/isFolderEmpty'
 import { isWriteable } from '../helpers/isWriteable'
 import { CLI_VERSION } from '../helpers/npmVersion'
 import { projectNameFrom, validateProjectName } from '../helpers/validateProjectName'
-import { ADAPTER_IDS, ADAPTER_REGISTRY } from '../registry/adapters'
+import { RUNTIME_IDS, RUNTIMES } from '../registry/runtimes'
 import { CATEGORY_LABELS, pluginCatalog } from '../registry/catalog/PluginCatalog'
 import { installCommand, isBunAvailable, resolvePackageManager, scriptCommand } from '../utils/packageManager'
 import type { InitOptions } from '../types/commands'
@@ -80,19 +80,19 @@ export async function runInit(options: InitOptions): Promise<void> {
   }))
   if (p.isCancel(name)) return p.cancel('Cancelled.')
 
-  if (options.adapter && !ADAPTER_REGISTRY[options.adapter]) {
-    return fail(`Unknown adapter "${options.adapter}". Available: ${ADAPTER_IDS.join(', ')}`)
+  if (options.runtime && !RUNTIMES[options.runtime]) {
+    return fail(`Unknown runtime "${options.runtime}". Available: ${RUNTIME_IDS.join(', ')}`)
   }
 
   const packageManager = resolvePackageManager(options.packageManager, targetDir)
   // Someone who came through npm, pnpm or yarn may not have Bun at all.
-  const defaultAdapter = packageManager === 'bun' ? 'bun' : 'node'
-  const adapterId = options.adapter || (skipPrompts ? defaultAdapter : await p.select({
-    message: 'Which adapter do you want to use?',
-    options: Object.values(ADAPTER_REGISTRY).map((adapter) => ({ value: adapter.id, label: adapter.label })),
-    initialValue: defaultAdapter
+  const defaultRuntime = packageManager === 'bun' ? 'bun' : 'node'
+  const runtimeId = options.runtime || (skipPrompts ? defaultRuntime : await p.select({
+    message: 'Which runtime do you want to use?',
+    options: Object.values(RUNTIMES).map((runtime) => ({ value: runtime.id, label: runtime.label })),
+    initialValue: defaultRuntime
   }))
-  if (p.isCancel(adapterId)) return p.cancel('Cancelled.')
+  if (p.isCancel(runtimeId)) return p.cancel('Cancelled.')
 
   const selectedPlugins = options.plugins !== undefined ? parseIds(options.plugins) : skipPrompts ? DEFAULTS.plugins : await p.groupMultiselect({
     message: 'Which plugins do you want to start with? (space to select, enter to confirm)',
@@ -111,8 +111,8 @@ export async function runInit(options: InitOptions): Promise<void> {
   // Deselecting everything (or `--plugins ''`) falls back to the defaults
   // rather than scaffolding a project with no routing story at all.
   const requestedIds = selectedPlugins.length > 0 ? selectedPlugins : DEFAULTS.plugins
-  const adapter = ADAPTER_REGISTRY[adapterId]!
-  const draft = new ProjectPlan({ adapter, pluginIds: requestedIds })
+  const runtime = RUNTIMES[runtimeId]!
+  const draft = new ProjectPlan({ runtime, pluginIds: requestedIds })
   const pluginIds = draft.plugins.map((spec) => spec.id)
   const usableExampleIds = draft.examples.map((example) => example.id)
 
@@ -136,8 +136,8 @@ export async function runInit(options: InitOptions): Promise<void> {
   const install = options.install ?? (skipPrompts ? DEFAULTS.install : await p.confirm({ message: 'Install dependencies now?', initialValue: DEFAULTS.install }))
   if (p.isCancel(install)) return p.cancel('Cancelled.')
 
-  if (install && (adapterId === 'bun' || packageManager === 'bun') && !isBunAvailable()) {
-    return fail('This project needs Bun, which is not on the PATH. Install it (https://bun.sh), or create a Node project with --adapter node --use-npm. No file was written.')
+  if (install && (runtimeId === 'bun' || packageManager === 'bun') && !isBunAvailable()) {
+    return fail('This project needs Bun, which is not on the PATH. Install it (https://bun.sh), or create a Node project with --runtime node --use-npm. No file was written.')
   }
 
   const git = options.git ?? (skipPrompts ? DEFAULTS.git : await p.confirm({ message: 'Initialize a git repository?', initialValue: DEFAULTS.git }))
@@ -145,7 +145,7 @@ export async function runInit(options: InitOptions): Promise<void> {
 
   if (explainDefaults) {
     const lines: string[] = []
-    if (options.adapter === undefined) lines.push(`  --adapter <id>   ${adapterId}  (available: ${ADAPTER_IDS.join(', ')})`)
+    if (options.runtime === undefined) lines.push(`  --runtime <id>   ${runtimeId}  (available: ${RUNTIME_IDS.join(', ')})`)
     if (options.plugins === undefined) lines.push(`  --plugins <ids>  ${pluginIds.join(',')}  (available: ${pluginCatalog.ids.join(', ')})`)
     if (options.routes === undefined && options.examples === undefined) lines.push(`  --routes <ids>   ${templateIds.length > 0 ? templateIds.join(',') : 'none'}  (or --no-examples)`)
     if (options.install === undefined) lines.push(`  --no-install     skip installing dependencies  (default: ${install ? 'installs' : 'skips'})`)
@@ -153,7 +153,7 @@ export async function runInit(options: InitOptions): Promise<void> {
     if (lines.length > 0) p.note(lines.join('\n'), 'Using defaults for unprovided options')
   }
 
-  const plan = new ProjectPlan({ adapter, pluginIds: requestedIds, examples: templateIds })
+  const plan = new ProjectPlan({ runtime, pluginIds: requestedIds, examples: templateIds })
   for (const note of plan.notes()) p.log.info(note)
 
   const spinner = p.spinner()

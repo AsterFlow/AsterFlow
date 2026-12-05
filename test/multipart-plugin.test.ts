@@ -2,19 +2,18 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { AsterFlow } from '../core/src/index'
-import { Adapter, Runtime } from '../packages/adapter/src/index'
 import { Request } from '../packages/request/src/index'
 import type { AsterResponse } from '../packages/response/src/index'
 import { Method, mount, type AnyRouter } from '../packages/router/src/index'
 import * as multipartModule from '../plugins/multipart/src/index'
 import { MultipartParser, MultipartRequest, multipartPlugin } from '../plugins/multipart/src/index'
 import { tempDir } from './helpers/temp-dir'
+import { offline } from './helpers/runtime'
 
-const driver = new Adapter({ runtime: Runtime.Node, listen: () => {} })
 const BOUNDARY = '----plugin'
 
 function makeApp(...routes: AnyRouter[]) {
-  const app = new AsterFlow({ driver }).use(multipartPlugin)
+  const app = offline(new AsterFlow()).use(multipartPlugin)
   for (const route of routes) app.controller(route)
   return app
 }
@@ -29,7 +28,7 @@ async function send(app: App, path: string, init: RequestInit) {
     getMethod: () => raw.method,
     getTarget: () => new URL(raw.url).pathname
   })
-  const response = await app.driver.dispatch(request as never, (r) => r) as AsterResponse
+  const response = await app.adapter.dispatch(request as never, (r) => r) as AsterResponse
   const web = response.toResponse()
   return { status: web.status, body: await web.json() as Record<string, unknown> }
 }

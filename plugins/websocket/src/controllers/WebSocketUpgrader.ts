@@ -1,4 +1,4 @@
-import type { Adapter, BunUpgradeContext, Runtime, UpgradeContext } from '@asterflow/adapter'
+import type { BunUpgradeContext, UpgradeContext } from 'asterflow'
 import { AsterResponse } from '@asterflow/response'
 import { WebSocketServer } from 'ws'
 import type { WebSocketConfig, WebSocketRequest } from '../types/websocket'
@@ -17,9 +17,8 @@ import type { BunServerSocketLike, WebSocketTransport } from '../types/websocket
 import { BunTransport, NodeTransport } from './WebSocketTransport'
 
 /**
- * `websocket` handlers of the `Bun.serve` of an upgrader. Registered per app with
- * `upgrades.replaceBunWebSocket()` in `start()` and removed with
- * `clearBunWebSocket()` in `stop()`. The options are getters read by
+ * `websocket` handlers of the `Bun.serve` of an upgrader. Set per app with
+ * `adapter.upgrades.set()` by `start()` and cleared by `stop()`. The options are getters read by
  * `Bun.serve` on every `listen()`.
  */
 export class BunSocketHandler {
@@ -109,10 +108,10 @@ export class WebSocketUpgrader {
   /** Registers the upgrade handler (and, on Bun, the socket handlers). */
   start(): void {
     if (this.#off) return
-    this.#off = this.app.driver.onUpgrade((context: UpgradeContext) => this.handle(context))
-    if (this.app.driver.runtime === 'bun') {
+    this.#off = this.app.adapter.onUpgrade((context: UpgradeContext) => this.handle(context))
+    if (this.app.adapter.runtime === 'bun') {
       this.#bunHandler = new BunSocketHandler(this)
-      this.app.driver.upgrades.replaceBunWebSocket(this.#bunHandler)
+      this.app.adapter.upgrades.set(this.#bunHandler)
     } else this.heartbeat.start()
   }
 
@@ -126,7 +125,7 @@ export class WebSocketUpgrader {
     this.#off?.()
     this.#off = undefined
     // Only clears if the registered handler is still this upgrader's
-    if (this.#bunHandler && this.app.driver.upgrades.bunWebSocket === this.#bunHandler) this.app.driver.upgrades.clearBunWebSocket()
+    if (this.#bunHandler && this.app.adapter.upgrades.socket === this.#bunHandler) this.app.adapter.upgrades.set(undefined)
     this.#bunHandler = undefined
     this.heartbeat.stop()
     for (const wss of this.#servers.values()) wss.close()
@@ -199,7 +198,7 @@ export class WebSocketUpgrader {
   private toResponse(err: unknown): AsterResponse {
     if (!(err instanceof WebSocketError)) this.logger?.error('WebSocket upgrade failed', err)
     const error = err instanceof WebSocketError ? err : new WebSocketError(500, 'WS_UPGRADE_FAILED', 'Internal server error')
-    return error.toResponse(new (this.app.driver.classes.get(AsterResponse))())
+    return error.toResponse(new (this.app.adapter.classes.get(AsterResponse))())
   }
 
   /**
@@ -216,7 +215,7 @@ export class WebSocketUpgrader {
     const { socket } = context
     // Without a listener, a client reset during the write would be an uncaught exception.
     socket.once('error', () => socket.destroy())
-    await (this.app.driver as Adapter<Runtime>).dispatch(context.request, (final) => RawResponse.end(socket, final), response)
+    await this.app.adapter.dispatch(context.request, (final) => RawResponse.end(socket, final), response)
     return true
   }
 

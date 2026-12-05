@@ -4,12 +4,12 @@ import { PassThrough, Readable } from 'node:stream'
 import type { ServerResponse } from 'node:http'
 import zlib from 'node:zlib'
 import { z } from 'zod'
-import { AsterFlow, Logger, type AnyAsterflow } from '../core/src/index'
-import { Adapter, adapters, Runtime } from '../packages/adapter/src/index'
+import { AsterFlow, Logger, type AnyAsterflow, Adapter, Runtime } from '../core/src/index'
 import { Plugin } from '../packages/plugin/src/index'
 import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { Method, inspect, type AnyRouter } from '../packages/router/src/index'
+import { offline, bunServer } from './helpers/runtime'
 import defaultExport, {
   CompressibleType,
   Compressor,
@@ -17,7 +17,6 @@ import defaultExport, {
   type CompressionOptions
 } from '../plugins/compression/src/index'
 
-const driver = new Adapter({ runtime: Runtime.Bun, listen: () => {} })
 const BIG = { items: Array.from({ length: 200 }, (_, i) => ({ id: i, name: `item-${i}` })) }
 const BIG_JSON = JSON.stringify(BIG)
 const TEXT = 'lorem ipsum dolor sit amet '.repeat(200)
@@ -102,7 +101,7 @@ async function* forever() {
 }
 
 function makeApp(options?: CompressionOptions, extra: (app: AnyAsterflow) => void = () => {}): AnyAsterflow {
-  const app: AnyAsterflow = new AsterFlow({ driver })
+  const app: AnyAsterflow = offline(new AsterFlow(), 'bun')
   extra(app)
   app.use(compressionPlugin, options)
   for (const route of routes()) app.controller(route)
@@ -128,7 +127,7 @@ function makeRequest(app: AnyAsterflow, path: string, init: Init = {}) {
 }
 
 async function call(app: AnyAsterflow, path: string, init: Init = {}) {
-  const response = await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, path, init), (r) => r)
+  const response = await (app.adapter as Adapter).dispatch(makeRequest(app, path, init), (r) => r)
   if (!response) throw new Error('dispatch resolved undefined')
   const web = response.toResponse({ method: init.method })
   const bytes = new Uint8Array(await web.arrayBuffer())
@@ -374,7 +373,7 @@ describe('compressionPlugin', () => {
 
   test.each(Compressor.ENCODINGS.filter((enc) => Compressor.supports(enc)))('progressive %s streams are flushed per chunk', async (encoding) => {
     const app = await listen(makeApp({ encodings: [encoding] }))
-    const response = await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, '/ndjson-forever', accept(encoding)), (r) => r)
+    const response = await (app.adapter as Adapter).dispatch(makeRequest(app, '/ndjson-forever', accept(encoding)), (r) => r)
     expect(response!.getHeader('content-encoding')).toBe(encoding)
     const reader = response!.toResponse().body!.getReader()
     const { value } = await reader.read()
@@ -489,7 +488,7 @@ describe('compressionPlugin', () => {
     try {
       const modeFor = async (type: string) => {
         const response = new AsterResponse().setHeader('Content-Type', type).send(TEXT)
-        await new Compressor({ filter: () => true }).apply(makeRequest(new AsterFlow({ driver }), '/', accept('br')), response)
+        await new Compressor({ filter: () => true }).apply(makeRequest(offline(new AsterFlow(), 'bun'), '/', accept('br')), response)
         return (spy.mock.calls.at(-1)![1] as zlib.BrotliOptions).params![zlib.constants.BROTLI_PARAM_MODE]
       }
       expect(await modeFor('TEXT/HTML; charset=utf-8')).toBe(zlib.constants.BROTLI_MODE_TEXT)
@@ -538,7 +537,7 @@ describe('compressionPlugin', () => {
 
   test('a failing stream source destroys the transform and is logged', async () => {
     const app = await listen(makeApp())
-    const response = await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, '/gen-fail', accept('gzip')), (r) => r)
+    const response = await (app.adapter as Adapter).dispatch(makeRequest(app, '/gen-fail', accept('gzip')), (r) => r)
     expect(response!.getHeader('content-encoding')).toBe('gzip')
     const collected: Uint8Array[] = []
     const read = (async () => {
@@ -551,7 +550,7 @@ describe('compressionPlugin', () => {
 
   test('client aborts are not logged', async () => {
     const app = await listen(makeApp())
-    const response = await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, '/gen', accept('gzip')), (r) => r)
+    const response = await (app.adapter as Adapter).dispatch(makeRequest(app, '/gen', accept('gzip')), (r) => r)
     const transform = response!.serialize().body as Readable
     transform.destroy()
     await new Promise((resolve) => setImmediate(resolve))
@@ -559,7 +558,7 @@ describe('compressionPlugin', () => {
   })
 
   test('malformed Content-Length on a stream means unknown size', async () => {
-    const request = makeRequest(new AsterFlow({ driver }), '/', accept('gzip'))
+    const request = makeRequest(offline(new AsterFlow(), 'bun'), '/', accept('gzip'))
     for (const [length, expected] of [['abc', 'gzip'], ['1,2', 'gzip'], ['', 'gzip'], ['5', undefined]] as const) {
       const response = new AsterResponse().stream(chunks(), { contentType: 'text/plain' }).setHeader('Content-Length', length)
       await new Compressor().apply(request, response)
@@ -618,14 +617,14 @@ describe('compressionPlugin', () => {
     const collected: Buffer[] = []
     sink.on('data', (c: Buffer) => collected.push(c))
     const done = new Promise((resolve) => sink.on('finish', resolve))
-    await (app.driver as Adapter<Runtime.Bun>).dispatch(makeRequest(app, '/gen', accept('gzip')), (r) => r.toServerResponse(sink as unknown as ServerResponse))
+    await (app.adapter as Adapter).dispatch(makeRequest(app, '/gen', accept('gzip')), (r) => r.toServerResponse(sink as unknown as ServerResponse))
     await done
     expect(decode('gzip', Buffer.concat(collected))).toBe(TEXT)
   })
 
   test('Compressor.apply works without a router or logger', async () => {
     const response = new AsterResponse().setHeader('Content-Type', 'text/plain').send(TEXT)
-    const request = makeRequest(new AsterFlow({ driver }), '/', accept('gzip'))
+    const request = makeRequest(offline(new AsterFlow(), 'bun'), '/', accept('gzip'))
     await new Compressor().apply(request, response)
     expect(response.getHeader('content-encoding')).toBe('gzip')
     const broken = new AsterResponse().setHeader('Content-Type', 'text/plain').send(TEXT)
@@ -648,7 +647,7 @@ describe.each(['compression-first', 'mutator-first'] as const)('onSend order ind
     })
 
   test('compression runs after a body-mutating onSend regardless of app.use() order', async () => {
-    const app: AnyAsterflow = new AsterFlow({ driver })
+    const app: AnyAsterflow = offline(new AsterFlow(), 'bun')
     if (order === 'compression-first') app.use(compressionPlugin).use(mutator)
     else app.use(mutator).use(compressionPlugin)
     app.controller(new Method({ path: '/mutated' }).handler(({ response }) => response.send('short')))
@@ -674,14 +673,14 @@ describe('route extension (builder style)', () => {
 })
 
 test('HEAD over the Bun server does not announce an empty resource', async () => {
-  const app = new AsterFlow({ driver: adapters.bun }).use(compressionPlugin)
+  const app = new AsterFlow().use(compressionPlugin)
     .controller(new Method({ path: '/big' }).handler(({ response }) => response.success(BIG)))
     .controller(new Method({ path: '/chunks' }).handler(({ response }) => response.stream(chunks(), { contentType: 'text/plain' })))
   await app.listen({ port: 0, hostname: '127.0.0.1' })
   try {
     for (const path of ['/big', '/chunks']) {
       const raw = await new Promise<string>((resolve, reject) => {
-        const socket = connect(app.driver.server!.port!, '127.0.0.1', () => socket.write(`HEAD ${path} HTTP/1.1\r\nHost: h\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n`))
+        const socket = connect(bunServer(app).port!, '127.0.0.1', () => socket.write(`HEAD ${path} HTTP/1.1\r\nHost: h\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n`))
         let text = ''
         socket.on('data', (chunk) => { text += chunk.toString() })
         socket.on('close', () => resolve(text))

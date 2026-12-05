@@ -65,7 +65,7 @@ export class AsterResponse<
   /**
    * Repeated header lines (`appendHeader`/`appendCookie`), emitted
    * after `context.header` and `context.cookies`, without collapsing: each
-   * `Set-Cookie` goes out on its own line on every adapter (RFC 6265 §4.1).
+   * `Set-Cookie` goes out on its own line on Bun and Node (RFC 6265 §4.1).
    * They stay out of `context`: a new `AsterResponse` does not inherit them.
    */
   protected headerLines: Array<[string, string]> = []

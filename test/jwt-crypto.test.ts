@@ -197,7 +197,7 @@ describe('JWTKey round-trips', () => {
   })
 
   test('a non-extractable private CryptoKey signs but cannot verify', async () => {
-    const { privateKey } = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']) as KeyPair
+    const { privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']) as KeyPair
     const key = await JWTKey.fromCryptoKey(privateKey, 'EdDSA')
     expect(key.canVerify).toBe(false)
     expect(await code(key.verify(new Uint8Array(), new Uint8Array(64)))).toBe('KEY_INVALID')

@@ -99,12 +99,12 @@ describe('Logger inheritance', () => {
     })
     const app = new AsterFlow({ logger: root }).use(plugin)
     expect(app.logger).toBe(root)
-    expect(app.driver.logger).toBeInstanceOf(MemoryLogger)
-    expect((app.driver.logger as MemoryLogger).scope).toBe('asterflow:adapter')
+    expect(app.adapter.logger).toBeInstanceOf(MemoryLogger)
+    expect((app.adapter.logger as MemoryLogger).scope).toBe('asterflow:adapter')
 
     // fires only the lifecycle, without starting a server
-    const driver = app.driver as unknown as { listen: () => void }
-    driver.listen = () => {}
+    const adapter = app.adapter as unknown as { listen: () => void }
+    adapter.listen = () => {}
     await Reflect.apply(app.listen, app, [])
     expect(pluginScope).toBe('asterflow:demo')
     expect(MemoryLogger.lines).toContain('warn [asterflow:demo] hi')

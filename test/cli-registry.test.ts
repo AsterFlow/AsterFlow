@@ -12,14 +12,14 @@ import { ProjectDocs } from '../packages/cli/src/generators/ProjectDocs'
 import { ProjectGenerator } from '../packages/cli/src/generators/ProjectGenerator'
 import { ProjectPlan } from '../packages/cli/src/generators/ProjectPlan'
 import { ProjectWriter } from '../packages/cli/src/generators/ProjectWriter'
-import { ADAPTER_REGISTRY } from '../packages/cli/src/registry/adapters'
+import { RUNTIMES } from '../packages/cli/src/registry/runtimes'
 import { ExampleContext, ExampleSpec } from '../packages/cli/src/registry/catalog/ExampleSpec'
 import { PluginSpec } from '../packages/cli/src/registry/catalog/PluginSpec'
 import { CATEGORY_LABELS, PluginCatalog, pluginCatalog } from '../packages/cli/src/registry/catalog/PluginCatalog'
 
 const dirs: string[] = []
 const originalFetch = globalThis.fetch
-const bun = ADAPTER_REGISTRY.bun!
+const bun = RUNTIMES.bun!
 
 async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'asterflow-cli-reg-'))
@@ -149,23 +149,23 @@ describe('ExampleSpec', () => {
 
 describe('ProjectPlan and generators', () => {
   test('example selection: all, none, subset, add mode', () => {
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['jwt'] }).examples.map((example) => example.id)).toEqual(['hello', 'login', 'me'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['jwt'], examples: false }).examples).toEqual([])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['jwt'], examples: ['me'] }).examples.map((example) => example.id)).toEqual(['me'])
-    const add = new ProjectPlan({ adapter: bun, pluginIds: ['auth'], existingPluginIds: ['jwt', 'fs'] })
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['jwt'] }).examples.map((example) => example.id)).toEqual(['hello', 'login', 'me'])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['jwt'], examples: false }).examples).toEqual([])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['jwt'], examples: ['me'] }).examples.map((example) => example.id)).toEqual(['me'])
+    const add = new ProjectPlan({ runtime: bun, pluginIds: ['auth'], existingPluginIds: ['jwt', 'fs'] })
     expect(add.plugins.map((spec) => spec.id)).toEqual(['cookie', 'auth'])
     expect(add.added).toEqual([{ id: 'cookie', requiredBy: 'auth' }])
     expect(add.examples.map((example) => example.id)).toEqual(['cookie-set', 'cookie-read', 'admin'])
     expect(add.usesFs).toBe(true)
     expect(add.notes()).toEqual(['Added cookie (required by auth)'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['x'] }).unknown).toEqual(['x'])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['x'] }).unknown).toEqual(['x'])
   })
 
-  test('EntryGenerator: single chain for all plugins, fs and adapter', () => {
+  test('EntryGenerator: single chain for all plugins, fs and runtime', () => {
     const entry = new EntryGenerator()
-    const everyPlugin = (): string => entry.render(new ProjectPlan({ adapter: bun, pluginIds: ALL }))
-    const small = entry.render(new ProjectPlan({ adapter: ADAPTER_REGISTRY.node!, pluginIds: ['cors', 'jwt'] }))
-    expect(small).toContain('export default new AsterFlow({ driver: adapters.node })')
+    const everyPlugin = (): string => entry.render(new ProjectPlan({ runtime: bun, pluginIds: ALL }))
+    const small = entry.render(new ProjectPlan({ runtime: RUNTIMES.node!, pluginIds: ['cors', 'jwt'] }))
+    expect(small).toContain('export default new AsterFlow()')
     expect(small).toContain('.use(corsPlugin')
     for (const name of ['hello', 'publicCors', 'login', 'me']) expect(small).toContain(`\n  .controller(${name})`)
     expect(small).not.toContain('.group(')
@@ -173,10 +173,10 @@ describe('ProjectPlan and generators', () => {
     expect(small).toContain('export default new AsterFlow')
     expect(small).not.toContain('const app')
     // no plugins: direct chain
-    expect(entry.render(new ProjectPlan({ adapter: bun, pluginIds: [] }))).toContain('export default new AsterFlow')
+    expect(entry.render(new ProjectPlan({ runtime: bun, pluginIds: [] }))).toContain('export default new AsterFlow')
     expect(small).not.toContain('routes.gen')
 
-    const fs = entry.render(new ProjectPlan({ adapter: bun, pluginIds: ['fs', 'auth'] }))
+    const fs = entry.render(new ProjectPlan({ runtime: bun, pluginIds: ['fs', 'auth'] }))
     expect(fs).toContain('import \'./routes.gen\'')
     expect(fs).toContain('import { jwt } from \'./lib/jwt\'')
     expect(fs).not.toContain('.controller(')
@@ -186,11 +186,11 @@ describe('ProjectPlan and generators', () => {
       id: 'multi', packageName: '@x/multi', importName: 'multiPlugin', category: 'docs', description: 'x', order: 1, usageNote: 'x',
       options: () => '{\n    a: 1,\n    b: 2\n  }'
     })
-    const multiEntry = entry.render(new ProjectPlan({ adapter: bun, pluginIds: ['multi'], catalog: new PluginCatalog([multi]), examples: false }))
+    const multiEntry = entry.render(new ProjectPlan({ runtime: bun, pluginIds: ['multi'], catalog: new PluginCatalog([multi]), examples: false }))
     expect(multiEntry).toContain('\n  .use(multiPlugin, {\n    a: 1,\n    b: 2\n  })\n  .listen')
     for (const source of [everyPlugin(), fs]) expect(source).not.toMatch(/^ {4}\}\)$/m)
 
-    const many = entry.render(new ProjectPlan({ adapter: bun, pluginIds: ALL.filter((id) => id !== 'fs') }))
+    const many = entry.render(new ProjectPlan({ runtime: bun, pluginIds: ALL.filter((id) => id !== 'fs') }))
     expect(many).toContain('\n  .use(compressionPlugin')
     expect(many).toContain('\n  .controller(')
     expect(many).not.toContain('TS2589')
@@ -204,10 +204,10 @@ describe('ProjectPlan and generators', () => {
     expect(spec.available(new ExampleContext(['auth']))).toBe(false)
     expect(spec.available(new ExampleContext(['auth', 'session']))).toBe(true)
     expect(spec.dependencies).toEqual(['zod'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['cors'] }).extraDependencies).toEqual(['@asterflow/adapter', '@asterflow/router'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['cookie'] }).extraDependencies).toEqual(['@asterflow/adapter', '@asterflow/router', 'zod'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: ['cookie'], examples: false }).extraDependencies).toEqual(['@asterflow/adapter'])
-    expect(new ProjectPlan({ adapter: bun, pluginIds: [], examples: false }).extraDependencies).toEqual([])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['cors'] }).extraDependencies).toEqual(['@asterflow/router'])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['cookie'] }).extraDependencies).toEqual(['@asterflow/router', 'zod'])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: ['cookie'], examples: false }).extraDependencies).toEqual([])
+    expect(new ProjectPlan({ runtime: bun, pluginIds: [], examples: false }).extraDependencies).toEqual([])
   })
 
   test('EnvGenerator writes placeholders, random secrets and merges idempotently', () => {
@@ -226,22 +226,22 @@ describe('ProjectPlan and generators', () => {
 
   test('ProjectDocs and PackageGenerator', async () => {
     offline()
-    const plan = new ProjectPlan({ adapter: bun, pluginIds: ['jwt'] })
+    const plan = new ProjectPlan({ runtime: bun, pluginIds: ['jwt'] })
     const docs = new ProjectDocs()
     const readme = docs.render('demo', plan)
     expect(readme).toContain('## Environment')
     expect(readme).toContain('| POST | `/auth/login` | `src/examples/login.ts`')
-    expect(docs.render('demo', new ProjectPlan({ adapter: bun, pluginIds: ['fs'], examples: false }))).not.toContain('## Example routes')
-    expect(docs.render('demo', new ProjectPlan({ adapter: bun, pluginIds: ['fs'] }))).toContain('asterflow generate')
-    expect(docs.render('demo', new ProjectPlan({ adapter: bun, pluginIds: [] }))).not.toContain('## Plugins')
+    expect(docs.render('demo', new ProjectPlan({ runtime: bun, pluginIds: ['fs'], examples: false }))).not.toContain('## Example routes')
+    expect(docs.render('demo', new ProjectPlan({ runtime: bun, pluginIds: ['fs'] }))).toContain('asterflow generate')
+    expect(docs.render('demo', new ProjectPlan({ runtime: bun, pluginIds: [] }))).not.toContain('## Plugins')
 
     const pkg = JSON.parse(await new PackageGenerator().render('demo', plan))
     expect(pkg.dependencies['@asterflow/jwt']).toBeString()
     expect(pkg.dependencies['@asterflow/router']).toBeString()
-    const none = JSON.parse(await new PackageGenerator().render('demo', new ProjectPlan({ adapter: bun, pluginIds: ['helmet'], examples: false })))
+    const none = JSON.parse(await new PackageGenerator().render('demo', new ProjectPlan({ runtime: bun, pluginIds: ['helmet'], examples: false })))
     expect(none.dependencies['@asterflow/router']).toBeUndefined()
 
-    const files = await new ProjectGenerator(new EnvGenerator(() => 'R')).files('demo', new ProjectPlan({ adapter: bun, pluginIds: ['helmet'] }))
+    const files = await new ProjectGenerator(new EnvGenerator(() => 'R')).files('demo', new ProjectPlan({ runtime: bun, pluginIds: ['helmet'] }))
     expect(files.map((file) => file.path)).toEqual(['package.json', 'src/index.ts', 'src/examples/hello.ts', 'README.md'])
   })
 
@@ -274,7 +274,7 @@ describe('add and list commands', () => {
 
     await runAdd({ names: ['auth', 'session'], directory: dir, install: false })
     const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'))
-    expect(Object.keys(pkg.dependencies)).toEqual(['@asterflow/adapter', '@asterflow/auth', '@asterflow/cookie', '@asterflow/fs', '@asterflow/jwt', '@asterflow/router', '@asterflow/session', 'zod'])
+    expect(Object.keys(pkg.dependencies)).toEqual(['@asterflow/auth', '@asterflow/cookie', '@asterflow/fs', '@asterflow/jwt', '@asterflow/router', '@asterflow/session', 'zod'])
     expect(existsSync(join(dir, 'src/routes/admin/index.ts'))).toBe(true)
     expect(existsSync(join(dir, 'src/routes/auth/login/index.ts'))).toBe(true)
     expect(existsSync(join(dir, 'src/lib/jwt.ts'))).toBe(true)
@@ -342,14 +342,14 @@ describe('add and list commands', () => {
     const dir = await project({ express: '^5.0.0' })
     await runAdd({ names: 'cookie', directory: dir, install: false })
     const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'))
-    expect(Object.keys(pkg.dependencies)).toEqual(['@asterflow/adapter', '@asterflow/cookie', '@asterflow/router', 'express', 'zod'])
+    expect(Object.keys(pkg.dependencies)).toEqual(['@asterflow/cookie', '@asterflow/router', 'express', 'zod'])
     expect(pkg.dependencies.zod).toBe(ProjectPlan.EXTERNAL_VERSIONS.zod)
     const output = log.mock.calls.flat().join('\n') + error.mock.calls.flat().join('\n')
-    expect(output).toContain('This project depends on express, which AsterFlow 3 has no adapter for: the generated entry uses adapters.node.')
+    expect(output).toContain('This project depends on express, which AsterFlow 3 has no adapter for: the generated scripts run on Node.js (native http).')
     expect(output).toContain('docs/migration/2.x-to-3.0.md')
     expect(output).toContain('import ./lib/env first')
     const entry = await readFile(join(dir, 'src/index.ts'), 'utf-8')
-    expect(entry).toContain('adapters.node')
+    expect(entry).toContain('new AsterFlow()')
     expect(entry).toContain('  .controller(cookieSet)\n  .controller(cookieRead)\n')
     expect(await readFile(join(dir, 'src/lib/env.ts'), 'utf-8')).toContain('is missing')
 
@@ -367,7 +367,7 @@ describe('add and list commands', () => {
     await writeFile(join(old, 'package.json'), JSON.stringify({ scripts: { start: 'node dist/index.mjs' }, dependencies: { '@asterflow/cookie': '1', '@asterflow/fs': '1' } }))
     await runAdd({ names: 'helmet', directory: old, install: false })
     expect(existsSync(join(old, 'src/lib/env.ts'))).toBe(true)
-    expect(await readFile(join(old, 'src/index.ts'), 'utf-8')).toContain('adapters.node')
+    expect(await readFile(join(old, 'src/index.ts'), 'utf-8')).toContain('new AsterFlow()')
     log.mockRestore()
     error.mockRestore()
   })
@@ -376,18 +376,18 @@ describe('add and list commands', () => {
     offline()
     const log = spyOn(console, 'log').mockImplementation(() => {})
     const cases = [
-      { dependencies: {}, start: undefined, adapter: 'bun', warned: false },
-      { dependencies: { express: '^5.0.0' }, start: 'bun dist/index.mjs', adapter: 'bun', warned: true },
-      { dependencies: { fastify: '^5.0.0' }, start: 'node dist/index.mjs', adapter: 'node', warned: true },
-      { dependencies: { express: '^5.0.0', fastify: '^5.0.0' }, start: 'tsx src/index.ts', adapter: 'node', warned: true }
+      { dependencies: {}, start: undefined, runtime: 'bun', warned: false },
+      { dependencies: { express: '^5.0.0' }, start: 'bun dist/index.mjs', runtime: 'bun', warned: true },
+      { dependencies: { fastify: '^5.0.0' }, start: 'node dist/index.mjs', runtime: 'node', warned: true },
+      { dependencies: { express: '^5.0.0', fastify: '^5.0.0' }, start: 'tsx src/index.ts', runtime: 'node', warned: true }
     ]
-    for (const { dependencies, start, adapter, warned } of cases) {
+    for (const { dependencies, start, runtime, warned } of cases) {
       log.mockClear()
       const dir = await tempDir()
       await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { start }, dependencies }))
       await runAdd({ names: 'helmet', directory: dir, install: false })
-      expect(await readFile(join(dir, 'src/index.ts'), 'utf-8')).toContain(`driver: adapters.${adapter} `)
-      expect(log.mock.calls.flat().join('\n').includes('AsterFlow 3 has no adapter for')).toBe(warned)
+      expect(await readFile(join(dir, 'src/index.ts'), 'utf-8')).toContain('export default new AsterFlow()')
+      expect(log.mock.calls.flat().join('\n').includes(`AsterFlow 3 has no adapter for: the generated scripts run on ${runtime === 'bun' ? 'Bun' : 'Node.js'}`)).toBe(warned)
     }
     log.mockRestore()
   })
