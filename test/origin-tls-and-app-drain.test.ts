@@ -71,7 +71,7 @@ const chunked = (size: number) => new ReadableStream<Uint8Array>({
   }
 })
 
-describe('getBody() 413 uses the app drain settings on every adapter', () => {
+describe('getBody() 413 uses the app drain settings on Bun and Node', () => {
   test('node: IncomingBody.drain receives the app cap and timeout', async () => {
     const spy = spyOn(IncomingBody, 'drain')
     try {

@@ -838,7 +838,7 @@ describe('Session', () => {
 })
 
 describe('adapters', () => {
-  /** Output of each adapter: Bun uses `toResponse`, Node uses `toServerResponse`. */
+  /** Output of each runtime: Bun uses `toResponse`, Node uses `toServerResponse`. */
   const senders = {
     [Runtime.Bun]: (r: AsterResponse) => r.toResponse({ method: 'GET' }).headers.getSetCookie(),
     [Runtime.Node]: (r: AsterResponse) => {

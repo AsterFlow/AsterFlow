@@ -82,7 +82,7 @@ const schemaRoute = () => new Method({ path: '/echo', type: ['post'] })
   .schema(z.object({ a: z.string() }))
   .handler(({ response, schema }) => response.success(schema))
 
-describe('HEAD Content-Length on every adapter', () => {
+describe('HEAD Content-Length on Bun and Node', () => {
   test('node: HEAD has the GET length and no body', async () => {
     const app = makeApp('node').controller(new Method({ path: '/item' }).handler(({ response }) => response.success({ ok: true })))
     const url = await listen(app, 'node')

@@ -664,7 +664,7 @@ const withStatic = (runtime: RuntimeName) => on(new AsterFlow(), runtime)
   .use(staticPlugin, { root, prefix: '/static' })
   .use(staticPlugin, { root, prefix: '/pre', precompressed: true })
 
-// Real servers (port 0): each adapter sends the descriptor stream through its transport.
+// Real servers (port 0): each runtime sends the descriptor stream through its transport.
 const targets: { name: string, start(): Promise<{ origin: string, close(): Promise<void> }> }[] = [
   {
     name: 'node',

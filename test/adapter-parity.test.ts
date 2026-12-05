@@ -5,7 +5,7 @@ import { NodeProbe } from './helpers/node-probe'
 
 const JSON_TYPE = 'application/json'
 
-/** The contract: the same request gets the same answer on every adapter. */
+/** The contract: the same request gets the same answer on Bun and Node. */
 const EXPECTED: Record<string, Partial<MatrixRow>> = {
   json: { status: 200, body: { type: 'object', value: { a: 1 } } },
   jsonSuffix: { status: 200, body: { type: 'object', value: { a: 1 } } },

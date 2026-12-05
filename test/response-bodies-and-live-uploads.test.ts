@@ -465,7 +465,7 @@ describe.each(targets)('streamed response failures on $name', (target) => {
     const finished = signal()
     async function* infinite() {
       try {
-        // No timer: each adapter's pull/backpressure sets the pace.
+        // No timer: each runtime's pull/backpressure sets the pace.
         for (;;) yield 'x'.repeat(1024)
       } finally {
         finished.resolve()

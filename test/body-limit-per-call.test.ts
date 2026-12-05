@@ -191,7 +191,7 @@ describe('header caches', () => {
   })
 })
 
-describe('plugins on every adapter', () => {
+describe('plugins on Bun and Node', () => {
   test.each(RUNTIMES)('%s: flatten collision warns at listen(); optionalDependency is enforced', async (runtime) => {
     const logger = new MemoryLogger()
     const a = Plugin.create({ name: 'a' }).config({ secret: 'a' })

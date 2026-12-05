@@ -793,8 +793,8 @@ describe('round-2 hardening', () => {
     expect(CsrfFailures.BODY_NOT_INSPECTED.message).toContain('send the token in the header')
   })
 
-  test('maxBodyBytes below the app limit: every adapter rejects with 403 (never 413) and restores the app limit', async () => {
-    // Guards CsrfGuard.#read's premise: each adapter reads `maxBodyBytes` synchronously when `getBody()` starts.
+  test('maxBodyBytes below the app limit: both runtimes reject with 403 (never 413) and restores the app limit', async () => {
+    // Guards CsrfGuard.#read's premise: each runtime reads `maxBodyBytes` synchronously when `getBody()` starts.
     const app = await standard({ maxBodyBytes: 50 })
     app.adapter.limits = { ...app.adapter.limits, maxBodyBytes: 10_000 }
     const { token, cookie } = await issue(app)

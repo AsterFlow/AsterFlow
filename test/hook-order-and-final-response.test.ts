@@ -319,7 +319,7 @@ describe('maxBodyBytes', () => {
     expect(chunked.status).toBe(413)
   })
 
-  test('getBodyStream is limited on every adapter path (raw body route)', async () => {
+  test('getBodyStream is limited on Bun and Node path (raw body route)', async () => {
     const route = RouteInspector.extend(new Method({ path: '/raw', type: ['post'] }), { rawBody: true }).handler(async ({ request, response }) => {
       try {
         return response.success(await new Response(request.getBodyStream()).text())
@@ -394,7 +394,7 @@ describe('maxBodyBytes', () => {
   })
 })
 
-describe('getMethod is upper-case on every adapter', () => {
+describe('getMethod is upper-case on Bun and Node', () => {
   test.each(Object.keys(runtimes) as Array<keyof typeof runtimes>)('%s', async (runtime) => {
     const app = makeApp(runtimes[runtime].runtime)
       .controller(new Method({ path: '/m', type: ['patch'] }).handler(({ request, response }) => response.success(request.getMethod())))

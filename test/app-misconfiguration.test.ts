@@ -89,7 +89,7 @@ describe('response status', () => {
     for (const status of [200, 499, 599]) expect(new AsterResponse().status(status).getStatus()).toBe(status)
   })
 
-  test('a wrong one is a 500 on every adapter', async () => {
+  test('a wrong one is a 500 on Bun and Node', async () => {
     for (const name of ADAPTER_NAMES) {
       const { url, close } = await serveApp(name, (app) => app.controller(new Method({ path: '/' }).handler(({ response }) => response.status(999).send('x'))))
       expect((await fetch(url)).status).toBe(500)
@@ -143,7 +143,7 @@ describe('the reason of a 500', () => {
   })
 })
 
-test('a missing Bun.file() is the AsterFlow 500 on every adapter', async () => {
+test('a missing Bun.file() is the AsterFlow 500 on Bun and Node', async () => {
   for (const name of ADAPTER_NAMES) {
     const { url, close } = await serveApp(name, (app) => app.controller(new Method({ path: '/' }).handler(({ response }) => response.stream(Bun.file('/nope/missing')))))
     const res = await fetch(url)
