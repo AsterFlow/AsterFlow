@@ -41,7 +41,7 @@ const { code, details } = await refused.json() as { code: string, details: { iss
 console.assert(refused.status === 422 && code === 'VALIDATION_FAILED' && details.issues[0]?.path[0] === 'name')
 ```
 
-AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed). kfg is not supported either: it is not a Standard Schema.
+AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed). kfg is not supported either: it is not a Standard Schema; see [From 3.0.0-beta.2](migration/2.x-to-3.0.md#from-300-beta2).
 
 ## What is validated
 

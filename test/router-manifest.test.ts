@@ -24,8 +24,8 @@ test('the router depends on no schema library', () => {
   expect(Object.keys((routerManifest as Manifest).peerDependencies ?? {})).not.toContain('zod')
 })
 
-test('kfg is no peer of the framework', () => {
+test('the framework peers on no schema library but zod', () => {
   const core = coreManifest as Manifest
-  expect(Object.keys(core.peerDependencies ?? {})).not.toContain('kfg')
-  expect(Object.keys(core.peerDependenciesMeta ?? {})).not.toContain('kfg')
+  expect(Object.keys(core.peerDependencies ?? {})).toEqual(['zod'])
+  expect(Object.keys(core.peerDependenciesMeta ?? {})).toEqual(['zod'])
 })
