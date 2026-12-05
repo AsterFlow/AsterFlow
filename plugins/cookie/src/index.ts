@@ -24,7 +24,6 @@ export type {
   CookieSameSite,
   CookieScope,
   CookieSignerOptions,
-  CookieSignOptions,
   UnsignResult
 } from './types/cookie'
 export type { InferCookieRequestFragment } from './types/cookieExtension'

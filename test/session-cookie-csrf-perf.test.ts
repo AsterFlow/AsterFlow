@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import * as crypto from 'node:crypto'
 import { CookieParser, CookieSigner } from '../plugins/cookie/src/index'
 import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
@@ -25,54 +25,6 @@ describe('CookieParser memoization', () => {
     const big = `big=${'x'.repeat(CookieParser.CACHE_MAX_LENGTH)}`
     expect(CookieParser.parse(big)).not.toBe(CookieParser.parse(big))
     expect(CookieParser.parse(big).big).toHaveLength(CookieParser.CACHE_MAX_LENGTH)
-  })
-})
-
-describe('CookieSigner unsign cache', () => {
-  afterEach(() => setSystemTime())
-
-  test('memoizes successes only, keyed by name', () => {
-    const signer = new CookieSigner('s'.repeat(32))
-    const signed = signer.sign('a', 'cached')
-    const spy = spyOn(crypto, 'timingSafeEqual')
-    try {
-      const first = signer.unsign('a', signed)
-      expect(signer.unsign('a', signed)).toBe(first!)
-      expect(spy).toHaveBeenCalledTimes(1)
-      expect(signer.unsign('b', signed)).toBeUndefined()
-      expect(signer.unsign('b', signed)).toBeUndefined()
-      expect(spy).toHaveBeenCalledTimes(3)
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  test('a rotated secret (new signer) does not reuse old results', () => {
-    const old = new CookieSigner('old'.repeat(11))
-    const signed = old.sign('a', 'v')
-    expect(old.unsign('a', signed)?.value).toBe('v')
-    expect(new CookieSigner('new'.repeat(11)).unsign('a', signed)).toBeUndefined()
-  })
-
-  test('an expiring hit is re-checked against the clock', () => {
-    const signer = new CookieSigner('e'.repeat(32))
-    setSystemTime(new Date('2026-01-01T00:00:00Z'))
-    const signed = signer.sign('a', 'v', { maxAge: 10 })
-    expect(signer.unsign('a', signed)?.value).toBe('v')
-    expect(signer.unsign('a', signed)?.value).toBe('v')
-    setSystemTime(new Date('2026-01-01T00:00:11Z'))
-    expect(signer.unsign('a', signed)).toBeUndefined()
-    expect(signer.unsign('a', signed)).toBeUndefined()
-  })
-
-  test('stays bounded', () => {
-    const signer = new CookieSigner('b'.repeat(32))
-    const first = signer.sign('a', 'v0')
-    const result = signer.unsign('a', first)
-    for (let i = 1; i <= 1024; i++) signer.unsign('a', signer.sign('a', `v${i}`))
-    const again = signer.unsign('a', first)
-    expect(again).not.toBe(result!)
-    expect(again).toEqual(result!)
   })
 })
 

@@ -41,7 +41,9 @@
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
     "@asterflow/router": "workspace:*",
-    "cookie": "^2.0.2"
+    "@types/cookie-signature": "^1.1.2",
+    "cookie": "^2.0.2",
+    "cookie-signature": "^1.2.2"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"

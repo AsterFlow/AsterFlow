@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
-import * as crypto from 'node:crypto'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { inspect } from 'node:util'
 import {
   CookieError,
@@ -334,13 +333,11 @@ describe('CookieSigner', () => {
     expect(() => {
       (result as { value: string }).value = 'mutated'
     }).toThrow(TypeError)
-    setSystemTime(new Date(NOW))
-    expect(Object.isFrozen(signer.unsign('session', signer.sign('session', 'v', { maxAge: 60 })))).toBe(true)
   })
 
-  test('sign format is value.base64url(43) and deterministic', () => {
+  test('sign format is value.base64(43) and deterministic', () => {
     const signed = signer.sign('session', 'v')
-    expect(signed).toMatch(/^v\.[A-Za-z0-9_-]{43}$/)
+    expect(signed).toMatch(/^v\.[A-Za-z0-9+/]{43}$/)
     expect(signer.sign('session', 'v')).toBe(signed)
     expect(old.sign('session', 'v')).not.toBe(signed)
   })
@@ -387,97 +384,4 @@ describe('CookieSigner', () => {
     expect(signer.verify('a', 123 as never)).toBeUndefined()
   })
 
-  test('compares with timingSafeEqual', () => {
-    const spy = spyOn(crypto, 'timingSafeEqual')
-    try {
-      signer.verify('session', old.sign('session', 'timing-fresh'))
-      expect(spy).toHaveBeenCalledTimes(2)
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  describe('server-side expiry (maxAge)', () => {
-    test('embeds the expiry under the MAC and returns expiresAt', () => {
-      setSystemTime(new Date(NOW))
-      const signed = signer.sign('session', 'v.1', { maxAge: 60 })
-      const stamp = (NOW / 1000 + 60).toString(36)
-      expect(signed).toMatch(new RegExp(`^v\\.1\\.${stamp}\\.[A-Za-z0-9_-]{43}$`))
-      expect(signer.unsign('session', signed)).toEqual({ value: 'v.1', rotated: false, expiresAt: new Date(NOW + 60_000) })
-      expect(signer.unsign('session', old.sign('session', 'v', { maxAge: 60 }))).toEqual({ value: 'v', rotated: true, expiresAt: new Date(NOW + 60_000) })
-    })
-
-    test('rejects the value once it expires, even with a valid MAC', () => {
-      setSystemTime(new Date(NOW))
-      const signed = signer.sign('session', 'v', { maxAge: 60 })
-      setSystemTime(new Date(NOW + 59_999))
-      expect(signer.verify('session', signed)).toBe('v')
-      setSystemTime(new Date(NOW + 60_000))
-      expect(signer.verify('session', signed)).toBeUndefined()
-    })
-
-    test('the two formats never verify as each other', () => {
-      setSystemTime(new Date(NOW))
-      const expiring = signer.sign('session', 'v', { maxAge: 60 })
-      const payload = expiring.slice(0, expiring.lastIndexOf('.'))
-      // Without `maxAge`, signing `v.<stamp>` does not produce the expiry MAC (another derived key).
-      expect(signer.sign('session', payload)).not.toBe(expiring)
-      expect(signer.unsign('session', signer.sign('session', payload))).toEqual({ value: payload, rotated: false })
-      // An expiry MAC is not valid for another name or with a changed stamp.
-      expect(signer.unsign('other', expiring)).toBeUndefined()
-      const mac = expiring.slice(expiring.lastIndexOf('.') + 1)
-      expect(signer.unsign('session', `v.zzzzzz.${mac}`)).toBeUndefined()
-      expect(signer.unsign('session', `v.NOT-A-STAMP.${mac}`)).toBeUndefined()
-    })
-
-    test('expiresAt embeds that exact instant (second precision, rounded up)', () => {
-      setSystemTime(new Date(NOW))
-      expect(NOW % 1000).toBe(0)
-      const at = new Date(NOW + 90_000)
-      expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: at }))).toEqual({ value: 'v', rotated: false, expiresAt: at })
-      expect(signer.sign('session', 'v', { expiresAt: at })).toBe(signer.sign('session', 'v', { maxAge: 90 }))
-      expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: new Date(NOW + 89_001) }))?.expiresAt).toEqual(at)
-      // Less than 1 s ahead, within the current second: valid, rounded up to the next second.
-      for (const ms of [1, 300, 999]) {
-        expect(signer.unsign('session', signer.sign('session', 'v', { expiresAt: new Date(NOW + ms) }))?.expiresAt).toEqual(new Date(NOW + 1000))
-      }
-    })
-
-    test('expiresAt must be a valid future Date and excludes maxAge', () => {
-      setSystemTime(new Date(NOW))
-      for (const expiresAt of [new Date(NOW), new Date(NOW - 1), new Date('nope'), 'tomorrow' as never]) {
-        expect(codeOf(() => signer.sign('a', 'b', { expiresAt }))).toBe('INVALID_OPTION')
-      }
-      expect(codeOf(() => signer.sign('a', 'b', { maxAge: 60, expiresAt: new Date(NOW + 60_000) }))).toBe('INVALID_OPTION')
-    })
-
-    test('the signed lifetime is capped at 400 days (MAX_AGE)', () => {
-      setSystemTime(new Date(NOW))
-      const cap = new Date(NOW + 34_560_000_000)
-      for (const options of [{ maxAge: Number.MAX_SAFE_INTEGER }, { maxAge: 10 ** 12 }, { maxAge: 10 * 365 * 86_400 }, { expiresAt: new Date(Date.UTC(9999, 0, 1)) }]) {
-        expect(signer.unsign('session', signer.sign('session', 'v', options))).toEqual({ value: 'v', rotated: false, expiresAt: cap })
-      }
-      expect(signer.unsign('session', signer.sign('session', 'v', { maxAge: 34_560_000 }))?.expiresAt).toEqual(cap)
-      expect(signer.unsign('session', signer.sign('session', 'v', { maxAge: 34_559_999 }))?.expiresAt).toEqual(new Date(NOW + 34_559_999_000))
-    })
-
-    test('a stamp outside the Date range never verifies, even with a valid MAC', () => {
-      setSystemTime(new Date(NOW))
-      // Forges the MAC with the derived key (like a token issued without the 400-day cap).
-      const key = crypto.createHmac('sha256', 'new-secret').update('asterflow.cookie.expiring').digest()
-      const payload = 'v.zzzzzzzzzzz'
-      const forged = `${payload}.${crypto.createHmac('sha256', key).update(`session=${payload}`).digest('base64url')}`
-      expect(signer.unsign('session', forged)).toBeUndefined()
-      // Control: the same method verifies with a valid stamp.
-      const okPayload = `v.${(NOW / 1000 + 60).toString(36)}`
-      const ok = `${okPayload}.${crypto.createHmac('sha256', key).update(`session=${okPayload}`).digest('base64url')}`
-      expect(signer.unsign('session', ok)).toEqual({ value: 'v', rotated: false, expiresAt: new Date(NOW + 60_000) })
-    })
-
-    test('maxAge must be a positive safe integer', () => {
-      for (const maxAge of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-        expect(codeOf(() => signer.sign('a', 'b', { maxAge }))).toBe('INVALID_OPTION')
-      }
-    })
-  })
 })

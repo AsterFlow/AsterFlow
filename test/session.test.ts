@@ -218,7 +218,7 @@ describe('integration', () => {
     await listen(app)
     const first = await call(app, '/inc')
     const line = first.cookies[0]!
-    expect(line).toMatch(/^sid=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}; Max-Age=1800; Path=\/; HttpOnly; SameSite=Lax$/)
+    expect(line).toMatch(/^sid=[A-Za-z0-9_-]{43}\.[A-Za-z0-9+/]{43}; Max-Age=1800; Path=\/; HttpOnly; SameSite=Lax$/)
     const id = idOf(line)
     expect(SessionIdGenerator.isValid(id)).toBe(true)
     expect(store.calls).toEqual([`set:${id}:1800`])
@@ -247,7 +247,7 @@ describe('integration', () => {
     const line = cookies.find((c) => c !== 'sid=handler')!
     const id = idOf(line)
     const value = new CookieSigner([SECRET]).sign('sid', id)
-    expect(line).toBe(`sid=${encodeURIComponent(value)}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`)
+    expect(line).toBe(`sid=${value}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`)
   })
 
   test('standalone fallback: session line is appended after a handler appendCookie, in order', async () => {
@@ -259,7 +259,7 @@ describe('integration', () => {
     await listen(app)
     const { cookies } = await call(app, '/append')
     const value = new CookieSigner([SECRET]).sign('sid', idOf(cookies[1]!))
-    expect(cookies).toEqual(['x=1', `sid=${encodeURIComponent(value)}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`])
+    expect(cookies).toEqual(['x=1', `sid=${value}; Max-Age=1800; Path=/; HttpOnly; SameSite=Lax`])
   })
 
   test('read-only new session: nothing unless saveUninitialized', async () => {

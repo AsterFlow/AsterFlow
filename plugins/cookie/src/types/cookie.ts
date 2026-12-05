@@ -54,24 +54,6 @@ export interface CookieSignerOptions {
   allowWeakSecrets?: boolean
 }
 
-/** Options of `CookieSigner.sign`. */
-export interface CookieSignOptions {
-  /**
-   * Validity on the server, in seconds (integer > 0). The expiration goes inside the
-   * signed value (`value.expiresAt.mac`) and `unsign` refuses the cookie after it,
-   * even if the browser (or a stolen backup) still sends it again. Capped at
-   * `CookieSerializer.MAX_AGE` (400 days), like the `Max-Age` sent to the browser.
-   */
-  maxAge?: number
-  /**
-   * Exact expiration instant on the server (in the future; second precision,
-   * rounded up). Alternative to `maxAge` (both together throw
-   * `INVALID_OPTION`); used to re-issue a cookie keeping the original `expiresAt`.
-   * Also capped at now + 400 days.
-   */
-  expiresAt?: Date
-}
-
 /**
  * (Frozen) result of `CookieSigner.unsign`: `rotated` means an old secret
  * validated (re-issue the cookie with `response.resignCookie`).
@@ -81,8 +63,6 @@ export interface UnsignResult {
   readonly value: string
   /** `true` when an old secret validated. */
   readonly rotated: boolean
-  /** Present when the cookie was signed with `maxAge` (expiration checked on the server). */
-  readonly expiresAt?: Date
 }
 
 /** Item of `details.issues` in the 422 of `.cookies(schema)`: only path and code, never the received value. */

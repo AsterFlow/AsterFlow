@@ -36,41 +36,20 @@ export class CookieResponse extends Mixin.of(AsterResponse) {
   }
 
   /**
-   * Sets a cookie signed with the primary secret. With `maxAge`/`expires`
-   * (from the call or the plugin defaults), the same validity (capped at 400
-   * days) goes inside the signature and is enforced on the server. A validity that is already
-   * over (`maxAge <= 0`, `expires` in the past) clears the cookie: a value signed without an
-   * expiration would be valid forever. Without `secrets` it throws `SECRET_MISSING`.
+   * Sets a cookie signed with the primary secret. A lifetime that is already over
+   * (`maxAge <= 0`, `expires` in the past) clears the cookie. Without `secrets` it throws `SECRET_MISSING`.
    */
   signedCookie(name: string, value: string, options?: CookieOptions): this {
     const { state, options: resolved } = CookieResponse.#resolve(this, options)
     const signer = CookieState.requireSigner(state)
-    // One read of the clock: `expires` may pass between two of them.
-    const maxAge = CookieSerializer.lifetime(resolved)
-    const isSession = resolved.maxAge === undefined && resolved.expires === undefined
-    const signed = maxAge === undefined && !isSession ? '' : signer.sign(name, value, isSession ? undefined : { maxAge })
-    CookieResponse.#write(this, name, signed, resolved)
+    const expired = CookieSerializer.lifetime(resolved) === undefined && (resolved.maxAge !== undefined || resolved.expires !== undefined)
+    CookieResponse.#write(this, name, expired ? '' : signer.sign(name, value), resolved)
     return this
   }
 
-  /**
-   * Re-issues a verified signed cookie (e.g. `request.unsignCookie(name)` with
-   * `rotated`) with the primary secret, keeping the remaining validity: with
-   * `expiresAt`, the new cookie expires at the same instant (in the browser and on the
-   * server), ignoring the defaults `maxAge`; without `expiresAt` it equals
-   * `signedCookie` (a defaults `maxAge` still applies). If `expiresAt` already
-   * passed, it clears the cookie instead of re-issuing it. Without `secrets` it throws `SECRET_MISSING`.
-   */
-  resignCookie(name: string, result: UnsignResult, options?: Omit<CookieOptions, 'maxAge' | 'expires'>): this {
-    const { expiresAt } = result
-    if (expiresAt === undefined) return this.signedCookie(name, result.value, options)
-    if (expiresAt.getTime() <= Date.now()) return this.clearCookie(name, options)
-
-    const { state, options: resolved } = CookieResponse.#resolve(this, options)
-    // The same instant in the browser (`Expires`) and under the MAC (`expiresAt`); the defaults `maxAge` does not apply here.
-    const lifetime: CookieOptions = { ...resolved, maxAge: undefined, expires: expiresAt }
-    CookieResponse.#write(this, name, CookieState.requireSigner(state).sign(name, result.value, { expiresAt }), lifetime)
-    return this
+  /** Re-issues a verified cookie (e.g. `rotated`) with the primary secret. */
+  resignCookie(name: string, result: UnsignResult, options?: CookieOptions): this {
+    return this.signedCookie(name, result.value, options)
   }
 
   /**

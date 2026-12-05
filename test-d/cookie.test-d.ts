@@ -15,7 +15,6 @@ import {
   type CookieOptions,
   type CookiePriority,
   type CookieSameSite,
-  type CookieSignOptions,
   type InferCookieRequestFragment,
   type CookieScope,
   type ResolvedCookieState,
@@ -43,11 +42,9 @@ describe('cookie classes', () => {
     expect(signer.size).type.toBe<number>()
     expect(signer).type.not.toHaveProperty('secrets')
     expect(signer.toJSON()).type.toBe<{ secrets: number }>()
-    expect(new CookieSigner('s').sign('a', 'b', { expiresAt: new Date() })).type.toBe<string>()
-    expect(new CookieSigner('s').sign).type.not.toBeCallableWith('a', 'b', { expiresAt: 1 })
+    expect(new CookieSigner('s').sign).type.not.toBeCallableWith('a', 'b', { maxAge: 60 })
     expect(CookieSigner).type.not.toBeConstructableWith(1)
     expect(new CookieSigner('s').sign('a', 'b')).type.toBe<string>()
-    expect(new CookieSigner('s').sign('a', 'b', { maxAge: 60 })).type.toBe<string>()
     expect(new CookieSigner('s').hasWeakSecret).type.toBe<boolean>()
     expect(CookieParser.parse(['a=1'])).type.toBe<Readonly<Record<string, string>>>()
     expect(CookieSerializer.mergeOptions({ path: '/' }, undefined)).type.toBe<CookieOptions>()
@@ -73,7 +70,7 @@ describe('cookie classes', () => {
     expect(CookieState.for).type.not.toBeCallableWith({})
     expect(CookieState.signer({})).type.toBe<CookieSigner>()
     expect(CookieState.requireSigner(undefined)).type.toBe<CookieSigner>()
-    expect<UnsignResult>().type.toBe<{ readonly value: string, readonly rotated: boolean, readonly expiresAt?: Date }>()
+    expect<UnsignResult>().type.toBe<{ readonly value: string, readonly rotated: boolean }>()
     expect({ sameSite: true, priority: 'high' as const }).type.toBeAssignableTo<CookieOptions>()
   })
 })
@@ -134,7 +131,6 @@ describe('route extension', () => {
   })
 
   test('option types', () => {
-    expect<CookieSignOptions>().type.toBe<{ maxAge?: number, expiresAt?: Date }>()
     expect<'Lax'>().type.toBeAssignableTo<CookieSameSite>()
     expect<'none'>().type.toBeAssignableTo<CookieSameSite>()
     expect<true>().type.toBeAssignableTo<CookieSameSite>()
@@ -157,8 +153,8 @@ describe('response helpers', () => {
     expect(response.clearCookie('a', { path: '/' })).type.toBe<AsterResponse>()
     expect(response.getSetCookies()).type.toBe<string[]>()
     expect(response.resignCookie('a', { value: 'v', rotated: true })).type.toBe<AsterResponse>()
-    expect(response.resignCookie).type.not.toBeCallableWith('a', { value: 'v', rotated: true }, { maxAge: 1 })
-    expect<CookieResponse['resignCookie']>().type.toBe<(name: string, result: UnsignResult, options?: Omit<CookieOptions, 'maxAge' | 'expires'>) => CookieResponse>()
+    expect(response.resignCookie).type.toBeCallableWith('a', { value: 'v', rotated: true }, { maxAge: 1 })
+    expect<CookieResponse['resignCookie']>().type.toBe<(name: string, result: UnsignResult, options?: CookieOptions) => CookieResponse>()
   })
 })
 

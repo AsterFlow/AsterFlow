@@ -413,7 +413,7 @@ describe('response mixin', () => {
       .success({})))
     await listen(app)
     const [session, old] = (await call(app, '/s')).toResponse().headers.getSetCookie()
-    expect(session).toMatch(/^session=user:1\.[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
+    expect(session).toMatch(/^session=user:1\.[A-Za-z0-9+/]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax$/)
     expect(new CookieSigner(SECRET).verify('session', decodeURIComponent(session!.split(';')[0]!.slice(8)))).toBe('user:1')
     expect(old).toBe('old=; Max-Age=0; Domain=example.com; Path=/admin; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax')
   })
@@ -435,25 +435,6 @@ describe('response mixin', () => {
     expect(response.body).toMatchObject({ error: 'INTERNAL_SERVER_ERROR' })
     expect(logs.error).toHaveBeenCalledTimes(1)
     expect(logs.error.mock.calls[0]?.[1]).toMatchObject({ name: 'CookieError', code: 'SECRET_MISSING' })
-  })
-
-  test('signedCookie with maxAge/expires enforces the same lifetime server-side', async () => {
-    setSystemTime(new Date(NOW))
-    const app = makeApp({ secrets: SECRET }, route('/s', ({ response }) => response
-      .signedCookie!('a', 'v', { maxAge: 60 })
-      .signedCookie!('b', 'v', { expires: new Date(NOW + 30_000) })
-      .signedCookie!('c', 'v', { maxAge: 10 ** 9 })
-      .success({})))
-    await listen(app)
-    const [a, b, c] = (await call(app, '/s')).toResponse().headers.getSetCookie()
-    const value = (line: string | undefined) => decodeURIComponent(line!.split(';')[0]!.split('=')[1]!)
-    const signer = new CookieSigner(SECRET)
-    expect(signer.unsign('a', value(a))?.expiresAt).toEqual(new Date(NOW + 60_000))
-    expect(signer.unsign('b', value(b))?.expiresAt).toEqual(new Date(NOW + 30_000))
-    expect(signer.unsign('c', value(c))?.expiresAt).toEqual(new Date(NOW + 34_560_000_000))
-    expect(c).toContain('Max-Age=34560000')
-    setSystemTime(new Date(NOW + 60_000))
-    expect(signer.verify('a', value(a))).toBeUndefined()
   })
 
   test('signedCookie over 4096 bytes after signing answers 500', async () => {
@@ -483,11 +464,11 @@ describe('response mixin', () => {
     expect(response.context.cookies).toEqual({})
     expect(response.getSetCookies()).toEqual(['a=1; Path=/; HttpOnly; SameSite=Lax'])
     expect(() => response.signedCookie('a', '1')).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
-    const live = { value: '1', rotated: true, expiresAt: new Date(Date.now() + 60_000) }
+    const live = { value: '1', rotated: true }
     expect(() => response.resignCookie('a', live)).toThrow(expect.objectContaining({ code: 'SECRET_MISSING' }))
   })
 
-  test('signedCookie embeds a maxAge from the plugin defaults; a lifetime that is over clears the cookie', async () => {
+  test('signedCookie keeps a maxAge from the plugin defaults; a lifetime that is over clears the cookie', async () => {
     setSystemTime(new Date(NOW))
     const app = makeApp({ secrets: SECRET, defaults: { maxAge: 60 } }, route('/d', ({ response }) => response
       .signedCookie!('s', 'v')
@@ -499,7 +480,7 @@ describe('response mixin', () => {
     const value = (line: string | undefined) => decodeURIComponent(line!.split(';')[0]!.split('=')[1]!)
     const signer = new CookieSigner(SECRET)
     expect(s).toContain('Max-Age=60')
-    expect(signer.unsign('s', value(s))).toEqual({ value: 'v', rotated: false, expiresAt: new Date(NOW + 60_000) })
+    expect(signer.unsign('s', value(s))).toEqual({ value: 'v', rotated: false })
     expect(z).toBe('z=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
     expect(n).toBe('n=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax')
   })
@@ -512,55 +493,14 @@ describe('response mixin', () => {
     expect((await call(app, '/e')).toResponse().headers.getSetCookie()).toEqual([`e=; Path=/; Expires=${expires.toUTCString()}; HttpOnly; SameSite=Lax`])
   })
 
-  test('signedCookie never signs without an expiry when expires passes during the call', async () => {
-    const app = makeApp({ secrets: SECRET }, route('/e', ({ response }) => {
-      let now = NOW - 1
-      const clock = spyOn(Date, 'now').mockImplementation(() => now++)
-      try {
-        return response.signedCookie!('e', 'v', { expires: new Date(NOW) }).success({})
-      } finally {
-        clock.mockRestore()
-      }
-    }))
-    await listen(app)
-    const [line] = (await call(app, '/e')).toResponse().headers.getSetCookie()
-    const signed = decodeURIComponent(/^e=([^;]*)/.exec(line!)![1]!)
-    setSystemTime(new Date(NOW + 60_000))
-    expect(new CookieSigner(SECRET).unsign('e', signed)).toBeUndefined()
-  })
-
-  test('resignCookie keeps the original expiry after rotation', async () => {
-    setSystemTime(new Date(NOW))
-    const old = new CookieSigner(OLD_SECRET).sign('session', 'u1', { maxAge: 60 })
-    const app = makeApp({ secrets: [SECRET, OLD_SECRET], defaults: { maxAge: 3600 } }, route('/rotate', ({ request, response }) => {
-      const result = request.unsignCookie!('session')
-      if (result?.rotated) response.resignCookie!('session', result)
-      return response.success({})
-    }))
-    await listen(app)
-    // 10.5 s later: the remaining validity (49.5 s) is kept, neither reset nor lost.
-    setSystemTime(new Date(NOW + 10_500))
-    const [line] = (await call(app, '/rotate', `session=${encodeURIComponent(old)}`)).toResponse().headers.getSetCookie()
-    const reissued = decodeURIComponent(line!.split(';')[0]!.slice('session='.length))
-    const result = new CookieSigner(SECRET).unsign('session', reissued)
-    expect(result).toEqual({ value: 'u1', rotated: false, expiresAt: new Date(NOW + 60_000) })
-    expect(new CookieSigner(OLD_SECRET).unsign('session', reissued)).toBeUndefined()
-    expect(line).toBe(`session=${encodeURIComponent(reissued)}; Path=/; Expires=${new Date(NOW + 60_000).toUTCString()}; HttpOnly; SameSite=Lax`)
-    setSystemTime(new Date(NOW + 60_000))
-    expect(new CookieSigner(SECRET).unsign('session', reissued)).toBeUndefined()
-  })
-
-  test('resignCookie without expiresAt signs like signedCookie; an elapsed expiresAt clears', async () => {
-    setSystemTime(new Date(NOW))
+  test('resignCookie signs like signedCookie', async () => {
     const app = makeApp({ secrets: SECRET }, route('/r', ({ response }) => response
       .resignCookie!('plain', { value: 'p', rotated: true }, { secure: true })
-      .resignCookie!('gone', { value: 'g', rotated: true, expiresAt: new Date(NOW) }, { path: '/app' })
       .success({})))
     await listen(app)
-    const [plain, gone] = (await call(app, '/r')).toResponse().headers.getSetCookie()
+    const [plain] = (await call(app, '/r')).toResponse().headers.getSetCookie()
     expect(new CookieSigner(SECRET).unsign('plain', decodeURIComponent(plain!.split(';')[0]!.slice(6)))).toEqual({ value: 'p', rotated: false })
     expect(plain).toEndWith('; Path=/; HttpOnly; Secure; SameSite=Lax')
-    expect(gone).toBe('gone=; Max-Age=0; Path=/app; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax')
   })
 })
 
@@ -655,16 +595,6 @@ describe('route extension .cookies(schema)', () => {
     await call(app, '/r', old)
     await call(app, '/r', `session=${encodeURIComponent(signer.sign('session', 'abc'))}`)
     expect(rotated).toEqual([true, false])
-  })
-
-  test('an expired signed cookie is discarded before validation', async () => {
-    setSystemTime(new Date(NOW))
-    const app = makeApp({ secrets: SECRET }, typed)
-    await listen(app)
-    const cookie = `session=${encodeURIComponent(signer.sign('session', 'abc', { maxAge: 60 }))}`
-    expect((await call(app, '/me', cookie)).getStatus()).toBe(200)
-    setSystemTime(new Date(NOW + 60_000))
-    expect((await call(app, '/me', cookie)).getStatus()).toBe(422)
   })
 
   test('the 422 body and the logs never echo cookie values', async () => {

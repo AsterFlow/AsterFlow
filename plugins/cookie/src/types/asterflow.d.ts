@@ -21,7 +21,7 @@ declare module '@asterflow/request' {
     getCookie(name: string): string | undefined
     /** Verified value of a signed cookie; `undefined` if absent, tampered with or expired. */
     getSignedCookie(name: string): string | undefined
-    /** Full verification result (`rotated`, `expiresAt`), cached per request. */
+    /** Full verification result (`rotated`), cached per request. */
     unsignCookie(name: string): UnsignResult | undefined
     /** `true` if the signed cookie validated with an old secret. */
     isCookieRotated(name: string): boolean
@@ -41,8 +41,8 @@ declare module '@asterflow/response' {
     cookie(name: string, value: string, options?: CookieOptions): this
     /** Sets a cookie signed with `secrets[0]` (HMAC-SHA256). */
     signedCookie(name: string, value: string, options?: CookieOptions): this
-    /** Re-issues a verified cookie (e.g. rotated) keeping the original `expiresAt`. */
-    resignCookie(name: string, result: UnsignResult, options?: Omit<CookieOptions, 'maxAge' | 'expires'>): this
+    /** Re-issues a verified cookie (e.g. rotated) with the primary secret. */
+    resignCookie(name: string, result: UnsignResult, options?: CookieOptions): this
     /** Expires the cookie in the browser (same Domain/Path used to set it). */
     clearCookie(name: string, options?: Omit<CookieOptions, 'maxAge' | 'expires'>): this
     /** Registers a ready `Set-Cookie` line in the name + Domain + Path scope (replaces the previous one of the same scope). */
