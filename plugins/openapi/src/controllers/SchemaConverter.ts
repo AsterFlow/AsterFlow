@@ -1,29 +1,19 @@
 import { SchemaValidator, type AnySchema } from '@asterflow/router'
 import type { JsonSchema, SchemaConvertHook } from '../types/openapi'
-import type { KfgNode, RecursionState, SchemaConverterOptions, Zod4Like, ZodCheck, ZodDef, ZodLike } from '../types/schemaConverter'
+import { toJSONSchema } from 'zod/v4'
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import type { KfgNode, SchemaConverterOptions } from '../types/schemaConverter'
 import { KfgSchemaReader } from './KfgSchemaReader'
-import { Zod4Definition } from './Zod4Definition'
-
-const STRING_FORMATS: Record<string, string> = {
-  email: 'email',
-  url: 'uri',
-  uuid: 'uuid',
-  datetime: 'date-time',
-  date: 'date',
-  time: 'time',
-  duration: 'duration'
-}
 
 /**
- * Converts validation schemas (zod 3, zod 4 and the `c` builder of `kfg`) into
- * JSON Schema 2020-12, the OpenAPI 3.1 dialect. The schema describes the input:
- * effects, transforms and pipes are documented as what they accept.
+ * Converts validation schemas into JSON Schema, the OpenAPI 3.1 dialect, through the
+ * maintained converters: `z.toJSONSchema` for zod 4, `zod-to-json-schema` for zod 3, and
+ * the TypeBox schema itself for the `c` builder of `kfg`. The input side is documented.
  */
 export class SchemaConverter {
   readonly components: Record<string, JsonSchema>
   readonly #custom?: SchemaConvertHook
   readonly #warnings = new Set<string>()
-  readonly #recursion = new Map<object, RecursionState>()
   #recursive = 0
 
   constructor({ custom, components = {} }: SchemaConverterOptions = {}) {
@@ -61,10 +51,15 @@ export class SchemaConverter {
     }
   }
 
-  /** `true`/`false` by the schema shape; `undefined` when it cannot be known. */
+  /**
+   * `true`/`false` by the schema shape, without parsing: zod 4 exposes it as `_zod.optin`;
+   * zod 3 only through its wrappers. `undefined` when it cannot be known.
+   */
   static #structurallyOptional(schema: unknown): boolean | undefined {
-    const def = SchemaConverter.#definition(schema as AnySchema)
-    switch (def.typeName) {
+    const zod4 = (schema as { _zod?: { optin?: string } })._zod
+    if (zod4) return zod4.optin === 'optional'
+    const def = (schema as { _def?: { typeName?: string, schema?: unknown, in?: unknown } })._def
+    switch (def?.typeName) {
     case 'ZodOptional':
     case 'ZodDefault':
     case 'ZodCatch': return true
@@ -72,11 +67,6 @@ export class SchemaConverter {
     case 'ZodPipeline': return SchemaConverter.#structurallyOptional(def.in)
     default: return undefined
     }
-  }
-
-  /** Definition of a zod schema of either version. */
-  static #definition(schema: AnySchema): ZodDef {
-    return ('_zod' in schema ? Zod4Definition.read(schema as unknown as Zod4Like) : (schema as unknown as ZodLike)._def) as ZodDef
   }
 
   convert(schema: unknown): JsonSchema {
@@ -158,199 +148,70 @@ export class SchemaConverter {
     return {}
   }
 
+  /** zod 4: Standard JSON Schema (`~standard.jsonSchema`) or `z.toJSONSchema`, input side; zod 3: `zod-to-json-schema`. Recursive parts go to `components`. */
   #zod(schema: AnySchema): JsonSchema {
-    const def = SchemaConverter.#definition(schema)
-    switch (def.typeName) {
-    case 'ZodString': return this.#zodString(def.checks)
-    case 'ZodNumber': return SchemaConverter.#zodNumber(def.checks)
-    case 'ZodBigInt': return { type: 'integer', format: 'int64' }
-    case 'ZodBoolean': return { type: 'boolean' }
-    case 'ZodDate': return { type: 'string', format: 'date-time' }
-    case 'ZodNull': return { type: 'null' }
-    case 'ZodUndefined':
-    case 'ZodNever': return { not: {} }
-    case 'ZodAny':
-    case 'ZodUnknown':
-    case 'ZodVoid': return {}
-    case 'ZodLiteral': return this.#literal(def.values ? [...def.values] : [def.value])
-    case 'ZodEnum': return this.#enum(def.values)
-    case 'ZodNativeEnum': return this.#enum(SchemaConverter.#nativeEnumValues(def.values))
-    case 'ZodFile': return { type: 'string', contentMediaType: 'application/octet-stream' }
-    // zod 4 objects can refer to themselves through getters, without `z.lazy`.
-    case 'ZodObject': return this.#recursiveSchema(schema, () => this.#zodObject(def))
-    case 'ZodArray': return this.#zodArray(def)
-    case 'ZodTuple': return this.#zodTuple(def, SchemaValidator.kind(schema) === 'zod3')
-    case 'ZodUnion': return { anyOf: [...def.options].map((option) => this.convert(option)) }
-    case 'ZodDiscriminatedUnion': return { oneOf: [...def.options].map((option) => this.convert(option)) }
-    case 'ZodIntersection': return { allOf: [this.convert(def.left), this.convert(def.right)] }
-    case 'ZodRecord': return this.#zodRecord(def)
-    case 'ZodMap': return {
-      type: 'array',
-      items: { type: 'array', prefixItems: [this.convert(def.keyType), this.convert(def.valueType)], minItems: 2, maxItems: 2 }
+    const standard = (schema as { '~standard'?: { jsonSchema?: { input?: (options: { target: string }) => unknown } } })['~standard']?.jsonSchema
+    const result = this.#guard(() => (standard?.input
+      // Standard JSON Schema: the schema's own zod converts it, whatever its version.
+      ? standard.input({ target: 'draft-2020-12' })
+      : '_zod' in schema
+        ? toJSONSchema(schema as never, { io: 'input', target: 'draft-2020-12', unrepresentable: 'any', cycles: 'ref', reused: 'inline' })
+        : zodToJsonSchema(schema as never, { target: 'jsonSchema2019-09', $refStrategy: 'root', definitionPath: '$defs', effectStrategy: 'input', pipeStrategy: 'input', removeAdditionalStrategy: 'strict', allowedAdditionalProperties: undefined })) as JsonSchema,
+    'The zod schema could not be converted; it is documented as `{}`')
+    if (!result) return {}
+    const { $schema, $defs, definitions, ...rest } = result.value as JsonSchema & { $defs?: Record<string, JsonSchema>, definitions?: Record<string, JsonSchema> }
+    void $schema
+    const defs = { ...definitions, ...$defs }
+    const names = new Map<string, string>()
+    for (const name of Object.keys(defs)) names.set(name, `Lazy${this.#recursive += 1}`)
+    let root: string | undefined
+    // zod-to-json-schema points recursion at a path of the root (`#/properties/a`): that part becomes a component.
+    const pointers = new Map<string, string>()
+    const ref = (target: string): string => {
+      if (target === '#') return `#/components/schemas/${root ??= `Lazy${this.#recursive += 1}`}`
+      const name = /^#\/(?:\$defs|definitions)\/(.+)$/.exec(target)?.[1]
+      if (name && names.has(name)) return `#/components/schemas/${names.get(name)}`
+      if (!target.startsWith('#/')) return target
+      let component = pointers.get(target)
+      if (component === undefined) pointers.set(target, component = `Lazy${this.#recursive += 1}`)
+      return `#/components/schemas/${component}`
     }
-    case 'ZodSet': return this.#zodSet(def)
-    case 'ZodOptional':
-    case 'ZodCatch':
-    case 'ZodReadonly': return this.convert(def.innerType)
-    case 'ZodBranded':
-    case 'ZodPromise': return this.convert(def.type)
-    case 'ZodNullable': return SchemaConverter.nullable(this.convert(def.innerType))
-    case 'ZodDefault': return this.#withDefault(this.convert(def.innerType), () => def.defaultValue())
-    case 'ZodEffects': return this.convert(def.schema)
-    case 'ZodPipeline': return this.convert(def.in)
-    case 'ZodTransform': return {}
-    case 'ZodLazy': return this.#recursiveSchema(schema, () => {
-      const inner = this.#guard(() => def.getter(), 'A z.lazy getter threw; the schema is documented as `{}`')
-      return inner ? this.convert(inner.value) : {}
-    })
-    default: return this.#unsupported(`Unsupported zod type: ${def.typeName}`)
+    const rewrite = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(rewrite)
+      if (typeof value !== 'object' || value === null) return value
+      const entries: [string, unknown][] = []
+      for (const [key, item] of Object.entries(value)) {
+        if (key === '$ref' && typeof item === 'string') entries.push([key, ref(item)])
+        else if (key === 'default') this.#default(entries, item)
+        else entries.push([key, rewrite(item)])
+      }
+      return Object.fromEntries(entries)
     }
-  }
-
-  #zodString(checks: ZodCheck[]): JsonSchema {
-    const result: JsonSchema = { type: 'string' }
-    const patterns: string[] = []
-    for (const check of checks) {
-      const format = STRING_FORMATS[check.kind]
-      if (format) result.format = format
-      else if (check.kind === 'min') result.minLength = check.value as number
-      else if (check.kind === 'max') result.maxLength = check.value as number
-      else if (check.kind === 'length') Object.assign(result, { minLength: check.value, maxLength: check.value })
-      else if (check.kind === 'ip') Object.assign(result, check.version ? { format: `ip${check.version}` } : { anyOf: [{ format: 'ipv4' }, { format: 'ipv6' }] })
-      else if (check.kind === 'base64') result.contentEncoding = 'base64'
-      else if (check.kind === 'regex') patterns.push(this.#regexSource(check.regex as RegExp))
-      else if (check.kind === 'startsWith') patterns.push(`^${SchemaConverter.escapeRegex(String(check.value))}`)
-      else if (check.kind === 'endsWith') patterns.push(`${SchemaConverter.escapeRegex(String(check.value))}$`)
-      else if (check.kind === 'includes') patterns.push(SchemaConverter.escapeRegex(String(check.value)))
+    for (const [name, def] of Object.entries(defs)) this.components[names.get(name)!] = rewrite(def) as JsonSchema
+    const converted = SchemaConverter.#defined(rewrite(rest) as JsonSchema)
+    for (const [pointer, name] of pointers) {
+      const target = pointer.slice(2).split('/').reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key.replaceAll('~1', '/').replaceAll('~0', '~')], rest)
+      this.components[name] = target === undefined ? {} : rewrite(target) as JsonSchema
     }
-    return SchemaConverter.#withPatterns(result, patterns)
+    if (root === undefined) return converted
+    // The schema refers to itself (`#`): it becomes a component, like the `$defs`.
+    this.components[root] = converted
+    return { $ref: `#/components/schemas/${root}` }
   }
 
-  /** `pattern` carries no flags: `i`, `m`, `s` and `y` change the meaning and produce a warning. */
-  #regexSource(regex: RegExp): string {
-    const flags = regex.flags.replace(/[gud]/g, '')
-    if (flags) this.#warnings.add(`Regex flags "${flags}" are not representable in a JSON Schema pattern; /${regex.source}/ is documented without them`)
-    return regex.source
+  /** `x.optional()` of zod 3 converts to `anyOf: [{ not: {} }, x]`; whether a value is required is documented apart. */
+  static #defined(schema: JsonSchema): JsonSchema {
+    const { anyOf, ...rest } = schema as JsonSchema & { anyOf?: JsonSchema[] }
+    const members = anyOf?.filter((member) => !(Object.keys(member).length === 1 && JSON.stringify(member.not) === '{}'))
+    if (!anyOf || !members || members.length === anyOf.length) return schema
+    return members.length === 1 ? { ...rest, ...members[0] } : { ...rest, anyOf: members }
   }
 
-  static #withPatterns(result: JsonSchema, patterns: string[]): JsonSchema {
-    if (patterns.length === 1) result.pattern = patterns[0]
-    if (patterns.length > 1) result.allOf = patterns.map((pattern) => ({ pattern }))
-    return result
-  }
-
-  static #zodNumber(checks: ZodCheck[]): JsonSchema {
-    const result: JsonSchema = { type: 'number' }
-    for (const check of checks) {
-      const value = check.value as number
-      if (check.kind === 'int') result.type = 'integer'
-      else if (check.kind === 'min') result[check.inclusive ? 'minimum' : 'exclusiveMinimum'] = value
-      else if (check.kind === 'max') result[check.inclusive ? 'maximum' : 'exclusiveMaximum'] = value
-      else if (check.kind === 'multipleOf') result.multipleOf = value
-    }
-    return result
-  }
-
-  /** zod 4 literals take several values. */
-  #literal(values: readonly unknown[]): JsonSchema {
-    if (values.length > 1) {
-      return values.every((value) => typeof value === 'string' || typeof value === 'number')
-        ? SchemaConverter.enumSchema(values)
-        : { anyOf: values.map((value) => this.#literal([value])) }
-    }
-    const [value] = values
-    if (value === null) return { type: 'null' }
-    if (value === undefined) return { not: {} }
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return { type: typeof value, const: value }
-    return this.#unsupported(`Unsupported literal type: ${typeof value}`)
-  }
-
-  /**
-   * Enum of strings and/or numbers: a single `type` or `['string', 'number']`.
-   * An empty enum accepts nothing: `{ not: {} }` (`enum: []` is invalid).
-   */
-  static enumSchema(values: readonly unknown[]): JsonSchema {
-    if (values.length === 0) return { not: {} }
-    const types = [...new Set(values.map((value) => typeof value))]
-    return { type: types.length === 1 ? types[0] : types, enum: [...values] }
-  }
-
-  #enum(values: readonly unknown[]): JsonSchema {
-    if (values.length === 0) this.#warnings.add('Empty enum documented as `{ not: {} }` (accepts no value)')
-    return SchemaConverter.enumSchema(values)
-  }
-
-  /** Removes the reverse keys TypeScript generates for numeric enums. */
-  static #nativeEnumValues(values: Record<string, string | number>): (string | number)[] {
-    return Object.keys(values)
-      .filter((key) => typeof values[values[key] as string] !== 'number')
-      .map((key) => values[key] as string | number)
-  }
-
-  #zodObject(def: ZodDef): JsonSchema {
-    const result: JsonSchema = { type: 'object', properties: {} }
-    const required: string[] = []
-    for (const [key, value] of Object.entries(def.shape())) {
-      (result.properties as Record<string, JsonSchema>)[key] = this.convert(value)
-      if (this.isRequired(value)) required.push(key)
-    }
-    if (required.length > 0) result.required = required
-    if (def.catchall && SchemaConverter.#definition(def.catchall).typeName !== 'ZodNever') result.additionalProperties = this.convert(def.catchall)
-    else if (def.unknownKeys === 'strict') result.additionalProperties = false
-    return result
-  }
-
-  #zodArray(def: ZodDef): JsonSchema {
-    const result: JsonSchema = { type: 'array', items: this.convert(def.type) }
-    if (def.minLength) result.minItems = def.minLength.value
-    if (def.maxLength) result.maxItems = def.maxLength.value
-    if (def.exactLength) Object.assign(result, { minItems: def.exactLength.value, maxItems: def.exactLength.value })
-    return result
-  }
-
-  /** @param everyItem - zod 3 refuses a tuple without its optional items at the end; zod 4 accepts it. */
-  #zodTuple(def: ZodDef, everyItem: boolean): JsonSchema {
-    const prefixItems = def.items.map((item) => this.convert(item))
-    const minItems = everyItem ? prefixItems.length : def.items.findLastIndex((item) => this.isRequired(item)) + 1
-    if (def.rest) return { type: 'array', prefixItems, items: this.convert(def.rest), minItems }
-    return { type: 'array', prefixItems, items: false, minItems, maxItems: prefixItems.length }
-  }
-
-  #zodRecord(def: ZodDef): JsonSchema {
-    const result: JsonSchema = { type: 'object', additionalProperties: this.convert(def.valueType) }
-    const key = SchemaConverter.#definition(def.keyType)
-    // `z.record(z.string(), X)` without checks does not restrict the keys.
-    if (key.typeName !== 'ZodString' || key.checks.length > 0) result.propertyNames = this.convert(def.keyType)
-    return result
-  }
-
-  #zodSet(def: ZodDef): JsonSchema {
-    const result: JsonSchema = { type: 'array', uniqueItems: true, items: this.convert(def.valueType) }
-    if (def.minSize) result.minItems = def.minSize.value
-    if (def.maxSize) result.maxItems = def.maxSize.value
-    if (def.exactSize) Object.assign(result, { minItems: def.exactSize.value, maxItems: def.exactSize.value })
-    return result
-  }
-
-  /**
-   * A schema that contains itself becomes a component (`#/components/schemas/LazyN`) and the
-   * reentries become `$ref`, without blowing the stack. Any other schema is inline.
-   */
-  #recursiveSchema(schema: object, convert: () => JsonSchema): JsonSchema {
-    const known = this.#recursion.get(schema)
-    if (known) {
-      known.name ??= `Lazy${this.#recursive += 1}`
-      return { $ref: `#/components/schemas/${known.name}` }
-    }
-    const state: RecursionState = {}
-    this.#recursion.set(schema, state)
-    const result = convert()
-    if (state.name === undefined) {
-      this.#recursion.delete(schema)
-      return result
-    }
-    this.components[state.name] = result
-    return { $ref: `#/components/schemas/${state.name}` }
+  /** A `default` as JSON (bigint, Date...), or left out with a warning when it has no JSON form. */
+  #default(entries: [string, unknown][], value: unknown): void {
+    const converted = SchemaConverter.jsonDefault(value)
+    if (converted) entries.push(['default', converted.value])
+    else this.#warnings.add('A default value has no JSON representation (function, symbol, class instance, NaN or cycle); `default` was omitted')
   }
 
   /** `type: [t, 'null']` for simple types, `anyOf` for the rest. */

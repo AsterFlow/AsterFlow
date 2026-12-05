@@ -39,10 +39,12 @@
   "dependencies": {
     "@asterflow/plugin": "workspace:*",
     "@asterflow/response": "workspace:*",
-    "@asterflow/router": "workspace:*"
+    "@asterflow/router": "workspace:*",
+    "zod-to-json-schema": "^3.25.2"
   },
   "peerDependencies": {
-    "asterflow": "workspace:*"
+    "asterflow": "workspace:*",
+    "zod": "^3.25.0 || ^4.0.0"
   },
   "devDependencies": {
     "asterflow": "workspace:*"
