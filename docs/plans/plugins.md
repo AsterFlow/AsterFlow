@@ -7,7 +7,7 @@ Worktree: /home/ashu/Documents/AsterFlow/wt-plugins (branch refactor/plugins). S
 | Plugin | Hand-rolled today | Decision | Justification |
 |---|---|---|---|
 | jwt | Full JWS/JWK/JWKS stack: Base64Url, JWTAlgorithm (alg table, ECDSA sig sizes), JWTHeader, JWTClaims (exp/nbf/iat/aud/iss), JWTKey (WebCrypto import), JWKSet (remote fetch, cache, rotation), VerifyCache; about 2.2k lines | **jose** (`SignJWT`, `jwtVerify`, `importJWK/PKCS8/SPKI`, `createRemoteJWKSet`, `errors.*`) | panva/jose: zero deps, Web Crypto based, runs on Bun, Node, Deno and edge, ~50M downloads/week, regular releases, audited. Plugin keeps only option mapping, the request/cookie token lookup (AuthChallenge/JWTGuard) and error mapping |
-| cookie | CookieParser and CookieSerializer (RFC 6265 parse/serialize), CookieSigner (HMAC with rotation, custom expiring stamps) | **cookie** (parse/serialize) and **cookie-signature** (sign/unsign) | jshttp/cookie: ~80M downloads/week, ships TS types, pure JS so it works on Bun and Node. cookie-signature is the Express signer (constant-time compare). The embedded expiry stamp and name-bound MAC are not standard: drop them (breaking). Rely on Max-Age plus the signature; document it |
+| cookie | CookieParser and CookieSerializer (RFC 6265 parse/serialize, deleted in the follow-up), CookieSigner (HMAC with rotation, custom expiring stamps) | **cookie** (parse/serialize) and **cookie-signature** (sign/unsign) | jshttp/cookie: ~80M downloads/week, ships TS types, pure JS so it works on Bun and Node. cookie-signature is the Express signer (constant-time compare). The embedded expiry stamp and name-bound MAC are not standard: drop them (breaking). Rely on Max-Age plus the signature; document it |
 | cors | CorsPolicy, 561 lines: origin syntax regex, alias table, method normalization, async matcher timeout | **keep the core, cut it down** | `cors` (expressjs) is tied to Node req/res, and there is no maintained framework-agnostic CORS lib with types that fits the AsterResponse model. CORS is a header policy, not an algorithm. Remove the alias table (`origins`, `allowHeaders`, ...): it guesses at other libraries' names. Remove the matcher timeout race and the hand-written RFC 6454 origin regex (use `URL` parsing). Target ≤200 lines |
 | csrf | CsrfTokens (random + HMAC + timingSafeEqual), origin check | **keep, use node:crypto only**. Optional alternative: `csrf` (pillarjs, tokens) | Token generation is already node:crypto primitives. pillarjs `csrf` is barely maintained, so it does not move risk upstream. Collapse CsrfFailures, CsrfResponse, CsrfSession and CsrfStore into the guard (verbosity) |
 | session | SessionIdGenerator, MemoryStore, store checks | **keep** the id generator (`crypto.randomBytes`/`randomUUID`). MemoryStore → `lru-cache` with TTL | isaacs/lru-cache: ~200M downloads/week, TTL and max-size eviction, which our hand-written map lacks unless we add sweeping ourselves |
@@ -19,7 +19,7 @@ Worktree: /home/ashu/Documents/AsterFlow/wt-plugins (branch refactor/plugins). S
 | static | StaticRange (Range header), StaticConditional (ETag/If-*), StaticCache, StaticContentType | Range → **range-parser**. Conditional → **fresh**. ETag → **etag**. Content type → **mime-types** (shared with response's MimeTypes) | All jshttp, pure JS, tens of millions of downloads/week, the exact code `send`/`serve-static` use. `send` itself is not used because it writes to Node `res` |
 | openapi | SchemaConverter (zod3/zod4/kfg → JSON Schema, 372 lines), Zod4Definition, KfgSchemaReader, ScalarPage | zod4 → **`z.toJSONSchema`** (native in zod 4). zod3 → **zod-to-json-schema**. kfg: delegate to kfg's own exporter if it has one, otherwise move the reader into an optional subpath. Scalar page: **@scalar/api-reference** CDN snippet kept (already thin) | Native and upstream converters track zod releases. Our introspection of `_def` breaks on every zod minor. Also aligns with the router topic removing kfg coupling from core |
 | auth | AuthSecret (timingSafeEqual over sha256), Bearer/ApiKey strategies, Guard, Result, Error, TokenSource (~1.1k lines) | **keep** the crypto (two node:crypto calls). Strip the classes: strategies become functions, merge AuthResult/AuthError/AuthTokenSource into one or two files | Nothing standard to delegate besides JWT, which goes through the new jwt plugin. Verbosity is the problem here, not hand-rolled algorithms |
-| websocket | Handshake, Upgrader, Connection (283), Heartbeat, Hub, on top of `ws` | **ws stays** on Node, Bun native `Bun.serve` websocket on Bun. Delete WebSocketHandshake (Sec-WebSocket-Accept computation): `ws.WebSocketServer({ noServer }).handleUpgrade` already does it | Hand-written handshake duplicates what ws does. Check that the Upgrader is not re-validating headers ws already validates |
+| websocket | Handshake, Upgrader, Connection (283), Heartbeat, Hub, on top of `ws` | **ws stays** on Node, Bun native `Bun.serve` websocket on Bun. Keep WebSocketHandshake: it never computed Sec-WebSocket-Accept (ws and Bun do); it only checks RFC 6455 §4.2.1 before the user's hooks and guards run (see the decision below) | ws and Bun validate only at upgrade time, after the hooks and guards, and answer with plain-text 400s |
 | fs | glob/loader/codegen | Glob → **`fs.glob`/`Bun.Glob`**, or **tinyglobby** if Node <22 must be supported | tinyglobby: small, used by Vite, ~20M downloads/week |
 
 ## Target design
@@ -37,8 +37,8 @@ Worktree: /home/ashu/Documents/AsterFlow/wt-plugins (branch refactor/plugins). S
 6. session: lru-cache MemoryStore.
 7. compression: negotiator + compressible, shrink Compressor.
 8. multipart: remove the generated mime.ts and its script, trim the parser.
-9. http-proxy: undici transport, delete NodeTransport/UpstreamTimer decoder tables.
-10. websocket: drop the hand-written handshake, use ws handleUpgrade / Bun native.
+9. http-proxy: undici transport, delete the NodeTransport decoder tables. The upload-aware deadline stays (see the status table).
+10. websocket: keep the pre-hook handshake validation (decision below); the accept key and the upgrade stay with ws handleUpgrade / Bun native.
 11. cors, helmet, csrf, auth: shrink (remove aliases, the timeout race and the CSP grammar validator; merge small classes).
 12. fs: native glob.
 13. Docs, CHANGELOG, migration.
@@ -75,18 +75,18 @@ docs/plugins.md (per-plugin dependency note and options), docs/security.md (vuln
 
 | Plugin | Done |
 |---|---|
-| jwt | jose (earlier) |
-| cookie | `cookie` for parse/serialize, `cookie-signature` for sign/unsign; signed expiry stamps and the unsign memo removed |
+| jwt | jose (earlier). Follow-up: the key/alg and JWKS private-member checks, the algorithm table and the hand-written public-key stripping are gone; `JWTAlgorithmName` comes from `JWT.ALGORITHMS`; jose rejections fold into `TOKEN_INVALID` with the jose error as `cause` |
+| cookie | `cookie` for parse/serialize, `cookie-signature` for sign/unsign; signed expiry stamps and the unsign memo removed. Follow-up: CookieParser, CookieSerializer and the RFC 6265bis policy layer deleted; every plugin calls `parseCookie`/`stringifySetCookie` directly |
 | static | range-parser, fresh, etag, mime-types, negotiator, lru-cache (TtlMap, StaticBodyCache and StaticContentType removed) |
 | compression | negotiator and compressible; CompressibleType removed |
 | rate-limit | lru-cache store, proxy-addr, forwarded-parse, ipaddr.js |
 | session | lru-cache store (earlier) |
-| openapi | zod 4 through Standard JSON Schema / `z.toJSONSchema`, zod 3 through zod-to-json-schema; Zod4Definition and the `_def` walker removed. The kfg reader stays: kfg schemas are TypeBox, already JSON Schema, and the reader only strips kfg metadata |
-| http-proxy | undici 7 (`request`, `retry` and `decompress` interceptors) on Node. UpstreamTimer stays: it is a deadline that pauses while the client uploads, which undici's timeouts cannot express |
+| openapi | zod 4 through Standard JSON Schema / `z.toJSONSchema`, zod 3 through zod-to-json-schema; Zod4Definition and the `_def` walker removed. Follow-up: the kfg reader is deleted (KFG support is removed project-wide); a TypeBox schema passes through as the JSON Schema it is |
+| http-proxy | undici 7 (`request`, `retry` and `decompress` interceptors) on Node. The upload-aware deadline stays as a `deadline(ms, onTimeout)` closure: Bun's `fetch` has no timeout option, and undici's `headersTimeout`/`bodyTimeout` do not pause while the client uploads (covered by the slow-upload tests on both transports) |
 | helmet | CSP grammar validator removed; only header-breaking input and bare keywords are refused |
-| cors | matcher timeout, option aliases and the origin regex removed (`URL` decides) |
-| csrf | CsrfFailures, CsrfDefaults, CsrfFetchMetadata and CsrfSession merged into their owners (14 to 10 files) |
-| auth | error codes, default config and AuthSecret merged into their users (12 to 9 files) |
+| cors | matcher timeout, option aliases and the origin regex removed (`URL` decides). Follow-up: origin/token parsing moved to `corsRules.ts`; CorsPolicy is under 200 lines |
+| csrf | CsrfFailures, CsrfDefaults, CsrfFetchMetadata and CsrfSession merged into their owners (14 to 10 files). Follow-up: no static-only class left; CsrfStore, CsrfSession, CsrfOrigin, CsrfTokens, CsrfSettings, CsrfRuntime and CsrfGuard are modules of functions, CsrfFailures a frozen object |
+| auth | error codes, default config and AuthSecret merged into their users (12 to 9 files). Follow-up: a token source is a plain `AuthTokenReader` function; AuthResult and AuthTokenSource are namespaces of functions. AuthStrategy stays a class: it is the extension point |
 | multipart | IANA union removed (earlier); ParsedFile shortened |
 | fs | recursive `readdir` (built in, no dependency) |
-| websocket | kept: WebSocketHandshake never computed Sec-WebSocket-Accept (ws and Bun do). It validates the handshake before the user's `upgrade` hook and guards run, so a malformed request never reaches them, and answers with the plugin's JSON errors |
+| websocket | kept (final decision): WebSocketHandshake never computed Sec-WebSocket-Accept (ws and Bun do). It validates the handshake (method, HTTP version, `Upgrade`, `Connection`, version 13, key) before the user's `upgrade` hook and guards run, so a malformed request never reaches them, and answers with the plugin's JSON errors. Every remaining check maps to RFC 6455 §4.2.1; nothing else is re-implemented |
