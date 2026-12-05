@@ -41,11 +41,9 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
 
   const fetch = async (raw: globalThis.Request, server: Server<unknown>): Promise<Response | undefined> => {
     const incoming = request(raw, RequestClass, server)
-    // Upgrade accepted: Bun already answered 101 and `fetch` must return `undefined`.
-    if (adapter.upgrades.size > 0 && raw.headers.has('upgrade') && await adapter.upgrade({ runtime: Runtime.Bun, request: incoming, raw, server })) {
-      if (websocket) return undefined
-      adapter.logger.error('An upgrade handler returned true but no Bun websocket handler was set before listen(); the request was routed normally')
-    }
+    // Without a `websocket` handler Bun cannot upgrade, so the handlers never run and the
+    // request is routed normally. Upgrade accepted: Bun already answered 101 and `fetch` must return `undefined`.
+    if (websocket && adapter.upgrades.size > 0 && raw.headers.has('upgrade') && await adapter.upgrade({ runtime: Runtime.Bun, request: incoming, raw, server })) return undefined
     const sent = await adapter.dispatch(incoming, (response, client) => response.toResponse({ method: raw.method, onStreamError, silentStreamAbort: true }, client))
     return sent ?? new Response(null, { status: 500 })
   }

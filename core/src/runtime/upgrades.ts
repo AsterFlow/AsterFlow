@@ -6,6 +6,7 @@ import type { BunSocket, UpgradeContext, UpgradeHandler } from '../types/runtime
  * Node consults it on the `'upgrade'` event (attached only when a handler exists),
  * Bun in its `fetch`. On Bun the socket handlers (`open`/`message`/...) are given
  * to `set()` before `listen()`, which passes them to `Bun.serve({ websocket })`.
+ * Without them Bun cannot upgrade: the handlers never run and the request is routed normally.
  */
 export class UpgradeRegistry {
   readonly #handlers = new Set<UpgradeHandler>()

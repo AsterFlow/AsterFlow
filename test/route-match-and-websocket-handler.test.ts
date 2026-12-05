@@ -82,6 +82,20 @@ describe('bun websocket: the handler Bun actually uses', () => {
     expect(await exchange(`${base.replace('http', 'ws')}/socket`, 'a')).toBe('kept:a')
     expect(routed).toBe(0)
   })
+
+  test('without set() the upgrade handlers never run and the request is routed normally', async () => {
+    let called = 0
+    const app = makeApp('bun').controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => response.success('routed')))
+    app.adapter.onUpgrade((ctx) => {
+      called++
+      return upgrade(ctx)
+    })
+    const base = await listen(app, 'bun')
+    const response = await fetch(`${base}/socket`, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' } })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('routed')
+    expect(called).toBe(0)
+  })
 })
 
 describe('routes.match is the single source of params', () => {

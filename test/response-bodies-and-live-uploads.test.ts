@@ -435,7 +435,8 @@ describe('bun upgrade without a websocket handler', () => {
     const logger = new MemoryLogger()
     const app = makeApp('bun', logger)
       .controller(new Method({ path: '/socket' }).handler(({ response }) => response.status(426).send('Upgrade Required')))
-    app.adapter.onUpgrade(() => true)
+    let called = 0
+    app.adapter.onUpgrade(() => ++called > 0)
     const url = await targets[1]!.listen(app as unknown as LooseApp)
     const { port } = new URL(url)
 
@@ -454,7 +455,8 @@ describe('bun upgrade without a websocket handler', () => {
       socket.on('error', reject)
     })
     expect(raw).toStartWith('HTTP/1.1 426')
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler was set'))).toBe(true)
+    expect(called).toBe(0)
+    expect(logger.lines).toEqual([])
   })
 })
 

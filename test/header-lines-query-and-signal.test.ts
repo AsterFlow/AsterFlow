@@ -209,13 +209,15 @@ describe('replaceable Bun websocket handler', () => {
   test('cleared before listen(): Bun.serve gets no websocket', async () => {
     const logger = new MemoryLogger()
     const app = makeApp('bun', logger).controller(new Method({ path: '/socket', type: ['get'] }).handler(({ response }) => response.status(426).send('no')))
-    app.adapter.onUpgrade(() => true)
+    let called = 0
+    app.adapter.onUpgrade(() => ++called > 0)
     app.adapter.upgrades.set({ message() {} })
     app.adapter.upgrades.set(undefined)
     const base = await listen(app, 'bun')
     const res = await fetch(`${base}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
     expect(res.status).toBe(426)
-    expect(logger.lines.some((line) => line.includes('no Bun websocket handler was set'))).toBe(true)
+    expect(called).toBe(0)
+    expect(logger.lines).toEqual([])
   })
 
 })

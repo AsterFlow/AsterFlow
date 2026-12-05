@@ -47,4 +47,4 @@ Each application has its own server: two applications in one process do not affe
 
 ## WebSocket
 
-`@asterflow/websocket` works on both runtimes. A plugin that handles upgrades by itself registers a handler with `app.adapter.onUpgrade()`; on Bun it also gives the socket handlers of `Bun.serve` to `app.adapter.upgrades.set()` before `listen()` (in `beforeInitialize`); calling it while the server runs throws. See the [websocket README](../plugins/websocket/README.md).
+`@asterflow/websocket` works on both runtimes. A plugin that handles upgrades by itself registers a handler with `app.adapter.onUpgrade()`; on Bun it also gives the socket handlers of `Bun.serve` to `app.adapter.upgrades.set()` before `listen()` (in `beforeInitialize`); calling it while the server runs throws. On Bun the upgrade handlers only run when `upgrades.set()` was called before `listen()`: without socket handlers Bun cannot upgrade, so an upgrade request is routed like any other. See the [websocket README](../plugins/websocket/README.md).
