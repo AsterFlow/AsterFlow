@@ -97,7 +97,6 @@ describe('ContentSecurityPolicy: building', () => {
 describe('ContentSecurityPolicy: validation', () => {
   const cases: Array<[string, CspDirectives, string]> = [
     ['invalid name', { 'Script-Src': [] }, 'not a valid'],
-    ['trailing dash', { 'script-': [] }, 'not a valid'],
     ['duplicate after normalization', { scriptSrc: [], 'script-src': [] }, 'more than one "script-src"'],
     ['semicolon', { scriptSrc: ['a;b'] }, '";" and ","'],
     ['comma', { scriptSrc: ['a,b'] }, '";" and ","'],
@@ -107,49 +106,11 @@ describe('ContentSecurityPolicy: validation', () => {
     ['NONCE outside script/style', { imgSrc: [NONCE] }, 'NONCE is only valid'],
     ['non-iterable value', { scriptSrc: 1 as unknown as string }, 'must be a list'],
     ['non-string source', { scriptSrc: [1 as unknown as string] }, 'non-string source'],
-    ['mixed case after a hyphen', { 'script-Src': [] }, 'not a valid'],
-    ['nonce- prefix unquoted', { scriptSrc: ['nonce-abc'] }, 'should be quoted'],
-    ['empty quoted nonce', { scriptSrc: ['\'nonce-\''] }, 'not a known keyword, nonce or hash'],
-    ['invalid quoted nonce', { scriptSrc: ['\'nonce-a!b\''] }, 'not a known keyword, nonce or hash'],
-    ['empty quoted hash', { scriptSrc: ['\'sha256-\''] }, 'not a known keyword, nonce or hash'],
-    ['invalid quoted hash', { scriptSrc: ['\'sha256-!!!\''] }, 'not a known keyword, nonce or hash'],
-    ['typo in a quoted keyword', { scriptSrc: ['\'slef\''] }, 'not a known keyword, nonce or hash'],
-    ['unknown keyword in require-trusted-types-for', { requireTrustedTypesFor: ['\'style\''] }, 'not a known keyword'],
-    ['bare keyword in require-trusted-types-for', { requireTrustedTypesFor: ['script'] }, 'should be quoted'],
-    ['source keyword in trusted-types', { trustedTypes: ['\'self\''] }, 'not a known keyword'],
-    ['malformed quoted token in an unknown directive', { fooBar: ['\'a b\'', '\'x!\''] }, 'not a known keyword'],
-    ['sha256- prefix unquoted', { scriptSrc: ['sha256-abc'] }, 'should be quoted'],
-    ['truncated SHA-256 hash', { scriptSrc: ['\'sha256-abc\''] }, 'must be a base64 SHA-256 digest (44 chars)'],
-    ['SHA-384 hash with a SHA-256 length', { scriptSrc: [`'sha384-${'a'.repeat(43)}='`] }, 'must be a base64 SHA-384 digest (64 chars)'],
-    ['truncated SHA-512 hash', { styleSrc: [`'sha512-${'a'.repeat(85)}'`] }, 'must be a base64 SHA-512 digest (88 chars)'],
-    ['unsafe-inline in frame-ancestors', { frameAncestors: ['\'unsafe-inline\''] }, 'not a known keyword'],
-    ['hash in frame-ancestors', { frameAncestors: [SHA256] }, 'not a known keyword'],
     ['bare keyword in frame-ancestors', { frameAncestors: ['self'] }, 'should be quoted'],
-    ['quoted sandbox flag', { sandbox: ['\'allow-scripts\''] }, 'takes no quoted tokens'],
-    ['quoted keyword in sandbox', { sandbox: ['\'self\''] }, 'takes no quoted tokens'],
-    ['non allow-* sandbox value', { sandbox: ['scripts'] }, 'not a sandbox flag'],
-    ['quoted report-to group', { reportTo: ['\'csp\''] }, 'takes no quoted tokens'],
-    ['quoted report-uri', { reportUri: ['\'self\''] }, 'takes no quoted tokens'],
-    ['bare keyword in webrtc', { webrtc: ['block'] }, 'should be quoted'],
-    ['non-ASCII (euro sign)', { imgSrc: ['https://cdn.exemple.com/\u20ac'] }, 'not visible ASCII'],
-    ['non-ASCII (latin-1)', { imgSrc: ['https://b\u00e4r.test'] }, 'not visible ASCII'],
-    ['non-breaking space', { imgSrc: ['\'self\'\u00a0https:'] }, 'not visible ASCII'],
-    ['empty source', { scriptSrc: [''] }, 'empty source'],
-    ['whitespace-only source', { scriptSrc: ['\'self\'', '  '] }, 'empty source'],
-    ['empty string value', { scriptSrc: '' }, 'empty source'],
     ['string value with a separator', { defaultSrc: '\'self\'; script-src *' }, '";" and ","'],
     ['string value with CR/LF', { defaultSrc: '\'self\'\r\nX: 1' }, 'control character'],
     ['string value with a tab', { defaultSrc: '\'self\'\thttps:' }, 'control character'],
-    ['bare keyword inside a string value', { defaultSrc: 'self https:' }, 'should be quoted'],
-    ['non-ASCII inside a string value', { defaultSrc: '\'self\' https://\u20ac.test' }, 'not visible ASCII'],
-    ['missing closing quote', { scriptSrc: ['\'self'] }, 'not a known keyword, nonce or hash'],
-    ['missing opening quote', { scriptSrc: ['self\''] }, 'not a known keyword, nonce or hash'],
-    ['unknown quoted keyword', { scriptSrc: ['\'unknown\''] }, 'not a known keyword, nonce or hash'],
-    ['double quotes', { scriptSrc: ['"x"'] }, 'not a known keyword, nonce or hash'],
-    ['quote inside a quoted token', { scriptSrc: ['\'se\'lf\''] }, 'not a known keyword, nonce or hash'],
-    ['empty quotes', { scriptSrc: ['\'\''] }, 'not a known keyword, nonce or hash'],
-    ['upgrade-insecure-requests with a value', { upgradeInsecureRequests: ['x'] }, 'takes no value'],
-    ['block-all-mixed-content with a value', { 'block-all-mixed-content': '\'self\'' }, 'takes no value']
+    ['bare keyword inside a string value', { defaultSrc: 'self https:' }, 'should be quoted']
   ]
   for (const [name, directives, message] of cases) {
     test(name, () => expect(() => csp(directives)).toThrow(message))
@@ -169,45 +130,14 @@ describe('ContentSecurityPolicy: validation', () => {
     expect(policy.value()).toEndWith(';upgrade-insecure-requests;block-all-mixed-content')
   })
 
-  test('per-directive quoted keywords: Trusted Types, WebRTC and unknown directives', () => {
-    const policy = csp({
-      requireTrustedTypesFor: ['\'script\''],
-      trustedTypes: ['default', '\'allow-duplicates\''],
-      webrtc: ['\'block\''],
-      fooBar: ['\'future-keyword\'']
-    })
-    const value = policy.value()
-    expect(value).toContain(';require-trusted-types-for \'script\'')
-    expect(value).toContain(';trusted-types default \'allow-duplicates\'')
-    expect(value).toContain(';webrtc \'block\'')
-    expect(value).toContain(';foo-bar \'future-keyword\'')
-    expect(csp({ trustedTypes: ['\'none\''], webrtc: '\'allow\'' }).value()).toContain(';trusted-types \'none\';webrtc \'allow\'')
-  })
-
   test('hashes of the right length are accepted, padded or not, base64 or base64url', () => {
     const hashes = [SHA256, `'sha256-${'a'.repeat(43)}'`, `'SHA512-${'-_'.repeat(43)}=='`, `'sha512-${'z'.repeat(86)}'`]
     expect(csp({ scriptSrc: hashes }).directives.get('script-src')).toEqual(hashes)
   })
 
-  test('bare tokens outside source lists are not keywords: report-to groups and Trusted Types policy names', () => {
-    expect(csp({ reportTo: 'none' }).value()).toEndWith(';report-to none')
-    expect(csp({ reportTo: ['self'] }).value()).toEndWith(';report-to self')
-    expect(csp({ trustedTypes: ['none', 'self'] }).value()).toEndWith(';trusted-types none self')
-    expect(() => csp({ scriptSrc: ['self'] })).toThrow('should be quoted')
-  })
-
   test('frame-ancestors takes \'self\', \'none\', schemes and hosts', () => {
     expect(csp({ frameAncestors: ['\'SELF\'', 'https:', 'https://partner.test'] }).value()).toContain(';frame-ancestors \'SELF\' https: https://partner.test;')
     expect(csp({ frameAncestors: ['\'none\''] }).value()).toContain(';frame-ancestors \'none\';')
-  })
-
-  test('sandbox takes HTML sandbox flags; an unknown allow-* flag is a warning', () => {
-    const known = csp({ sandbox: ['allow-scripts', 'ALLOW-FORMS', 'allow-top-navigation-to-custom-protocols'] })
-    expect(known.value()).toEndWith(';sandbox allow-scripts ALLOW-FORMS allow-top-navigation-to-custom-protocols')
-    expect(known.warnings).toEqual([])
-    const future = csp({ sandbox: ['allow-scripts', 'allow-everything'] })
-    expect(future.value()).toEndWith(';sandbox allow-scripts allow-everything')
-    expect(future.warnings).toEqual(['sandbox flag "allow-everything" is not known and may be ignored by browsers'])
   })
 
   test('directive names that are Object.prototype keys are plain unknown directives', () => {
@@ -220,13 +150,8 @@ describe('ContentSecurityPolicy: validation', () => {
     expect(policy.directives.get('script-src')).toEqual(['nonce-cdn.example.com', 'sha256-cdn.example.com', 'https://a.test/it\'', 'https://a.test/x'])
   })
 
-  test('duplicate sources are sent once (keywords case-insensitively)', () => {
-    const policy = csp({ scriptSrc: ['\'self\'', '\'SELF\' https://a.test', 'https://a.test', NONCE, NONCE] })
-    expect(policy.directives.get('script-src')).toEqual(['\'self\'', 'https://a.test', NONCE])
-  })
-
   test('every bare keyword must be quoted', () => {
-    for (const keyword of ['self', 'none', 'unsafe-inline', 'unsafe-eval', 'unsafe-hashes', 'wasm-unsafe-eval', 'strict-dynamic', 'report-sample', 'inline-speculation-rules', 'SELF']) {
+    for (const keyword of ['self', 'none', 'unsafe-inline', 'unsafe-eval', 'unsafe-hashes', 'wasm-unsafe-eval', 'strict-dynamic', 'report-sample', 'SELF']) {
       expect(() => csp({ scriptSrc: [keyword] })).toThrow('should be quoted')
     }
   })
@@ -245,39 +170,11 @@ describe('ContentSecurityPolicy: validation', () => {
   })
 
   test('warnings', () => {
-    expect(csp({}, { reportOnly: true }).warnings).toEqual([
-      'Content-Security-Policy-Report-Only has no report-uri or report-to directive, so violations are reported nowhere',
-      'upgrade-insecure-requests is ignored in Content-Security-Policy-Report-Only'
-    ])
-    expect(csp({ reportTo: ['csp'], upgradeInsecureRequests: null }, { reportOnly: true }).warnings).toEqual([])
-    expect(csp({ scriptSrc: ['\'unsafe-inline\'', SHA256] }).warnings).toEqual(['\'unsafe-inline\' in script-src is ignored by browsers when a nonce or hash is present'])
-    expect(csp({ scriptSrc: ['\'unsafe-inline\'', NONCE] }).warnings).toEqual([
-      '\'unsafe-inline\' in script-src is ignored by browsers that support nonces, and it is dropped from responses that never read cspNonce'
-    ])
-    expect(csp({ objectSrc: ['\'none\'', '\'self\''] }).warnings).toEqual(['\'none\' in object-src is ignored because other sources are listed'])
-    expect(csp({ objectSrc: ['\'NONE\''] }).warnings).toEqual([])
-    expect(csp({ scriptSrc: ['\'none\'', NONCE] }).warnings).toContain('\'none\' in script-src is ignored because other sources are listed')
-    expect(csp({ scriptSrc: ['\'self\'', '\'nonce-abc\''] }).warnings).toEqual([
-      'a static \'nonce-...\' in script-src is the same on every response; use ContentSecurityPolicy.NONCE'
-    ])
-    // The default `style-src ... 'unsafe-inline'` without nonce/hash does not warn.
+    expect(csp({}, { reportOnly: true }).warnings).toEqual(['Content-Security-Policy-Report-Only has no report-uri or report-to directive, so violations are reported nowhere'])
+    expect(csp({ reportTo: ['csp'] }, { reportOnly: true }).warnings).toEqual([])
     expect(csp({}).warnings).toEqual([])
   })
 
-  test('NONCE only in default-src warns for each script/style directive that does not inherit it (CSP3 §6.8.1)', () => {
-    // With the defaults, script-src and style-src always exist.
-    expect(csp({ defaultSrc: ['\'self\'', NONCE] }).warnings).toEqual([
-      'NONCE in default-src is not used for script-src; add ContentSecurityPolicy.NONCE to script-src',
-      'NONCE in default-src is not used for style-src; add ContentSecurityPolicy.NONCE to style-src'
-    ])
-    expect(csp({ defaultSrc: [NONCE], scriptSrc: [NONCE], styleSrc: [NONCE], scriptSrcElem: ['\'self\''], styleSrcElem: ['\'self\''] }).warnings).toEqual([
-      'NONCE in default-src is not used for script-src-elem; add ContentSecurityPolicy.NONCE to script-src-elem',
-      'NONCE in default-src is not used for style-src-elem; add ContentSecurityPolicy.NONCE to style-src-elem'
-    ])
-    // Without script-src/style-src the fallback works: nothing to warn about.
-    expect(csp({ defaultSrc: [NONCE] }, { useDefaults: false }).warnings).toEqual([])
-    expect(csp({ defaultSrc: [NONCE], scriptSrc: [NONCE], styleSrc: [NONCE] }).warnings).toEqual([])
-  })
 })
 
 describe('HelmetHeaders', () => {

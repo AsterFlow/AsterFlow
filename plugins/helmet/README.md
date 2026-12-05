@@ -36,7 +36,7 @@ const app = new AsterFlow()
 - **CSP builder** - directives in camelCase or kebab-case, `null` to drop a default, `useDefaults: false` to start from scratch, report-only mode, and a per-response **nonce** via `ContentSecurityPolicy.NONCE` + `response.cspNonce`.
 - **Per-route policy** - `.helmet({...})` overrides the app config on one route and `.helmet(false)` turns the headers off there.
 - **Handler wins** - a header the handler sets itself (e.g. its own `Content-Security-Policy`) is kept, as with helmet in Express, which runs before the handler. `X-Powered-By` is the exception: it is always removed, even when it was set on the raw `ServerResponse`.
-- **Fail fast** - invalid options throw on `listen()`. This includes unknown keys (with a hint for old helmet names like `hsts` or `frameguard`), unquoted CSP keywords (`self` instead of `'self'`), badly quoted tokens (`'self`, `'unknown'`, `"x"`), a hash whose length does not match its algorithm (`'sha256-abc'`), anything but `'self'`/`'none'`/scheme/host in `frame-ancestors`, quoted tokens or non-`allow-*` values in `sandbox`/`report-to`/`report-uri`, a value on `upgrade-insecure-requests`/`block-all-mixed-content`, `;`/`,`/CR/LF, non-ASCII characters or an empty source in a CSP value, `ALLOW-FROM`, an HSTS `maxAge` that is not a safe integer, and an HSTS `preload` that hstspreload.org would reject. Valid but useless setups, such as report-only with no `report-uri`/`report-to`, are logged once as warnings.
+- **Fail fast** - invalid options throw on `listen()`. This includes unknown keys (with a hint for old helmet names like `hsts` or `frameguard`), unquoted CSP keywords (`self` instead of `'self'`), `;`/`,`/control characters or non-ASCII characters in a CSP value (anything that would break the header), `ALLOW-FROM`, an HSTS `maxAge` that is not a safe integer, and an HSTS `preload` that hstspreload.org would reject. Report-only with no `report-uri`/`report-to` is logged once as a warning. The CSP grammar itself (hash lengths, sandbox flags, keyword placement) is left to the browser, which ignores invalid sources.
 
 ## ❓ How to Use
 
@@ -81,7 +81,7 @@ app.use(helmetPlugin, {
 
 Directives are merged one by one over the defaults: set a directive to replace it, or set it to `null` to drop it. Known directive names autocomplete in the editor; unknown (newer) ones are still accepted.
 
-Each source must be visible ASCII (CSP3 §2.2; percent-encode or punycode URLs such as `https://xn--br-via.example`). A string such as `"'self' https:"` is split on spaces and each token is checked on its own. An empty source (`''`) is rejected: use an empty list (`sandbox: []`) for a directive with no sources, or `["'none'"]`.
+Each source must be visible ASCII (percent-encode or punycode URLs such as `https://xn--br-via.example`). A string such as `"'self' https:"` is split on spaces; empty tokens are skipped.
 
 ```ts
 app.use(helmetPlugin, {
@@ -106,7 +106,7 @@ On a route, `reportOnly` is inherited from the app unless the route sets it, or 
 
 #### Nonces
 
-Put `ContentSecurityPolicy.NONCE` in `script-src` and/or `style-src` (or their `-elem`/`-attr` variants), then read `response.cspNonce` in the handler. `NONCE` is also accepted in `default-src`, but browsers only fall back to `default-src` when `script-src`/`style-src` are absent (CSP3 §6.8.1), and the defaults always set both: a warning is logged for each such directive that lacks `NONCE`. Each response gets its own 128-bit value from the CSPRNG, and it only goes into the header once it has been read. Routes that never read it reuse the precomputed header.
+Put `ContentSecurityPolicy.NONCE` in `script-src` and/or `style-src` (or their `-elem`/`-attr` variants), then read `response.cspNonce` in the handler. `NONCE` is also accepted in `default-src`, but browsers only fall back to `default-src` when `script-src`/`style-src` are absent (CSP3 §6.8.1), and the defaults always set both, so add `NONCE` to `script-src`/`style-src` too. Each response gets its own 128-bit value from the CSPRNG, and it only goes into the header once it has been read. Routes that never read it reuse the precomputed header.
 
 ```ts
 import { ContentSecurityPolicy, helmetPlugin } from '@asterflow/helmet'

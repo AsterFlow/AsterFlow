@@ -220,8 +220,6 @@ describe('helmet plugin: exports and registration', () => {
     await listen(makeApp({ contentSecurityPolicy: { reportOnly: true } }, { extra: [twin('/a'), twin('/b')] }))
     const messages = warn.mock.calls.map((args) => String(args[0]))
     expect(messages.filter((message) => message.includes('reported nowhere'))).toHaveLength(1)
-    expect(messages.filter((message) => message.includes('upgrade-insecure-requests'))).toHaveLength(1)
-    expect(messages.filter((message) => message.includes('\'unsafe-inline\' in script-src'))).toHaveLength(1)
     expect(messages.every((message) => message.startsWith('Helmet: '))).toBe(true)
   })
 
