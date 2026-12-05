@@ -7,13 +7,14 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Added
 
 - Routes, cookies and WebSocket messages accept any [Standard Schema](https://standardschema.dev): zod 3.24+, zod 4, valibot, arktype and others.
-- TypeBox (`typebox` 1.x) schemas in `.schema()`, `.query()`, `.params()`, cookies, WebSocket messages and `@asterflow/openapi`, typed with `StaticDecode`: add `import '@asterflow/router/typebox'` once. `register(adapter)` and the `Schemas` interface let other non-Standard libraries do the same.
+- TypeBox (`typebox` 1.x) schemas in `.schema()`, `.query()`, `.params()`, cookies, WebSocket messages and `@asterflow/openapi`, typed with `StaticDecode`. They are detected on their own, with no extra import; `typebox` is an optional peer, loaded on the first TypeBox schema. A codec that throws reports the path of its field.
 
 ### Breaking
 
 - The 2.x forms no longer throw an error with the replacement: they were removed. `app.method()`, `app.router()`, `Method.create()`, `Router.create()` and `Router.builder()` do not exist, `new Method('post', { ... })` and the `methods` option are not checked at runtime, and assigning `request.maxBodyBytes`, `bodyTimeoutMs`, `drainCap`, `drainTimeoutMs` or `trustProxy` is ignored. Use the forms in the [migration guide](docs/migration/2.x-to-3.0.md).
-- kfg support was removed: routes, cookies, WebSocket messages and `@asterflow/openapi` throw a `TypeError` for a `c` schema of kfg when the route is declared. Use TypeBox, which kfg is built on, with `import '@asterflow/router/typebox'`, or zod or another Standard Schema. `kfg` is no longer a peer dependency of `asterflow`.
+- kfg support was removed: routes, cookies, WebSocket messages and `@asterflow/openapi` throw a `TypeError` for a `c` schema of kfg when the route is declared. Use TypeBox, which kfg is built on, or zod or another Standard Schema. `kfg` is no longer a peer dependency of `asterflow`.
 - `zod` and `typebox` are optional peer dependencies of the router and of `asterflow`, `vendor(schema)` returns the vendor of the schema (`'zod'`, `'valibot'`...) and `SchemaKind` was removed. Async schemas throw when they validate.
+- `@asterflow/router` and `asterflow` need Node 20.19+ or 22.12+ (`engines.node` is `^20.19.0 || >=22.12.0`): TypeBox is loaded with `require()` of an ES module.
 - `MiddlewareRunner.run(route, args)` is `Middleware.run(route, args)`. `RouteInspector.isMethod(value)` was removed: use `value instanceof MethodClass`, which also recognizes the routes of another copy of the package.
 - `RouteInspector` and `SchemaValidator` are plain functions of `@asterflow/router`: `inspect(route)`, `extend(route, data)`, `augment(name, method)` (was `addMethod`), `mount(route, path)`, `validate(schema, value)` and `vendor(schema)` (was `kind`).
 

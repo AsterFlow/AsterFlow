@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | zod 3 | 3.25.67 or later | `import { z } from 'zod'` |
 | zod 4 | 4.x, and `zod/v4` of zod 3.25 | `import { z } from 'zod'` |
-| TypeBox | `typebox` 1.x (not `@sinclair/typebox`) | `import { Type } from 'typebox'`, plus `import '@asterflow/router/typebox'` once |
+| TypeBox | `typebox` 1.x (not `@sinclair/typebox`) | `import { Type } from 'typebox'` |
 | valibot, arktype and the other Standard Schema libraries | any version with `~standard` | the library's own import |
 
 The router depends on none of them: zod and typebox are optional peer dependencies, so install the one you use.
@@ -44,10 +44,9 @@ console.assert(refused.status === 422 && code === 'VALIDATION_FAILED' && details
 
 ## TypeBox
 
-TypeBox is not a Standard Schema, so its support is a separate entry point. Import `@asterflow/router/typebox` once, before the routes are declared (in the file that creates the application, for example). It registers the validator and adds TypeBox to the types: the handler gets `StaticDecode<T>`. Without it, a TypeBox schema is a type error and throws a `TypeError` when the route is declared.
+TypeBox is not a Standard Schema, but it needs no extra import: install `typebox` and pass its schemas. The router recognizes them by their `~kind`, and the handler gets `StaticDecode<T>`. `typebox` is an optional peer: it is loaded the first time a TypeBox schema is declared, and if it is not installed that route throws `TypeError: TypeBox schema found but "typebox" is not installed`.
 
 ```ts
-import '@asterflow/router/typebox'
 import { AsterFlow } from 'asterflow'
 import { Method } from '@asterflow/router'
 import { Type } from 'typebox'
@@ -71,11 +70,11 @@ const updated = await fetch('http://localhost:3001/users/7?notify=true', {
 console.assert(await updated.text() === '{"id":7,"notify":true,"name":"Ada"}')
 ```
 
-The value goes through the same steps as TypeBox's `Value.Parse`: defaults, conversion, then unknown keys are dropped (as zod does) before the check, and codecs are decoded. Each schema is compiled once, with `Compile` of `typebox/compile`.
+The value goes through the same steps as TypeBox's `Value.Parse`: defaults, conversion, then unknown keys are dropped (as zod does) before the check, and codecs are decoded. A codec that throws becomes an issue on the path of its field (`['user', 'age']`). Each schema is compiled once, with `Compile` of `typebox/compile`.
 
 Query and path values are strings. TypeBox converts them (`'7'` to `7`, `'true'` to `true`); zod needs `z.coerce.number()` for the same result.
 
-`@asterflow/router/typebox` is an ES module, like `typebox`. From CommonJS, `require()` loads it on Node 20.19 or later.
+`typebox` ships only ES modules, and the router loads it synchronously with `require()`, so the router needs Node 20.19+ or 22.12+.
 
 AsterFlow 2.x accepted `@caeljs/tsh` (`t`). It is no longer supported; see the [migration guide](migration/2.x-to-3.0.md#schemas-caeljstsh-is-removed). kfg is not supported either: use TypeBox, which kfg is built on; see [From 3.0.0-beta.2](migration/2.x-to-3.0.md#from-300-beta2).
 
@@ -100,7 +99,7 @@ console.assert(!result.success && result.issues[0]?.path[0] === 'id')
 console.assert(vendor(z.string()) === 'zod')
 ```
 
-`AnySchema` and `InferSchema<S>` are the matching types. `register(adapter)` teaches `vendor` and `validate` a library that is not a Standard Schema; `@asterflow/router/typebox` is built on it, and `Schemas` is the interface its types extend.
+`AnySchema` and `InferSchema<S>` are the matching types.
 
 ## OpenAPI
 
