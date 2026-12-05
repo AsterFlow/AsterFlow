@@ -95,8 +95,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the body: the handler receives the parsed value as `schema`, and an
    * invalid body is answered with 422 before it runs.
    *
-   * @param schema - Standard Schema (zod, valibot, arktype...).
-   * @throws {TypeError} When the schema is not a Standard Schema.
+   * @param schema - Standard Schema (zod, valibot, arktype...) or TypeBox schema.
+   * @throws {TypeError} When the schema is neither a Standard Schema nor a TypeBox schema.
    */
   schema<const S extends AnySchema>(schema: S): MethodClass<MergeProps<Props, { schema: S }>>
   schema(schema: AnySchema): unknown {
@@ -108,8 +108,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * Validates the query string: the handler receives the parsed value as `query`, and an
    * invalid query is answered with 422 before it runs.
    *
-   * @param query - Standard Schema (zod, valibot, arktype...).
-   * @throws {TypeError} When the schema is not a Standard Schema.
+   * @param query - Standard Schema (zod, valibot, arktype...) or TypeBox schema.
+   * @throws {TypeError} When the schema is neither a Standard Schema nor a TypeBox schema.
    */
   query<const Q extends AnySchema>(query: Q): MethodClass<MergeProps<Props, { query: Q }>>
   query(query: AnySchema): unknown {
@@ -122,8 +122,8 @@ export class MethodClass<const Props extends MethodProps = DefaultMethodProps> {
    * params are answered with 422 before it runs. Works with `@asterflow/fs` routes whose path
    * comes from the filename.
    *
-   * @param params - Standard Schema (zod, valibot, arktype...).
-   * @throws {TypeError} When the schema is not a Standard Schema.
+   * @param params - Standard Schema (zod, valibot, arktype...) or TypeBox schema.
+   * @throws {TypeError} When the schema is neither a Standard Schema nor a TypeBox schema.
    */
   params<const P extends AnySchema>(params: P): MethodClass<MergeProps<Props, { params: P }>>
   params(params: AnySchema): unknown {

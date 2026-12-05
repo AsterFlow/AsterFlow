@@ -121,7 +121,7 @@ export const create = base.type('post').handler(({ response }) => response.creat
 
 Calling a step and ignoring its result does nothing. A `Router` is the exception: `path()`, `type()` and `controller()` add routes to that group.
 
-A value that is not a Standard Schema is refused by `.schema()` with a `TypeError`. Schemas of `@caeljs/tsh`, accepted in 2.x, are not supported.
+A value that is neither a Standard Schema nor a TypeBox schema is refused by `.schema()` with a `TypeError`. Schemas of `@caeljs/tsh`, accepted in 2.x, are not supported.
 
 ### Code written for 2.x
 
@@ -136,7 +136,7 @@ A value that is not a Standard Schema is refused by `.schema()` with a `TypeErro
 | `augment(name, fn)` | Adds a chain method (`.cache()`, `.ws()`) to every route. It refuses the name of an existing method. |
 | `mount(route, path)` | Gives a path to a route without one (used by `@asterflow/fs`). |
 | `app.routes` (`Routes`) | Route table of an app: `match(method, path)` returns a `Match` with the route and its params, `find(method, path)` returns its `RouteEntry` without the params (the route is `.route`), and `list()` returns every entry. |
-| `vendor(schema)` / `.validate(schema, value)` | Returns the vendor of a Standard Schema / runs it, with the issues in one shape. |
+| `vendor(schema)` / `.validate(schema, value)` | Returns the vendor of a Standard Schema or TypeBox schema / runs it, with the issues in one shape. |
 | `Method.run(definition, { instance, request, response, plugins })` | Runs a matched route: body, middlewares, schemas and handler. `definition` comes from `inspect(route)`. It rejects with a `BodyReadError` when the body cannot be read. The app calls it for every matched request; a mixin wraps the `run` method of the app. |
 | `Middleware.run(route, args)` | Runs the middlewares of a route outside the HTTP flow, such as a WebSocket upgrade. |
 
