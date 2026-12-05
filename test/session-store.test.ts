@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { MemoryStore, SessionError, SessionIdGenerator } from '../plugins/session/src/index'
 
 const NOW = Date.UTC(2029, 5, 1)
@@ -9,8 +9,7 @@ afterEach(() => {
 
 describe('MemoryStore', () => {
   test('set/get/destroy/size/clear with cloned values', async () => {
-    const store = new MemoryStore<{ n: number }>({ cleanupInterval: 0 })
-    expect(store.timer).toBeUndefined()
+    const store = new MemoryStore<{ n: number }>()
     const r = rec(1)
     await store.set('a', r, 10, { create: true })
     r.data.n = 2
@@ -28,7 +27,7 @@ describe('MemoryStore', () => {
 
   test('TTL expiry on get, touch refresh and sweep', async () => {
     setSystemTime(NOW)
-    const store = new MemoryStore<{ n: number }>({ cleanupInterval: 0 })
+    const store = new MemoryStore<{ n: number }>()
     await store.set('a', rec(1), 1, { create: true })
     await store.set('b', rec(2), 1, { create: true })
     await store.touch('missing', rec(0), 10)
@@ -39,12 +38,12 @@ describe('MemoryStore', () => {
     expect(await store.get('b')).toBeUndefined()
     expect((await store.get('a'))!.expiresAt).toBe(5)
     setSystemTime(NOW + 20_000)
-    expect(store.sweep()).toBe(1)
+    store.sweep()
     expect(store.size).toBe(0)
   })
 
   test('maxEntries evicts the least recent', async () => {
-    const store = new MemoryStore<{ n: number }>({ maxEntries: 2, cleanupInterval: 0 })
+    const store = new MemoryStore<{ n: number }>({ maxEntries: 2 })
     await store.set('a', rec(1), 10, { create: true })
     await store.set('b', rec(2), 10, { create: true })
     await store.touch('a', rec(1), 10)
@@ -56,7 +55,7 @@ describe('MemoryStore', () => {
 
   test('maxEntries sweeps expired entries before evicting live ones', async () => {
     setSystemTime(NOW)
-    const store = new MemoryStore<{ n: number }>({ maxEntries: 2, cleanupInterval: 0 })
+    const store = new MemoryStore<{ n: number }>({ maxEntries: 2 })
     await store.set('live', rec(1), 100, { create: true })
     await store.set('short', rec(2), 1, { create: true })
     setSystemTime(NOW + 2000)
@@ -66,27 +65,6 @@ describe('MemoryStore', () => {
     expect(store.size).toBe(2)
   })
 
-  test('timer is unref, runs the sweep and is cleared by close()', async () => {
-    setSystemTime(NOW)
-    const intervals = spyOn(globalThis, 'setInterval')
-    const clears = spyOn(globalThis, 'clearInterval')
-    try {
-      const store = new MemoryStore<{ n: number }>({ cleanupInterval: 5 })
-      expect(store.timer!.hasRef()).toBe(false)
-      const [tick, ms] = intervals.mock.calls.at(-1)! as unknown as [() => void, number]
-      expect(ms).toBe(5)
-      await store.set('a', rec(1), 1, { create: true })
-      setSystemTime(NOW + 1500)
-      tick()
-      expect(store.size).toBe(0)
-      store.close()
-      expect(clears).toHaveBeenCalledWith(store.timer)
-      new MemoryStore().close()
-    } finally {
-      intervals.mockRestore()
-      clears.mockRestore()
-    }
-  })
 })
 
 describe('SessionIdGenerator', () => {
@@ -99,13 +77,10 @@ describe('SessionIdGenerator', () => {
     for (const bad of ['', 'x'.repeat(257), 1]) expect(SessionIdGenerator.isToken(bad)).toBe(false)
   })
 
-  test('rejects invalid maxEntries and cleanupInterval', () => {
+  test('rejects an invalid maxEntries', () => {
     for (const maxEntries of [0, -1, Number.NaN, 1.5, Infinity]) {
-      const error = (() => { try { new MemoryStore({ maxEntries, cleanupInterval: 0 }) } catch (e) { return e } })()
+      const error = (() => { try { new MemoryStore({ maxEntries }) } catch (e) { return e } })()
       expect((error as SessionError).code).toBe('INVALID_OPTION')
-    }
-    for (const cleanupInterval of [-1, Number.NaN, Infinity]) {
-      expect(() => new MemoryStore({ cleanupInterval })).toThrow(SessionError)
     }
   })
 })

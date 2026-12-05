@@ -100,7 +100,7 @@ describe('SessionManager.finalize fast path', () => {
   })
 
   test('does not call the store when there is nothing stale', async () => {
-    const store = new MemoryStore({ cleanupInterval: 0 })
+    const store = new MemoryStore()
     const destroy = spyOn(store, 'destroy')
     const state = SessionManager.resolve({ secrets: 'd'.repeat(32), store })
     const proto = {}

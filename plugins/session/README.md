@@ -189,7 +189,6 @@ test('RedisStore follows the session store contract', () => SessionStoreCheck.ru
 | Option | Default | Description |
 | --- | --- | --- |
 | `maxEntries` | `10_000` | Upper bound. When full, expired entries are swept first, then the least recently written/touched one is evicted. Pre-auth routes that write the session (or `saveUninitialized: true`) let unauthenticated clients push real sessions out: size it accordingly or use an external store |
-| `cleanupInterval` | `60_000` | Milliseconds between sweeps of expired entries (unref'd timer); `0` disables |
 
 `MemoryStore` lives in one process only: use a shared store (Redis, a database) when running several instances. Store errors become a standard 500 response without a session cookie.
 

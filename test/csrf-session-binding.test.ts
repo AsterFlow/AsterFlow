@@ -44,7 +44,7 @@ const routes: Record<string, Handler> = {
 
 async function start(csrf: Partial<CsrfConfig>, session: Partial<SessionConfig> = {}) {
   const app = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Node, listen: () => {} }) })
-    .use(sessionPlugin, { secrets: SESSION_SECRET, store: new MemoryStore({ cleanupInterval: 0 }), cookie: { secure: true }, ...session })
+    .use(sessionPlugin, { secrets: SESSION_SECRET, store: new MemoryStore(), cookie: { secure: true }, ...session })
     .use(csrfPlugin, { selfOrigin: ORIGIN, secrets: CSRF_SECRET, ...csrf })
   for (const [path, handler] of Object.entries(routes)) app.controller(new Method({ path }).handler(handler))
   app.controller(new Method({ path: '/submit', type: ['post'] }).handler(({ response }) => response.success({ ok: true })))

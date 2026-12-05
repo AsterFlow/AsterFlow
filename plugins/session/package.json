@@ -40,7 +40,8 @@
     "@asterflow/cookie": "workspace:*",
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
-    "@asterflow/response": "workspace:*"
+    "@asterflow/response": "workspace:*",
+    "lru-cache": "^11.5.4"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"

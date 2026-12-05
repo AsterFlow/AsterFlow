@@ -35,7 +35,7 @@ type Handler = MethodHandler<OptionsProps<{ readonly path: string }>>
 
 /** Spy store over a MemoryStore. */
 class SpyStore implements SessionStore {
-  readonly inner = new MemoryStore({ cleanupInterval: 0 })
+  readonly inner = new MemoryStore()
   readonly calls: string[] = []
   failGet = false
   failSet = false
@@ -167,7 +167,6 @@ describe('plugin shape and config', () => {
     expect(ok.cookie.httpOnly).toBe(true)
     expect(ok.store).toBeInstanceOf(MemoryStore)
     expect(ok.validateId).toBe(SessionIdGenerator.isValid)
-    ;(ok.store as MemoryStore).close()
     const custom = SessionManager.resolve({ secrets: SECRET, store: new SpyStore(), generateId: () => 'custom' })
     expect(custom.validateId).toBe(SessionIdGenerator.isToken)
   })
@@ -183,7 +182,8 @@ describe('plugin shape and config', () => {
     expect(messages.some((m) => m.includes('not Secure'))).toBe(true)
 
     logs.warn.mockClear()
-    const store = new MemoryStore({ cleanupInterval: 0 })
+    // A store with `close()` (MemoryStore has none) is closed with the app.
+    const store = Object.assign(new MemoryStore(), { close: () => undefined })
     const closing = spyOn(store, 'close')
     const app2 = makeApp({ secrets: SECRET, store, cookie: { secure: true } })
     await listen(app2)
@@ -708,7 +708,7 @@ describe('integration', () => {
   describe('with cookiePlugin (shared cookie state)', () => {
     const both = (cookie: Parameters<typeof cookiePlugin.config>[0] & object, session: SessionConfig, order: 'cookie-first' | 'session-first' = 'cookie-first') => {
       const base = new AsterFlow({ driver: new Adapter({ runtime: Runtime.Bun, listen: () => {} }) })
-      const options = { store: new MemoryStore({ cleanupInterval: 0 }), ...session }
+      const options = { store: new MemoryStore(), ...session }
       const app = order === 'cookie-first'
         ? base.use(cookiePlugin, cookie).use(sessionPlugin, options)
         : base.use(sessionPlugin, options).use(cookiePlugin, cookie)
