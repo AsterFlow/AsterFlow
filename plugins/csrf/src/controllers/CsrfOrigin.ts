@@ -1,6 +1,5 @@
-import { CsrfFailures } from './CsrfFailures'
 import type { CsrfFailure, CsrfOriginCheck } from '../types/csrf'
-import { CsrfError } from './CsrfError'
+import { CsrfError, CsrfFailures } from './CsrfError'
 import type { CsrfDefaultPorts, CsrfTrustedOrigins } from '../types/csrfOrigin'
 import type { CsrfGuardHeaders } from '../types/csrfGuard'
 
@@ -81,5 +80,22 @@ export class CsrfOrigin {
     const origin = CsrfOrigin.parse(source)
     if (!origin || origin === 'null') return CsrfFailures.ORIGIN_MISMATCH
     return CsrfOrigin.isSelf(origin, headers, self) || CsrfOrigin.isTrusted(origin, trusted) ? undefined : CsrfFailures.ORIGIN_MISMATCH
+  }
+
+  /**
+   * Fetch Metadata (`Sec-Fetch-Site`, W3C): `same-origin` and `none` (user-initiated
+   * navigation) pass; any other value (`same-site`,
+   * `cross-site` or unknown) only passes with an `Origin` from the allowlist.
+ *
+   * Stricter than the W3C isolation policy, which accepts `same-site`:
+   * sibling subdomains (which can be compromised or plant cookies) must
+   * be in `trustedOrigins`. Without the header (old browser, non-browser client)
+   * the decision is left to the other checks.
+   */
+  static fetchSite(headers: CsrfGuardHeaders, trusted: CsrfTrustedOrigins): CsrfFailure | undefined {
+    const site = headers['sec-fetch-site']
+    if (site === undefined || site === 'same-origin' || site === 'none') return undefined
+    const origin = headers.origin === undefined ? undefined : CsrfOrigin.parse(headers.origin)
+    return origin && CsrfOrigin.isTrusted(origin, trusted) ? undefined : CsrfFailures.FETCH_SITE_REJECTED
   }
 }

@@ -19,12 +19,12 @@ import type {
   CsrfRouteOptions,
   CsrfSessionStore
 } from './types/csrf'
-import { DEFAULT_CSRF_CONFIG } from './controllers/CsrfDefaults'
+import { DEFAULT_CSRF_CONFIG } from './controllers/CsrfSettings'
 
 // Public API: the plugin, the config error and the types/codes. The rest is internal.
 export { CsrfError } from './controllers/CsrfError'
-export { CSRF_FAILURE_CODES } from './controllers/CsrfFailures'
-export { DEFAULT_CSRF_CONFIG } from './controllers/CsrfDefaults'
+export { CSRF_FAILURE_CODES } from './controllers/CsrfError'
+export { DEFAULT_CSRF_CONFIG } from './controllers/CsrfSettings'
 export type {
   CsrfConfig,
   CsrfCookieOptions,

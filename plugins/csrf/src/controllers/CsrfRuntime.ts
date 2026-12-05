@@ -4,7 +4,7 @@ import type { CsrfRouteOptions } from '../types/csrf'
 import type { CsrfHookArgs, CsrfSetupArgs } from '../types/csrfRuntime'
 import type { ResolvedCsrfSettings } from '../types/csrfSettings'
 import { CsrfGuard } from './CsrfGuard'
-import { CsrfSession } from './CsrfSession'
+import { CsrfSession } from './CsrfStore'
 import { CsrfSettings } from './CsrfSettings'
 import { CsrfStore } from './CsrfStore'
 

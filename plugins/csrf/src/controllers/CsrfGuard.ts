@@ -1,9 +1,8 @@
 import { CookieParser } from '@asterflow/cookie'
 import { HttpErrorBody, type AsterResponse } from '@asterflow/response'
 import { BodyTooLargeError, type AnyAsterRequest } from '@asterflow/request'
-import { CsrfFailures } from './CsrfFailures'
+import { CsrfFailures } from './CsrfError'
 import type { CsrfFailure } from '../types/csrf'
-import { CsrfFetchMetadata } from './CsrfFetchMetadata'
 import { CsrfOrigin } from './CsrfOrigin'
 import type { CsrfPolicy, ResolvedCsrfSettings } from '../types/csrfSettings'
 import type { CsrfGuardHeaders, CsrfSubmitted } from '../types/csrfGuard'
@@ -24,7 +23,7 @@ export class CsrfGuard {
   static async verify(request: AnyAsterRequest, settings: ResolvedCsrfSettings, policy: CsrfPolicy): Promise<CsrfFailure | undefined> {
     const headers = request.getHeaders()
     if (policy.fetchMetadata) {
-      const rejected = CsrfFetchMetadata.check(headers, policy.trusted)
+      const rejected = CsrfOrigin.fetchSite(headers, policy.trusted)
       if (rejected) return rejected
     }
     if (policy.originCheck !== false) {

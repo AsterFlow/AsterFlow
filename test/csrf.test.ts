@@ -15,13 +15,12 @@ import {
   type CsrfSessionStore
 } from '../plugins/csrf/src/index'
 // Internals (not exported by the package).
-import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfFailures'
-import { CsrfFetchMetadata } from '../plugins/csrf/src/controllers/CsrfFetchMetadata'
+import { CsrfFailures } from '../plugins/csrf/src/controllers/CsrfError'
 import { CsrfGuard } from '../plugins/csrf/src/controllers/CsrfGuard'
 import { CsrfOrigin } from '../plugins/csrf/src/controllers/CsrfOrigin'
 import { CsrfRequest } from '../plugins/csrf/src/controllers/CsrfRequest'
 import { CsrfResponse } from '../plugins/csrf/src/controllers/CsrfResponse'
-import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfSession'
+import { CsrfSession } from '../plugins/csrf/src/controllers/CsrfStore'
 import { CsrfSettings } from '../plugins/csrf/src/controllers/CsrfSettings'
 import { CsrfTokens } from '../plugins/csrf/src/controllers/CsrfTokens'
 import defaultExport from '../plugins/csrf/src/index'
@@ -588,7 +587,7 @@ describe('Fetch Metadata and Origin', () => {
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'))).toBe(true)
     expect(CsrfOrigin.isSelf('http://app.test', req('app.test'), new Set(['https://app.test']))).toBe(false)
     expect(CsrfOrigin.parse('nope')).toBeUndefined()
-    expect(CsrfFetchMetadata.check(req(), CsrfOrigin.trusted())).toBeUndefined()
+    expect(CsrfOrigin.fetchSite(req(), CsrfOrigin.trusted())).toBeUndefined()
   })
 
   test('selfOrigin compares scheme + host + port and ignores Host', async () => {

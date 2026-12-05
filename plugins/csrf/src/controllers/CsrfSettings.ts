@@ -1,11 +1,26 @@
 import { CookieSerializer, CookieSigner, type CookieOptions } from '@asterflow/cookie'
-import { DEFAULT_CSRF_CONFIG } from './CsrfDefaults'
+import type { CsrfDefaults } from '../types/csrf'
 import type { CsrfConfig, CsrfRouteOptions } from '../types/csrf'
 import { CsrfError } from './CsrfError'
 import { CsrfOrigin } from './CsrfOrigin'
 import type { CsrfPolicy, CsrfPolicyBase, CsrfSettingsBase, ResolvedCsrfSettings } from '../types/csrfSettings'
-import { CsrfSession } from './CsrfSession'
+import { CsrfSession } from './CsrfStore'
 import { CsrfTokens } from './CsrfTokens'
+
+/** Default values of the plugin config. */
+export const DEFAULT_CSRF_CONFIG: CsrfDefaults = Object.freeze({
+  mode: 'double-submit',
+  header: 'x-csrf-token',
+  bodyField: '_csrf',
+  ignoredMethods: Object.freeze(['GET', 'HEAD', 'OPTIONS', 'TRACE']),
+  trustedOrigins: Object.freeze([]),
+  fetchMetadata: true,
+  originCheck: 'lenient',
+  sessionKey: '_csrf',
+  tokenBytes: 32,
+  maxBodyBytes: 1024 * 1024,
+  mask: false
+} satisfies CsrfDefaults)
 
 const NO_SESSION_ID = (): undefined => undefined
 

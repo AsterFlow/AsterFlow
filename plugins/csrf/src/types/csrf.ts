@@ -1,6 +1,6 @@
 import type { AnyAsterRequest } from '@asterflow/request'
 import type { CookieSameSite, CookieSignerOptions } from '@asterflow/cookie'
-import type { CSRF_FAILURE_CODES } from '../controllers/CsrfFailures'
+import type { CSRF_FAILURE_CODES } from '../controllers/CsrfError'
 
 /** Token mode: signed cookie (stateless) or token kept in the session. */
 export type CsrfMode = 'double-submit' | 'synchronizer'
