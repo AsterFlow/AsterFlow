@@ -1,7 +1,7 @@
 {
   "name": "@asterflow/jwt",
   "version": "3.0.0-beta.2",
-  "description": "JSON Web Tokens for AsterFlow: sign/verify (HS/RS/PS/ES/EdDSA) with WebCrypto, JWKS with key rotation, and a bearer guard.",
+  "description": "JSON Web Tokens for AsterFlow on jose: sign/verify, JWKS and a bearer guard.",
   "keywords": [
     "asterflow",
     "plugin",
@@ -41,7 +41,8 @@
     "@asterflow/plugin": "workspace:*",
     "@asterflow/request": "workspace:*",
     "@asterflow/response": "workspace:*",
-    "@asterflow/router": "workspace:*"
+    "@asterflow/router": "workspace:*",
+    "jose": "^6.2.19"
   },
   "peerDependencies": {
     "asterflow": "workspace:*"

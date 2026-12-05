@@ -1,3 +1,4 @@
+import { customFetch } from 'jose'
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { AsterFlow, Logger } from '../core/src/index'
 import { Adapter, Runtime } from '../packages/adapter/src/index'
@@ -228,7 +229,7 @@ describe('transports and failures', () => {
 
   test('JWKS outage answers 503 with Retry-After and without a challenge', async () => {
     const fetch = (async () => new Response('down', { status: 500 })) as unknown as typeof globalThis.fetch
-    const app = makeApp({ jwks: 'https://issuer.test/jwks', jwksOptions: { fetch } }, echo('/me'))
+    const app = makeApp({ jwks: 'https://issuer.test/jwks', jwksOptions: { [customFetch]: fetch } }, echo('/me'))
     await listen(app)
     // Any ES256 token: the alg must be in the JWKS allowlist to reach the lookup.
     const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair

@@ -6,7 +6,6 @@ import {
   BearerToken,
   JWT,
   JWTError,
-  JWTKey,
   jwtPlugin,
   type InferJWTRequestFragment,
   type JWTDurationInput,
@@ -99,7 +98,9 @@ describe('jwt types', () => {
     expect(new Method({ path: '/x' }).jwt).type.not.toBeCallableWith({ scopes: 1 })
     expect(new Method({ path: '/x' }).jwt).type.not.toBeCallableWith({ optional: 'yes' })
     expect(new Method({ path: '/x' }).jwt<Claims>).type.not.toBeCallableWith({ authorize: (payload: { other: number }) => payload.other > 0 })
-    expect(JWTKey).type.not.toBeConstructableWith('HS256', undefined, undefined, undefined)
+    expect(JWT).type.not.toBeConstructableWith({ secret: 1 })
+    expect(JWT).type.not.toBeConstructableWith({ privateKey: 1, algorithm: 'ES256' })
+    expect(JWT).type.not.toBeConstructableWith({ algorithm: 'none' })
     expect<JWTDurationInput>().type.not.toBeAssignableFrom('10 years')
     // TypeScript's `${number}` also accepts '15 m', ' 1h', '1e3s' and '0x10s'; the runtime rejects them (PAYLOAD_INVALID).
     expect<JWTDurationInput>().type.toBeAssignableFrom('1.5h')

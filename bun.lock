@@ -15,6 +15,7 @@
         "eslint": "^9.39.5",
         "glob": "^11.1.0",
         "globals": "^16.5.0",
+        "jose": "^6.2.19",
         "kfg": "^1.8.0",
         "knip": "^6.50.0",
         "publint": "^0.3.25",
@@ -47,7 +48,7 @@
     },
     "core": {
       "name": "asterflow",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/adapter": "workspace:*",
         "@asterflow/plugin": "workspace:*",
@@ -76,7 +77,7 @@
     },
     "packages/adapter": {
       "name": "@asterflow/adapter",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
@@ -90,7 +91,7 @@
     },
     "packages/cli": {
       "name": "@asterflow/cli",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "bin": {
         "asterflow": "dist/cjs/index.cjs",
       },
@@ -115,7 +116,7 @@
     },
     "packages/plugin": {
       "name": "@asterflow/plugin",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/adapter": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -128,18 +129,18 @@
     },
     "packages/request": {
       "name": "@asterflow/request",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "url-ast": "^5.0.0",
       },
     },
     "packages/response": {
       "name": "@asterflow/response",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
     },
     "packages/router": {
       "name": "@asterflow/router",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/adapter": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -159,7 +160,7 @@
     },
     "plugins/auth": {
       "name": "@asterflow/auth",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/cookie": "workspace:*",
         "@asterflow/jwt": "workspace:*",
@@ -177,7 +178,7 @@
     },
     "plugins/compression": {
       "name": "@asterflow/compression",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -193,7 +194,7 @@
     },
     "plugins/cookie": {
       "name": "@asterflow/cookie",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -209,7 +210,7 @@
     },
     "plugins/cors": {
       "name": "@asterflow/cors",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/response": "workspace:*",
@@ -224,7 +225,7 @@
     },
     "plugins/csrf": {
       "name": "@asterflow/csrf",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/cookie": "workspace:*",
         "@asterflow/plugin": "workspace:*",
@@ -241,7 +242,7 @@
     },
     "plugins/fs": {
       "name": "@asterflow/fs",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/router": "workspace:*",
@@ -255,7 +256,7 @@
     },
     "plugins/helmet": {
       "name": "@asterflow/helmet",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/response": "workspace:*",
@@ -270,7 +271,7 @@
     },
     "plugins/http-proxy": {
       "name": "@asterflow/http-proxy",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/adapter": "workspace:*",
         "@asterflow/plugin": "workspace:*",
@@ -287,13 +288,14 @@
     },
     "plugins/jwt": {
       "name": "@asterflow/jwt",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/cookie": "workspace:*",
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
         "@asterflow/router": "workspace:*",
+        "jose": "^6.2.19",
       },
       "devDependencies": {
         "asterflow": "workspace:*",
@@ -304,7 +306,7 @@
     },
     "plugins/multipart": {
       "name": "@asterflow/multipart",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -322,7 +324,7 @@
     },
     "plugins/openapi": {
       "name": "@asterflow/openapi",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/response": "workspace:*",
@@ -337,7 +339,7 @@
     },
     "plugins/rate-limit": {
       "name": "@asterflow/rate-limit",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -353,7 +355,7 @@
     },
     "plugins/session": {
       "name": "@asterflow/session",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/cookie": "workspace:*",
         "@asterflow/plugin": "workspace:*",
@@ -369,7 +371,7 @@
     },
     "plugins/static": {
       "name": "@asterflow/static",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
@@ -384,7 +386,7 @@
     },
     "plugins/websocket": {
       "name": "@asterflow/websocket",
-      "version": "3.0.0-beta.1",
+      "version": "3.0.0-beta.2",
       "dependencies": {
         "@asterflow/adapter": "workspace:*",
         "@asterflow/plugin": "workspace:*",
@@ -958,6 +960,8 @@
     "jackspeak": ["jackspeak@4.2.3", "", { "dependencies": { "@isaacs/cliui": "^9.0.0" } }, "sha512-ykkVRwrYvFm1nb2AJfKKYPr0emF6IiXDYUaFx4Zn9ZuIH7MrzEZ3sD5RlqGXNRpHtvUHJyOnCEFxOlNDtGo7wg=="],
 
     "jiti": ["jiti@2.7.0", "", { "bin": { "jiti": "lib/jiti-cli.mjs" } }, "sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ=="],
+
+    "jose": ["jose@6.2.19", "", {}, "sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q=="],
 
     "js-yaml": ["js-yaml@4.3.2", "", { "dependencies": { "argparse": "^2.0.1" }, "bin": { "js-yaml": "bin/js-yaml.js" } }, "sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA=="],
 

@@ -10,7 +10,7 @@
 
 </div>
 
-> Signs and verifies JSON Web Tokens with WebCrypto, with no dependencies outside AsterFlow. It also adds a `.jwt()` route guard that reads the Bearer token, checks it, and puts the verified payload on `request.jwt` with its type.
+> Signs and verifies JSON Web Tokens with [`jose`](https://github.com/panva/jose), which does all the cryptography, parsing and claim checks. It also adds a `.jwt()` route guard that reads the Bearer token, checks it, and puts the verified payload on `request.jwt` with its type.
 
 ## 📦 Installation
 
@@ -34,8 +34,8 @@ export const token = await app.jwt.sign({ sub: 'user-1', scope: 'read:me' })
 
 ### ✨ Features
 
-- **Every common JWS algorithm**: HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512 (raw `R||S` signatures, RFC 7518 §3.4) and EdDSA/Ed25519 (RFC 8037 / RFC 9864). Everything runs on `crypto.subtle`, which works the same on Node and Bun.
-- **Keys from any source**: a secret string or bytes, PEM (`PUBLIC KEY` SPKI / `PRIVATE KEY` PKCS8), JWK, or a `CryptoKey`. Each `JWTKey` is bound to a single algorithm, and its type, curve and size are checked when it is imported. A bad key makes `listen()` fail; you don't find out on the first request.
+- **Every common JWS algorithm**: HS256/384/512, RS256/384/512, PS256/384/512, ES256/384/512 (raw `R||S` signatures, RFC 7518 §3.4) and EdDSA/Ed25519 (RFC 8037 / RFC 9864). The algorithms are `jose`'s, which runs the same on Node and Bun.
+- **Keys from any source**: a secret string or bytes, PEM (`PUBLIC KEY` SPKI / `PRIVATE KEY` PKCS8), JWK, or a `CryptoKey`. Each key is bound to one algorithm by `jose` when it is imported, and an HMAC secret must be at least as long as its hash (32/48/64 bytes). A bad key makes `listen()` fail; you don't find out on the first request.
 - **Safe by default (RFC 8725)**:
   - `none` is never accepted, and the algorithm allowlist is tied to the configured keys, so HS256 cannot be checked against an RSA public key (alg confusion).
   - `exp` is required. `sign()` throws `PAYLOAD_INVALID` when a claim in `verify.requiredClaims` (default `['exp']`) is missing, so set `sign.expiresIn` or pass `expiresIn`; for tokens that never expire, set `verify: { requiredClaims: [] }`. Tokens longer than 8192 bytes are rejected before they are decoded.
@@ -44,9 +44,9 @@ export const token = await app.jwt.sign({ sub: 'user-1', scope: 'read:me' })
   - A wrong `algorithm` fails at boot: `{ secret, algorithm: 'RS256' }` or an `algorithm` that no signing key is bound to throws `KEY_ALG_MISMATCH`.
   - `zip`, nested JWTs, `b64: false` and unknown `crit` entries are refused, and `jku`/`x5u`/`jwk` are never followed.
 - **Claim validation**: `exp`, `nbf`, `iat`/`maxAge`, `iss`, `aud`, `sub`, `typ` (`at+jwt`), `requiredClaims`, `clockTolerance` and an `isRevoked` hook.
-- **JWKS (RFC 7517)**: a local set, or a remote URL that is cached for 10 minutes. Only public signing keys are used: `oct` entries or any private member (`d`, `k`, `p`...) are ignored, and HMAC tokens never consult the JWKS. Remote lookups share one request while it is in flight, wait 30 s (`cooldown`) before fetching again for an unknown `kid` or after a failed fetch, time out after 5 s (body included), refuse redirects, and cap the body at 512 KiB (`maxBytes`) and 100 keys (`maxKeys`). A failed refresh keeps the old keys for at most `maxStale` (24 h) past `cacheMaxAge`. A token without `kid` tries up to 5 matching keys, and a token whose key is not among the static keys falls back to the JWKS.
+- **JWKS (RFC 7517)**: a local `{ keys }` set or a remote URL, through `jose`'s `createLocalJWKSet` and `createRemoteJWKSet` (cache, cooldown and timeout are its `jwksOptions`). Only public signing keys are used: `oct` entries and any private member (`d`, `k`, `p`...) are dropped, and HMAC tokens never consult the JWKS. Any `jose` key resolver also works as `jwks`. Key rotation by `kid` goes through the JWKS.
 - **Route guard (RFC 6750)**: the token is read from `Authorization: Bearer` (or from a cookie if you enable one). Failures answer `401` with a `WWW-Authenticate: Bearer` challenge, `400` for `invalid_request` and `403` for `insufficient_scope`. If the JWKS endpoint is down, the answer is `503` with `Retry-After: 30`.
-- **Fails at boot**: a route with `.jwt()` on an app without `jwtPlugin` makes `listen()` reject (and throws when it is added after `listen()`), so a guard is never skipped. A bad key, or routes with `.jwt()` and no verification key (`secret`, `publicKey`, `privateKey`, `keys` or `jwks`), make `listen()` reject with `KEY_INVALID` instead of answering 401 to every request.
+- **Fails at boot**: a route with `.jwt()` on an app without `jwtPlugin` makes `listen()` reject (and throws when it is added after `listen()`), so a guard is never skipped. A bad key, or routes with `.jwt()` and no verification key (`secret`, `publicKey`, `privateKey` or `jwks`), make `listen()` reject with `KEY_INVALID` instead of answering 401 to every request.
 - **OpenAPI without boilerplate**: with `@asterflow/openapi` installed on the app, routes using `.jwt()` are documented with bearer security automatically; calling `.openapi()` is optional and only enriches the operation (covered by `test/openapi.test.ts`). A `.jwt({ optional: true })` route is documented with optional security (`[{ bearerAuth: [] }, {}]`). To change it for one route use `.openapi({ security: [] })` or `.openapi({ hide: true })`; to turn it off for the whole app pass `autoSecurity: false` to the openapi plugin.
 - **Private responses**: errors carry `Cache-Control: no-store`, and guarded routes that pass get `Cache-Control: private` unless the handler sets its own.
 - **No leaks**: the response only ever carries a broad public code with a fixed message. The exact reason goes to `logger.debug`, and the token is never logged.
@@ -111,13 +111,12 @@ export const api = new AsterFlow().use(jwtPlugin, {
 The library works on its own too:
 
 ```ts
-import { JWT, JWTKey, JWTError } from '@asterflow/jwt'
+import { JWT, JWTError } from '@asterflow/jwt'
 
 const { privateKey } = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair
-const jwk = await crypto.subtle.exportKey('jwk', privateKey)
 
-const jwt = new JWT({ keys: [await JWTKey.fromJWK(jwk, 'EdDSA')], sign: { expiresIn: '15m' } })
-await jwt.algorithms() // allowlist derived from the imported keys
+const jwt = new JWT({ privateKey, algorithm: 'EdDSA', sign: { expiresIn: '15m' } })
+await jwt.algorithms() // allowlist derived from the configured keys
 const token = await jwt.sign({ sub: 'user-1' })
 try {
   const { payload, header } = await jwt.verify(token, { maxAge: '1h' })
@@ -140,42 +139,22 @@ WWW-Authenticate: Bearer realm="api", error="invalid_token", error_description="
 
 > **Config and secrets**: the plugin config (`secret`, `privateKey`, ...) is not merged into the handler's `plugins` object. Use `app.jwt` to sign and verify, or `app.plugin(jwtPlugin)` to read the config.
 
-### Verify cache
-
-`verify.cache` keeps the result of the signature check of up to that many tokens (off by default):
-
-```ts
-import { jwtPlugin } from '@asterflow/jwt'
-import { AsterFlow } from 'asterflow'
-
-export const app = new AsterFlow()
-  .use(jwtPlugin, { secret: process.env.JWT_SECRET, sign: { expiresIn: '15m' }, verify: { cache: 1000 } })
-```
-
-- The time window, the claims and `isRevoked` are still checked on every call.
-- Every call returns its own copy of the payload and the header, so a handler that changes `request.jwt` does not affect other requests.
-- A token checked with a remote JWKS is reused only while that key set is fresh. Once the set expires or is fetched again, the signature is checked again, so a withdrawn key stops working at the same time as without the cache.
-- `app.jwt.clearCache()` forgets every token.
-
-A custom `JWKSet` is not cached unless it overrides the `revision` getter with an object that changes whenever its keys do.
-
 ### Key rotation
 
-`sign.kid` names the key that signs. To rotate, put the new key first and keep the old one until its last token expires:
+`sign.kid` names the key that signs. To rotate asymmetric keys, publish the new and the old public keys in the JWKS and keep the old one until its last token expires:
 
 ```ts no-run
-import { JWT, JWTKey } from '@asterflow/jwt'
+import { JWT } from '@asterflow/jwt'
 
 export const jwt = new JWT({
-  keys: [
-    await JWTKey.fromSecret(process.env.JWT_SECRET!, 'HS256', { kid: '2' }), // signs and verifies
-    await JWTKey.fromSecret(process.env.JWT_SECRET_OLD!, 'HS256', { kid: '1' }) // verifies older tokens
-  ],
-  sign: { expiresIn: '15m' }
+  privateKey: process.env.JWT_PRIVATE_KEY!, // PKCS8 PEM of the new key
+  algorithm: 'ES256',
+  sign: { kid: '2', expiresIn: '15m' },
+  jwks: { keys: [newPublicJwk, oldPublicJwk] } // each with its `kid`
 })
 ```
 
-With PEM or `CryptoKey` pairs, `{ privateKey: newPrivate, publicKey: oldPublic, algorithm: 'ES256', sign: { kid: '2' } }` signs with the new key and still verifies the tokens of the old one.
+`{ privateKey: newPrivate, publicKey: oldPublic, algorithm: 'ES256', sign: { kid: '2' } }` also signs with the new key and still verifies the tokens of the old one. An HMAC secret has no rotation list: sign new tokens with the new secret once the old tokens expire.
 
 ### Reusing the building blocks in a custom auth layer
 

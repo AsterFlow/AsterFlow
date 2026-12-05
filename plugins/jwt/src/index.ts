@@ -9,20 +9,15 @@ import type { JWTPluginConfig, JWTPluginProps } from './types/jwt'
 
 export { AuthChallenge } from './controllers/AuthChallenge'
 export { BearerToken } from './controllers/BearerToken'
-export { JWKSet, LocalJWKSet, RemoteJWKSet } from './controllers/JWKSet'
 export { JWT } from './controllers/JWT'
 export { JWTError } from './controllers/JWTError'
 export { JWTErrorCodes } from './controllers/JWTErrorCodes'
-export { JWTKey } from './controllers/JWTKey'
 export { JWTScope } from './controllers/JWTScope'
 export type { BearerChallenge, BearerCredential } from './types/bearer'
 export type { JWTErrorCode, JWTErrorResponseOptions, JWTPublicError } from './types/error'
 export type { InferJWTRequestFragment } from './types/inferRequest'
-export type { RemoteJWKSetOptions } from './types/jwks'
 export type * from './types/jwt'
-export type { JWTKeyOptions } from './types/key'
 export type { JWTVerifyResult } from './types/verify'
-export type { JsonWebKey } from './types/webcrypto'
 
 export const jwtPlugin: Plugin<JWTPluginProps> = Plugin
   .create({ name: 'jwt', flatten: false })
