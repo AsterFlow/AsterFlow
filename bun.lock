@@ -35,6 +35,7 @@
       "dependencies": {
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
+        "cookie": "^2.0.2",
         "zod": "^3.25.67",
       },
       "devDependencies": {
@@ -300,7 +301,6 @@
       "name": "@asterflow/jwt",
       "version": "3.0.0-beta.2",
       "dependencies": {
-        "@asterflow/cookie": "workspace:*",
         "@asterflow/plugin": "workspace:*",
         "@asterflow/request": "workspace:*",
         "@asterflow/response": "workspace:*",
