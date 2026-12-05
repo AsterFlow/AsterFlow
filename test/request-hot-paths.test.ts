@@ -66,19 +66,6 @@ describe('Bun adapter hot paths', () => {
     expect(request.getHeader('Set-Cookie')).toBe('a=1, b=2')
   })
 
-  test('standard Headers without the Bun toJSON() extension give the same map and body', async () => {
-    const headers = new Headers([['Set-Cookie', 'a=1'], ['set-cookie', 'b=2'], ['X-Mixed', 'v'], ['x-mixed', 'w'], ['content-type', 'application/json']])
-    const native = new Request('http://h/', { method: 'POST', body: '{"a":1}', headers })
-    const expected = createBunRequest(native).getHeaders()
-    // What Node's `Request` exposes: the standard methods only.
-    Object.defineProperty(native.headers, 'toJSON', { value: undefined })
-    const request = createBunRequest(native)
-    expect(request.getHeaders()).toEqual(expected)
-    expect(request.getHeaders()).toEqual({ 'set-cookie': 'a=1, b=2', 'x-mixed': 'v, w', 'content-type': 'application/json' })
-    expect(await request.getBody()).toEqual({ a: 1 })
-    expect(HeaderMap.fromFetch(new Headers())).toEqual({})
-  })
-
   test('getBody short-circuits a missing or zero-length body', async () => {
     const get = createBunRequest(new Request('http://h/'))
     expect(await get.getBody()).toEqual({})

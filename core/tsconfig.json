@@ -26,6 +26,7 @@
     "noPropertyAccessFromIndexSignature": false,
 
     "paths": {
+      "@asterflow/request/internal": ["../packages/request/src/internal.ts"],
       "@asterflow/*": ["../packages/*/src/index.ts", "../plugins/*/src/index.ts"],
       "asterflow": ["./src/index.ts"]
     }

@@ -7,7 +7,8 @@ import type {
   PluginRegistry
 } from '@asterflow/plugin'
 import { ClassRegistry, HookRunner, MixinPhaseError, Plugin, PluginConfigError } from '@asterflow/plugin'
-import { BodyReadError, BodyTooLargeError, checkBodySetting, type Request, type Runtime } from '@asterflow/request'
+import { BodyReadError, BodyTooLargeError, type Request, type Runtime } from '@asterflow/request'
+import { checkBodySetting } from '@asterflow/request/internal'
 import { AsterResponse, HttpErrorBody, isAsterResponse, ResponseStream } from '@asterflow/response'
 import { Method, Routes, type AnyRouter, type MethodProps, type RouteDefinition, type RouteEntry } from '@asterflow/router'
 import { ErrorLog } from 'url-ast'

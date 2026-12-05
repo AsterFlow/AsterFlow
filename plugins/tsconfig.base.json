@@ -30,6 +30,7 @@
 
     // Relative to this file, also for the configs that extend it.
     "paths": {
+      "@asterflow/request/internal": ["../packages/request/src/internal.ts"],
       "@asterflow/*": ["../packages/*/src/index.ts", "./*/src/index.ts"],
       "asterflow": ["../core/src/index.ts"]
     }

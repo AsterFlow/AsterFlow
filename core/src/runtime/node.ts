@@ -1,4 +1,5 @@
-import { DisconnectSignal, HeaderMap, Request as AsterRequest, requestTarget, Runtime } from '@asterflow/request'
+import { Request as AsterRequest, Runtime } from '@asterflow/request'
+import { DisconnectSignal, HeaderMap, requestTarget } from '@asterflow/request/internal'
 import { createServer, type IncomingMessage, type Server, type ServerOptions, type ServerResponse } from 'http'
 import type { Duplex } from 'stream'
 import type { TLSSocket } from 'tls'
@@ -26,10 +27,8 @@ const IDLE_SWEEP_MS = 50
  */
 export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Promise<ServerHandle> {
   const RequestClass = adapter.classes.get(AsterRequest)
-  // Node 24.9+ (older versions ignore it); declared here because older `@types/node` lacks it.
-  const options: ServerOptions & { shouldUpgradeCallback?: (raw: IncomingMessage) => boolean } = {
-    shouldUpgradeCallback: (raw) => adapter.upgrades.size > 0 && !isH2c(raw)
-  }
+  // Node 24.9+ (older versions ignore it).
+  const options: ServerOptions = { shouldUpgradeCallback: (raw) => adapter.upgrades.size > 0 && !isH2c(raw) }
   const server = createServer(options, (raw, output) => {
     return adapter.dispatch(request(raw, RequestClass, output), (response) => {
       if (adapter.closing) endConnection(output)

@@ -1,18 +1,15 @@
 import {
   BodyAbortedError,
-  BodyLimit,
-  BodyParser,
   BodyReadError,
   BodyTooLargeError,
   DEFAULT_MAX_BODY_BYTES,
-  HeaderMap,
   Request as AsterRequest,
-  requestTarget,
   Runtime,
   type BaseBodyOptions,
   type BunServerAddress,
   type RequestAbstract
 } from '@asterflow/request'
+import { BodyLimit, BodyParser, requestTarget } from '@asterflow/request/internal'
 import type { ResponseStreamError } from '@asterflow/response'
 import type { Server } from 'bun'
 import type { ListenOptions, ServerHandle } from '../types/runtime'
@@ -142,11 +139,9 @@ export function request(request: globalThis.Request, Ctor: typeof AsterRequest =
     // Native to Bun: aborts when the client disconnects.
     getSignal: () => request.signal,
 
-    // `toJSON()` (native, already lowercase) returns `set-cookie` as an array: joined with `', '`
-    // like `HeaderMap.flatten` does on Node. It is a Bun extension: the standard `Headers` of
-    // other runtimes goes through `HeaderMap.fromFetch`.
+    // `toJSON()` (native to Bun, already lowercase) returns `set-cookie` as an array: joined
+    // with `', '` like `HeaderMap.flatten` does on Node.
     getHeaders(): Record<string, string> {
-      if (typeof request.headers.toJSON !== 'function') return HeaderMap.fromFetch(request.headers)
       const json = request.headers.toJSON()
       const cookies = json['set-cookie']
       if (cookies === undefined) return json

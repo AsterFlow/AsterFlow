@@ -31,6 +31,16 @@
         "types": "./dist/types/index.d.cts",
         "default": "./dist/cjs/index.cjs"
       }
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/types/internal.d.ts",
+        "default": "./dist/mjs/internal.js"
+      },
+      "require": {
+        "types": "./dist/types/internal.d.cts",
+        "default": "./dist/cjs/internal.cjs"
+      }
     }
   },
   "engines": {

@@ -32,6 +32,10 @@ export const isInternal = (name: string): boolean => name === 'asterflow' || nam
 /** A command without an importable API: it needs one CommonJS bundle and no declarations. */
 export const isCommandOnly = ({ bin, exports }: PackageManifest): boolean => bin !== undefined && exports === undefined
 
+/** Source files of the subpaths in `exports` (`.` -> `index`, `./internal` -> `internal`). */
+export const entryNames = ({ exports }: PackageManifest): string[] =>
+  exports && typeof exports === 'object' ? Object.keys(exports).map((key) => key === '.' ? 'index' : key.slice(2)) : ['index']
+
 export const readManifest = (directory: string): PackageManifest =>
   JSON.parse(readFileSync(join(directory, 'package.json'), 'utf-8'))
 
