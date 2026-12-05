@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/response",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Type-safe HTTP response builder with status-code helpers, header/cookie management, and binary file responses.",
   "keywords": [
     "asterflow",

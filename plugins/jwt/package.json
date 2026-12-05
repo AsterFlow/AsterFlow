@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/jwt",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "JSON Web Tokens for AsterFlow: sign/verify (HS/RS/PS/ES/EdDSA) with WebCrypto, JWKS with key rotation, and a bearer guard.",
   "keywords": [
     "asterflow",

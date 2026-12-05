@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/helmet",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Security headers for AsterFlow (Helmet-style): CSP, HSTS, nosniff, frame-ancestors, Referrer-Policy and more, on every response.",
   "keywords": [
     "asterflow",

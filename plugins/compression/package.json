@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/compression",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Response compression for AsterFlow: negotiated br/gzip/deflate/zstd with thresholds, content-type filters and streaming support.",
   "keywords": [
     "asterflow",

@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/cookie",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Typed cookie parsing and signed cookies for AsterFlow requests and responses.",
   "keywords": [
     "asterflow",

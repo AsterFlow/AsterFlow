@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/openapi",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Generates an OpenAPI 3.1 document from AsterFlow routes and schemas and serves it with an interactive docs UI.",
   "keywords": [
     "asterflow",

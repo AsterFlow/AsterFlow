@@ -1,6 +1,6 @@
 {
   "name": "@asterflow/session",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Server-side sessions for AsterFlow: signed session cookie, pluggable stores (memory, custom), rolling expiry and regeneration.",
   "keywords": [
     "asterflow",
