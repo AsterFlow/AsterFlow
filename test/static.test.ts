@@ -14,7 +14,6 @@ import { AsterResponse } from '../packages/response/src/index'
 import { Method } from '../packages/router/src/index'
 import defaultExport, * as staticModule from '../plugins/static/src/index'
 import { StaticConditional } from '../plugins/static/src/controllers/StaticConditional'
-import { StaticContentType } from '../plugins/static/src/controllers/StaticContentType'
 import { StaticFile } from '../plugins/static/src/controllers/StaticFile'
 import { StaticRange } from '../plugins/static/src/controllers/StaticRange'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
@@ -105,7 +104,7 @@ describe('basic serving', () => {
     expect(res.header('accept-ranges')).toBe('bytes')
     expect(res.header('cache-control')).toBe('public, max-age=0')
     expect(res.header('last-modified')).toBe(MTIME.toUTCString())
-    expect(res.header('etag')).toMatch(/^W\/"a-[0-9a-f]+"$/)
+    expect(res.header('etag')).toMatch(/^W\/"a~[0-9a-z]+"$/)
     expect(res.header('vary')).toBeNull()
   })
 
@@ -383,7 +382,7 @@ describe('conditional requests', () => {
   test('If-Match and If-Unmodified-Since give 412', async () => {
     const strongApp = await ready({ etag: 'strong' })
     const strong = (await call(strongApp, '/a.txt')).header('etag')!
-    expect(strong).toMatch(/^"a-[0-9a-f]+-[0-9a-f]+"$/)
+    expect(strong).toMatch(/^"a~[0-9a-z]+"$/)
     expect((await call(strongApp, '/a.txt', { 'if-match': strong })).status).toBe(200)
     expect((await call(strongApp, '/a.txt', { 'if-match': `"x", ${strong}` })).status).toBe(200)
     expect((await call(strongApp, '/a.txt', { 'if-match': '*' })).status).toBe(200)
@@ -413,9 +412,9 @@ describe('conditional requests', () => {
 
   test('StaticConditional unit', () => {
     const v = { mtime: MTIME }
-    expect(StaticConditional.etag({ size: 255, mtimeMs: 16.7 }, '-br')).toBe('W/"ff-10-br"')
-    expect(StaticConditional.etag({ size: 255, mtimeMs: 16.7, ino: 17 }, '', true)).toBe('"ff-10-11"')
-    expect(StaticConditional.etag({ size: 255, mtimeMs: 16.7 }, '', true)).toBe('"ff-10-0"')
+    const file = { size: 255, mtime: new Date(16), ctime: new Date(16), ino: 17 }
+    expect(StaticConditional.etag(file, '-br')).toMatch(/^W\/"[0-9a-z]+~[0-9a-z]+-br"$/)
+    expect(StaticConditional.etag(file, '', true)).toMatch(/^"[0-9a-z]+~[0-9a-z]+"$/)
     expect(StaticConditional.isFresh({ 'if-none-match': '"a"' }, v)).toBe(false)
     expect(StaticConditional.isFresh({}, v)).toBe(false)
     expect(StaticConditional.ifRangeMatches(undefined, v)).toBe(true)
@@ -646,11 +645,11 @@ describe('lifecycle', () => {
   })
 
   test('content types', () => {
-    expect(StaticContentType.of('.PNG')).toBe('image/png')
-    expect(StaticContentType.of('zzz')).toBe('application/octet-stream')
-    expect(StaticContentType.of('.constructor', {})).toBe('application/octet-stream')
-    expect(StaticContentType.of('html')).toBe('text/html; charset=utf-8')
-    expect(StaticContentType.of('html', { html: 'text/html; charset=latin1' })).toBe('text/html; charset=latin1')
+    expect(StaticServer.contentType('.PNG')).toBe('image/png')
+    expect(StaticServer.contentType('zzz')).toBe('application/octet-stream')
+    expect(StaticServer.contentType('.constructor', {})).toBe('application/octet-stream')
+    expect(StaticServer.contentType('html')).toBe('text/html; charset=utf-8')
+    expect(StaticServer.contentType('html', { html: 'text/html; charset=latin1' })).toBe('text/html; charset=latin1')
   })
 
   test('exports', () => {

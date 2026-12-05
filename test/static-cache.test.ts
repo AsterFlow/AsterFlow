@@ -8,7 +8,7 @@ import { Request } from '../packages/request/src/index'
 import { AsterResponse } from '../packages/response/src/index'
 import { StaticServer } from '../plugins/static/src/controllers/StaticServer'
 import { staticPlugin, type StaticConfig } from '../plugins/static/src/index'
-import { DEFAULT_CACHE, StaticBodyCache, TtlMap, resolveCacheOptions } from '../plugins/static/src/controllers/StaticCache'
+import { DEFAULT_CACHE, bodyCache, resolveCacheOptions, sameVersion } from '../plugins/static/src/controllers/StaticCache'
 import { tempDir } from './helpers/temp-dir'
 
 let base: string
@@ -54,45 +54,20 @@ describe('cache primitives', () => {
     expect(resolveCacheOptions({ ttl: 5, maxBytes: -1, maxFileSize: Number.NaN })).toEqual({ ...DEFAULT_CACHE, ttl: 5 })
   })
 
-  test('TtlMap expires, evicts the oldest and deletes', async () => {
-    const map = new TtlMap<string, number>(20, 2)
-    map.set('a', 1)
-    map.set('b', 2)
-    map.set('a', 3)
-    map.set('c', 4)
-    expect(map.get('b')).toBeUndefined()
-    expect(map.get('a')).toBe(3)
-    expect(map.size).toBe(2)
-    map.delete('a')
-    expect(map.get('a')).toBeUndefined()
-    map.set('d', 1)
-    expect(map.get('d')).toBe(1)
-    await Bun.sleep(30)
-    expect(map.get('d')).toBeUndefined()
-    const none = new TtlMap<string, number>(1000, 0)
-    none.set('x', 1)
-    expect(none.get('x')).toBeUndefined()
-  })
-
-  test('StaticBodyCache: version check, LRU by bytes, size limits', () => {
-    const cache = new StaticBodyCache(10, 6)
-    expect(cache.accepts(7)).toBe(false)
+  test('bodyCache: LRU by bytes, size limits, version check', () => {
+    const cache = bodyCache({ ...DEFAULT_CACHE, maxBytes: 10, maxFileSize: 6 })!
     const a = entry(4)
     cache.set('a', a)
     cache.set('b', entry(4))
-    expect(cache.get('a', a.stat)).toBe(a)
+    expect(cache.get('a')).toBe(a)
     // 'b' is the least recently used now.
     cache.set('c', entry(4))
-    expect(cache.get('b', fakeStat({ size: 4 }))).toBeUndefined()
-    expect(cache.get('a', a.stat)).toBe(a)
-    expect(cache.bytes).toBe(8)
-    // Another version of the same path: dropped.
-    expect(cache.get('a', fakeStat({ size: 4, mtimeMs: 2 }))).toBeUndefined()
-    expect(cache.bytes).toBe(4)
-    // Replacement with a too large body removes the old one.
+    expect(cache.get('b')).toBeUndefined()
+    expect(cache.calculatedSize).toBe(8)
     cache.set('c', entry(7))
-    expect(cache.bytes).toBe(0)
-    expect(StaticBodyCache.sameVersion(fakeStat(), fakeStat({ ino: 2 }))).toBe(false)
+    expect(cache.has('c')).toBe(false)
+    expect(bodyCache({ ...DEFAULT_CACHE, maxBytes: 0 })).toBeUndefined()
+    expect(sameVersion(fakeStat(), fakeStat({ ino: 2 }))).toBe(false)
   })
 })
 
@@ -139,7 +114,7 @@ describe('cached serving', () => {
       return response?.toResponse().text()
     }
     expect(await handle()).toBe('0123456789')
-    expect(server.bodies?.bytes).toBe(10)
+    expect(server.bodies?.calculatedSize).toBe(10)
     expect(await handle()).toBe('0123456789')
   })
 
@@ -155,7 +130,7 @@ describe('cached serving', () => {
     const app = await ready({})
     const response = await server.handle(new (app.classes.get(Request))({} as never, { getBody: () => undefined, getHeaders: () => ({}), getMethod: () => 'GET', getTarget: () => '/a.txt' }), new (app.classes.get(AsterResponse))())
     expect(await response?.toResponse().text()).toBe('0123456789')
-    expect(server.bodies?.bytes).toBe(0)
+    expect(server.bodies?.calculatedSize).toBe(0)
     fstatLike.mockRestore()
   })
 })

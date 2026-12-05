@@ -1,16 +1,12 @@
-import type { Stats } from 'node:fs'
+import { etag, type FileStats } from 'etag'
 import { allowsRange, fresh, preconditionFailed } from 'fresh'
 import type { RequestHeaders, Validators } from '../types/conditional'
 
 /** Validators and conditional requests (RFC 9110 §8.8 and §13) through `fresh`. */
 export class StaticConditional {
-  /**
-   * Hexadecimal ETag; `suffix` tells variants apart. Weak:
-   * `W/"<size>-<mtime>"`. Strong (`strong`): `"<size>-<mtime>-<inode>"`.
-   */
-  static etag(stat: Pick<Stats, 'size' | 'mtimeMs'> & Partial<Pick<Stats, 'ino'>>, suffix = '', strong = false): string {
-    const base = `${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}`
-    return strong ? `"${base}-${(stat.ino ?? 0).toString(16)}${suffix}"` : `W/"${base}${suffix}"`
+  /** ETag of a file through `etag` (size + mtime); `suffix` tells precompressed variants apart. */
+  static etag(stat: FileStats, suffix = '', strong = false): string {
+    return `${etag(stat, { weak: !strong }).slice(0, -1)}${suffix}"`
   }
 
   /** `true` when a precondition fails (412, §13.2.2): If-Match, or If-Unmodified-Since without it. */
