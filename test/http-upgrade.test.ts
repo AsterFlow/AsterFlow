@@ -108,6 +108,17 @@ describe('upgrade on node', () => {
     expect(logger.lines).toContain('error:Upgrade handler failed (upgrade failed)')
   })
 
+  test('a handler that returns true without answering owns the socket: no 426, no destroy', async () => {
+    const app = makeApp()
+    app.adapter.onUpgrade((ctx) => {
+      const { socket } = ctx as NodeUpgradeContext
+      setTimeout(() => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'), 20)
+      return true
+    })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+    expect(await rawUpgrade(port(app))).toStartWith('HTTP/1.1 400 Bad Request')
+  })
+
   test('close() detaches the upgrade listener', async () => {
     const app = makeApp()
     app.adapter.onUpgrade(() => true)
@@ -119,8 +130,8 @@ describe('upgrade on node', () => {
 })
 
 describe('upgrade on bun', () => {
-  function makeApp() {
-    const app = new AsterFlow({ logger: new MemoryLogger() })
+  function makeApp(logger = new MemoryLogger()) {
+    const app = new AsterFlow({ logger })
       .controller(new Method({ path: '/socket' }).handler(({ response }) => response.status(426).send('Upgrade Required')))
     apps.push(app)
     return app
@@ -149,14 +160,14 @@ describe('upgrade on bun', () => {
         })
         instance.adapter.onUpgrade((ctx) => {
           const { raw, server, request, runtime } = ctx as UpgradeContext<Runtime.Bun>
-          seen.push(`${runtime}:${(request as unknown as { tagged(): string }).tagged()}`)
+          seen.push(`${runtime}:${(request as unknown as { tagged(): string }).tagged()}:${(server.port ?? 0) > 0}:${server.requestIP(raw)?.address}`)
           return server.upgrade(raw, { data: { path: request.getTarget() } })
         })
       }))
     await app.listen({ port: 0, hostname: '127.0.0.1' })
 
     expect(await exchange(wsUrl(app), 'hi')).toBe('echo:hi:/socket')
-    expect(seen).toEqual(['bun:mixed'])
+    expect(seen).toEqual(['bun:mixed:true:127.0.0.1'])
   })
 
   test('a declined upgrade falls through to normal routing (426)', async () => {
@@ -167,6 +178,37 @@ describe('upgrade on bun', () => {
 
     const sent = await fetch(`http://127.0.0.1:${bunServer(app).port}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
     expect(sent.status).toBe(426)
+  })
+
+  test('a handler that returns true without upgrading answers the AsterFlow 500 through onFinal', async () => {
+    const logger = new MemoryLogger()
+    const finals: number[] = []
+    const app = makeApp(logger)
+    app.adapter.onFinal = (_request, response) => { finals.push(response.getStatus()) }
+    app.adapter.upgrades.set({ message() {} })
+    app.adapter.onUpgrade(() => true)
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+
+    const sent = await fetch(`http://127.0.0.1:${bunServer(app).port}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
+    expect(sent.status).toBe(500)
+    expect(await sent.json()).toMatchObject({ code: 'INTERNAL_ERROR' })
+    expect(logger.lines.some((line) => line.startsWith('error:Upgrade handler failed'))).toBe(true)
+    expect(finals).toEqual([500])
+  })
+
+  test('a failed server.upgrade() claimed as true also answers 500', async () => {
+    const app = makeApp()
+    app.adapter.upgrades.set({ message() {} })
+    app.adapter.onUpgrade((ctx) => {
+      const { raw, server } = ctx as UpgradeContext<Runtime.Bun>
+      server.upgrade(raw, { data: undefined })
+      return true
+    })
+    await app.listen({ port: 0, hostname: '127.0.0.1' })
+
+    // No Sec-WebSocket-Key: Bun refuses the handshake.
+    const sent = await fetch(`http://127.0.0.1:${bunServer(app).port}/socket`, { headers: { upgrade: 'websocket', connection: 'upgrade' } })
+    expect(sent.status).toBe(500)
   })
 
   test('a websocket handler set after listen() throws', async () => {

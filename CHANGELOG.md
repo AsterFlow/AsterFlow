@@ -19,6 +19,7 @@ All AsterFlow packages share one version. The rules are in [VERSIONING.md](VERSI
 ### Fixed
 
 - On Bun, an upgrade handler that returns `true` without the socket handlers of `upgrades.set()` no longer lets the request reach the routes after the upgrade. Without them the handlers do not run and the request is routed normally.
+- On Bun, an upgrade handler that returns `true` without a successful `server.upgrade()` gets the AsterFlow 500 (logged, through `onSend`/`onFinal`) instead of an empty error from Bun.
 
 ## 3.0.0-beta.2
 
@@ -95,7 +96,7 @@ Published with the npm tag `next`.
 
 - Every error is `{ error, code, message, details? }`. Validation issues are in `details.issues` and the 404 code is `ROUTE_NOT_FOUND`.
 - A handler that throws answers 500 instead of 400, and the reason is hidden in production.
-- Bodies are limited to 1 MiB (`maxBodyBytes`), parsed by `Content-Type` on every adapter, and malformed ones answer `400 INVALID_BODY`.
+- Bodies are limited to 1 MiB (`maxBodyBytes`), parsed by `Content-Type` on Bun and Node, and malformed ones answer `400 INVALID_BODY`.
 - A handler that returns nothing sends an empty body. Null-body statuses send no body and no default `Content-Type`.
 - `response.setCookie` throws for invalid names, values and attributes.
 

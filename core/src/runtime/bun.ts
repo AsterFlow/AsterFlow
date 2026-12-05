@@ -10,14 +10,11 @@ import {
   type RequestAbstract
 } from '@asterflow/request'
 import { BodyLimit, BodyParser, requestTarget } from '@asterflow/request/internal'
-import type { ResponseStreamError } from '@asterflow/response'
+import { AsterResponse, HttpErrorBody, type ResponseStreamError } from '@asterflow/response'
 import type { Server } from 'bun'
 import type { ListenOptions, ServerHandle } from '../types/runtime'
 import { DEFAULT_GRACE_MS, type Adapter } from './index'
 import { IncomingBody } from './IncomingBody'
-
-/** Options of `Bun.serve`. */
-type ServeOptions = Parameters<typeof Bun.serve<unknown>>[0]
 
 /** Default `maxRequestBodySize` of `Bun.serve`. */
 const BUN_MAX_BODY_BYTES = 128 * 1024 * 1024
@@ -36,19 +33,29 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
   const onStreamError = (err: ResponseStreamError): void => adapter.reportStreamError(err)
   const websocket = adapter.upgrades.socket
 
-  const fetch = async (raw: globalThis.Request, server: Server<unknown>): Promise<Response | undefined> => {
+  const send = (raw: globalThis.Request) => (response: AsterResponse, client: AsterRequest<Runtime>) => response.toResponse({ method: raw.method, onStreamError, silentStreamAbort: true }, client)
+  const route = async (raw: globalThis.Request, server: Server<unknown>, incoming = request(raw, RequestClass, server)): Promise<Response> =>
+    await adapter.dispatch(incoming, send(raw)) ?? new Response(null, { status: 500 })
+
+  // Only with a `websocket` handler: without it Bun cannot upgrade, so the handlers never run and the request is routed normally.
+  const upgrade = async (raw: globalThis.Request, server: Server<unknown>): Promise<Response | undefined> => {
     const incoming = request(raw, RequestClass, server)
-    // Without a `websocket` handler Bun cannot upgrade, so the handlers never run and the
-    // request is routed normally. Upgrade accepted: Bun already answered 101 and `fetch` must return `undefined`.
-    if (websocket && adapter.upgrades.size > 0 && raw.headers.has('upgrade') && await adapter.upgrade({ runtime: Runtime.Bun, request: incoming, raw, server })) return undefined
-    const sent = await adapter.dispatch(incoming, (response, client) => response.toResponse({ method: raw.method, onStreamError, silentStreamAbort: true }, client))
-    return sent ?? new Response(null, { status: 500 })
+    if (adapter.upgrades.size === 0 || !raw.headers.has('upgrade')) return route(raw, server, incoming)
+    const tracked = track(server)
+    if (!await adapter.upgrade({ runtime: Runtime.Bun, request: incoming, raw, server: tracked.server })) return route(raw, server, incoming)
+    // Upgraded: Bun already answered 101 and `fetch` must return `undefined`.
+    if (tracked.upgraded()) return undefined
+    // Claimed without a successful `server.upgrade()`: nothing was answered, so the app answers 500.
+    const err = new Error('Upgrade handler returned true without a successful server.upgrade()')
+    adapter.logger.error('Upgrade handler failed', err)
+    const refusal = new (adapter.classes.get(AsterResponse))().status(500).json(HttpErrorBody.internal(err))
+    return await adapter.dispatch(incoming, send(raw), refusal) ?? new Response(null, { status: 500 })
   }
 
   // Bun answers an empty 413 by itself above this size, before the limit of the app applies.
   const maxRequestBodySize = Math.min(Math.max(adapter.limits.maxBodyBytes ?? 0, BUN_MAX_BODY_BYTES), Number.MAX_SAFE_INTEGER)
-  // Cast: Bun types `port`/`hostname` against the unix-socket variant of the options.
-  const server = Bun.serve({ port, hostname, maxRequestBodySize, fetch, ...(websocket ? { websocket } : {}) } as ServeOptions)
+  const base = { port, hostname, maxRequestBodySize } satisfies Bun.Serve.HostnamePortServeOptions<unknown>
+  const server: Server<unknown> = websocket ? Bun.serve({ ...base, fetch: upgrade, websocket }) : Bun.serve({ ...base, fetch: route })
   adapter.upgrades.serving = true
 
   return {
@@ -67,6 +74,22 @@ export function serve(adapter: Adapter, { port, hostname }: ListenOptions): Serv
       await Promise.race([stopping, expired])
     }
   }
+}
+
+/**
+ * The server seen by the upgrade handlers: records whether `upgrade()` succeeded.
+ * The other methods are bound to the real server (Bun's native methods need it as `this`).
+ */
+function track(server: Server<unknown>): { server: Server<unknown>, upgraded: () => boolean } {
+  let upgraded = false
+  const proxy = new Proxy(server, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target)
+      if (key === 'upgrade') return (...args: Parameters<Server<unknown>['upgrade']>) => (upgraded = target.upgrade(...args))
+      return typeof value === 'function' ? value.bind(target) : value
+    }
+  })
+  return { server: proxy, upgraded: () => upgraded }
 }
 
 /** Resolves after `ms`, without holding the process open. */

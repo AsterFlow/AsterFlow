@@ -7,6 +7,7 @@ import type { BunSocket, UpgradeContext, UpgradeHandler } from '../types/runtime
  * Bun in its `fetch`. On Bun the socket handlers (`open`/`message`/...) are given
  * to `set()` before `listen()`, which passes them to `Bun.serve({ websocket })`.
  * Without them Bun cannot upgrade: the handlers never run and the request is routed normally.
+ * A handler that returns `true` on Bun must have called `server.upgrade()` successfully, or the app answers 500.
  */
 export class UpgradeRegistry {
   readonly #handlers = new Set<UpgradeHandler>()

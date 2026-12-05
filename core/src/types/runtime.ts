@@ -123,5 +123,7 @@ export type UpgradeContext<Type extends Runtime = Runtime> = UpgradeContextMap[T
  * Upgrade handler registered with `app.adapter.onUpgrade()`. Returns `true` when it
  * took over the request; the first `true` ends the search. With no `true`,
  * Node answers 426 and closes the socket, and Bun goes on to normal routing.
+ * On Bun, `true` requires a successful `server.upgrade()`; otherwise the app answers 500.
+ * On Node, `true` hands over the socket: the handler must answer or close it.
  */
 export type UpgradeHandler = (context: UpgradeContext) => boolean | Promise<boolean>
