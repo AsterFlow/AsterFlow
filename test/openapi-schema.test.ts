@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { Type } from '@sinclair/typebox'
 import { c } from 'kfg'
 import { z } from 'zod'
 import { z as bundled4 } from 'zod/v4'
@@ -39,54 +40,24 @@ describe('SchemaConverter: zod through z.toJSONSchema and zod-to-json-schema', (
   })
 })
 
-describe('SchemaConverter: c (kfg)', () => {
-  test('keeps the JSON Schema keywords and drops the kfg metadata', () => {
-    expect(convert(c.string({ minLength: 1, maxLength: 5, description: 'Name', refines: [() => true], custom_error: 'no', important: true, prop: 'NAME' }))).toEqual({ type: 'string', minLength: 1, maxLength: 5, description: 'Name' })
-    expect(convert(c.email())).toEqual({ type: 'string', format: 'email' })
-    expect(convert(c.date())).toEqual({ type: 'string', format: 'date-time' })
-    expect(convert(c.number({ minimum: 1, multipleOf: 2 }))).toEqual({ type: 'number', minimum: 1, multipleOf: 2 })
-    expect(convert(c.random({ max: 5 }))).toEqual({ type: 'number' })
-    expect(convert(c.createms())).toEqual({ type: 'number' })
-    expect(convert(c.boolean())).toEqual({ type: 'boolean' })
-    expect(convert(c.any())).toEqual({})
+describe('SchemaConverter: TypeBox', () => {
+  test('passes the schema through as plain JSON Schema', () => {
+    const schema = Type.Object({ a: Type.String({ minLength: 1 }), b: Type.Optional(Type.Number()) }, { additionalProperties: false })
+    const result = convert(schema)
+    expect(result).toEqual({ type: 'object', properties: { a: { type: 'string', minLength: 1 }, b: { type: 'number' } }, required: ['a'], additionalProperties: false })
+    expect(Object.getOwnPropertySymbols(result)).toEqual([])
+    expect(Object.getOwnPropertySymbols((result.properties as Record<string, object>).b!)).toEqual([])
+    expect(convert(Type.Union([Type.Literal('a'), Type.Literal('b')]))).toEqual({ anyOf: [{ type: 'string', const: 'a' }, { type: 'string', const: 'b' }] })
   })
 
-  test('objects: optional and defaulted properties are not required', () => {
-    expect(convert(c.object({ a: c.string(), b: c.optional(c.number()), port: c.port({ default: 80 }) }, { additionalProperties: false }))).toEqual({
-      type: 'object',
-      properties: { a: { type: 'string' }, b: { type: 'number' }, port: { type: 'number', minimum: 0, maximum: 65535, default: 80 } },
-      required: ['a'],
-      additionalProperties: false
-    })
-    expect(convert(c.object({ b: c.optional(c.number()) }))).toEqual({ type: 'object', properties: { b: { type: 'number' } } })
-  })
-
-  test('enums, arrays and records', () => {
-    expect(convert(c.enum(['a', 'b']))).toEqual({ type: 'string', enum: ['a', 'b'] })
-    expect(convert(c.array(c.string(), { minItems: 1 }))).toEqual({ type: 'array', items: { type: 'string' }, minItems: 1 })
-    expect(convert(c.record(c.string(), c.number()))).toEqual({ type: 'object', additionalProperties: { type: 'number' } })
-    expect(convert(c.record(c.string({ pattern: '^x-' }), c.number()))).toEqual({ type: 'object', patternProperties: { '^x-': { type: 'number' } } })
-  })
-
-  test('TypeBox schemas nested in a c schema', () => {
-    const kind = Symbol.for('TypeBox.Kind')
-    const nested = (schema: Record<string, unknown>) => convert({ [kind]: 'Any', ...schema })
-    expect(nested({ type: 'Date' })).toEqual({ type: 'string', format: 'date-time' })
-    expect(nested({ type: 'bigint' })).toEqual({ type: 'integer', format: 'int64' })
-    expect(nested({ type: 'array', items: [{ type: 'string' }] })).toEqual({ type: 'array', prefixItems: [{ type: 'string' }], items: false })
-    expect(nested({ anyOf: [{ type: 'string' }, { type: 'null' }] })).toEqual({ anyOf: [{ type: 'string' }, { type: 'null' }] })
-    expect(nested({ allOf: [{ type: 'string' }], not: { const: 'x' } })).toEqual({ allOf: [{ type: 'string' }], not: { const: 'x' } })
-    expect(nested({ type: 'object', additionalProperties: { type: 'string' } })).toEqual({ type: 'object', additionalProperties: { type: 'string' } })
-  })
-
-  test('does not change the schema and isRequired follows its default', () => {
-    const schema = c.object({ a: c.string({ default: 'x' }) })
+  test('drops non-JSON values and leaves the schema untouched', () => {
+    const schema = Type.String({ default: 'x', refine: () => true })
     const before = JSON.stringify(schema)
-    convert(schema)
+    expect(convert(schema)).toEqual({ type: 'string', default: 'x' })
     expect(JSON.stringify(schema)).toBe(before)
     const converter = new SchemaConverter()
-    expect(converter.isRequired(c.string())).toBe(true)
-    expect(converter.isRequired(c.string({ default: 'x' }))).toBe(false)
+    expect(converter.convert(Type.Integer({ default: 1n }))).toEqual({})
+    expect(converter.warnings[0]).toStartWith('The TypeBox schema is not JSON')
   })
 })
 

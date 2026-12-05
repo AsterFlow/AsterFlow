@@ -2,13 +2,12 @@ import { SchemaValidator, type AnySchema } from '@asterflow/router'
 import type { JsonSchema, SchemaConvertHook } from '../types/openapi'
 import { toJSONSchema } from 'zod/v4'
 import { zodToJsonSchema } from 'zod-to-json-schema'
-import type { KfgNode, SchemaConverterOptions } from '../types/schemaConverter'
-import { KfgSchemaReader } from './KfgSchemaReader'
+import type { SchemaConverterOptions } from '../types/schemaConverter'
 
 /**
  * Converts validation schemas into JSON Schema, the OpenAPI 3.1 dialect, through the
- * maintained converters: `z.toJSONSchema` for zod 4, `zod-to-json-schema` for zod 3, and
- * the TypeBox schema itself for the `c` builder of `kfg`. The input side is documented.
+ * maintained converters: `z.toJSONSchema` for zod 4 and `zod-to-json-schema` for zod 3. A TypeBox
+ * schema already is JSON Schema and passes through. The input side is documented.
  */
 export class SchemaConverter {
   readonly components: Record<string, JsonSchema>
@@ -74,8 +73,11 @@ export class SchemaConverter {
     if (!custom) return {}
     // Copy: the hook may return a cached/shared object and the builder changes it (multipart).
     if (custom.value) return structuredClone(custom.value)
+    // TypeBox: the schema is JSON Schema; the JSON round trip drops its symbol keys and any non-JSON value.
+    if (typeof schema === 'object' && schema !== null && Symbol.for('TypeBox.Kind') in schema) {
+      return this.#guard(() => JSON.parse(JSON.stringify(schema)) as JsonSchema, 'The TypeBox schema is not JSON; it is documented as `{}`')?.value ?? {}
+    }
     if (!SchemaConverter.isSchema(schema)) return this.#unsupported('Unknown schema type; pass `convertSchema` to document it')
-    if (SchemaValidator.kind(schema) === 'kfg') return KfgSchemaReader.read(schema as unknown as KfgNode, (result, value) => this.#withDefault(result, () => value))
     const result = this.#zod(schema)
     // `z.describe()` of zod 4 writes to a registry that the `description` getter reads.
     const { description } = schema as { description?: string }
@@ -131,16 +133,6 @@ export class SchemaConverter {
     }
     seen.delete(value)
     return { value: list ? Object.values(result) : result }
-  }
-
-  /** `schema` with the `default` as JSON, or without it (with a warning) when there is no representation. */
-  #withDefault(schema: JsonSchema, read: () => unknown): JsonSchema {
-    const raw = this.#guard(read, 'A default value threw; `default` was omitted')
-    if (!raw) return schema
-    const value = SchemaConverter.jsonDefault(raw.value)
-    if (value) return { ...schema, default: value.value }
-    this.#warnings.add('A default value has no JSON representation (function, symbol, class instance, NaN or cycle); `default` was omitted')
-    return schema
   }
 
   #unsupported(message: string): JsonSchema {
