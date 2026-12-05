@@ -213,21 +213,4 @@ export class SchemaConverter {
     if (converted) entries.push(['default', converted.value])
     else this.#warnings.add('A default value has no JSON representation (function, symbol, class instance, NaN or cycle); `default` was omitted')
   }
-
-  /** `type: [t, 'null']` for simple types, `anyOf` for the rest. */
-  static nullable(schema: JsonSchema): JsonSchema {
-    if (typeof schema.type === 'string' && schema.enum === undefined && schema.const === undefined) {
-      return { ...schema, type: [schema.type, 'null'] }
-    }
-    return { anyOf: [schema, { type: 'null' }] }
-  }
-
-  /**
-   * Escapes literal text for use in `pattern`. Only the ECMA-262
-   * SyntaxCharacters: `\-` and `\/` outside a class are invalid in Unicode mode (`u`),
-   * used by validators such as Ajv.
-   */
-  static escapeRegex(value: string): string {
-    return value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
-  }
 }

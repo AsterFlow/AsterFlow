@@ -35,7 +35,7 @@ export class NodeTransport {
         // undici takes the TLS name from the forwarded `Host`: it must be the target's name (an address has none).
         return new Pool(origin, {
           ...options,
-          connect: (target, callback) => connector({ ...target, servername: isIP(target.hostname.replace(/^\[|\]$/g, '')) === 0 ? target.hostname : undefined }, callback)
+          connect: (target, callback) => connector({ ...target, servername: isIP(NodeTransport.hostname(target)) === 0 ? target.hostname : undefined }, callback)
         })
       }
     }).compose(
@@ -51,7 +51,7 @@ export class NodeTransport {
   }
 
   /** Host of the target as a TLS name or address (IPv6 without brackets). */
-  static hostname(url: URL): string {
+  static hostname(url: Pick<URL, 'hostname'>): string {
     return url.hostname.replace(/^\[|\]$/g, '')
   }
 

@@ -154,7 +154,6 @@ describe('SchemaConverter: misc', () => {
     expect(SchemaConverter.isSchema(c.string())).toBe(true)
     expect(SchemaConverter.isSchema({ type: 'string' })).toBe(false)
     expect(SchemaConverter.isSchema('x')).toBe(false)
-    expect(SchemaConverter.escapeRegex('a.b*c/')).toBe('a\\.b\\*c/')
   })
 })
 

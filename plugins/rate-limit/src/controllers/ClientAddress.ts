@@ -25,13 +25,9 @@ export const ClientAddress = Object.freeze({
     const forwarded = proxyHeader === 'forwarded' ? fors(header) : header?.split(',').map((entry) => strip(entry.trim())).join(',')
     if (!forwarded || !socket) return ClientAddress.normalize(socket, ipv6Subnet)
     const trust = trustProxy === true ? () => true : (_address: string, hop: number) => hop < trustProxy
-    try {
-      const chosen = proxyAddr({ headers: { 'x-forwarded-for': forwarded }, connection: { remoteAddress: socket } } as never, trust)
-      return ClientAddress.normalize(chosen, ipv6Subnet) ?? ClientAddress.normalize(socket, ipv6Subnet)
-    } catch {
-      // An invalid entry in the chain: the proxy header cannot be trusted.
-      return ClientAddress.normalize(socket, ipv6Subnet)
-    }
+    // A function `trust` never parses, so `proxy-addr` does not throw here.
+    const chosen = proxyAddr({ headers: { 'x-forwarded-for': forwarded }, connection: { remoteAddress: socket } } as never, trust)
+    return ClientAddress.normalize(chosen, ipv6Subnet) ?? ClientAddress.normalize(socket, ipv6Subnet)
   },
 
   /** Socket address: the adapter `request.getIp()` (Bun included), otherwise the raw runtime object. */
